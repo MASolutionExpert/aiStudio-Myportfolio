@@ -248,6 +248,8 @@ model MediaAsset {
   mime         String
   sizeBytes    Int
   alt          String?
+  // Phase 5 (append-only): Persian alt text for bilingual media library editing.
+  altFa        String?
   width        Int?
   height       Int?
   createdAt    DateTime @default(now()) @db.Timestamptz
