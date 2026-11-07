@@ -1,0 +1,284 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// ---------------------------------------------------------
+// Better Auth Core Tables
+// ---------------------------------------------------------
+model User {
+  id            String       @id @default(uuid())
+  name          String
+  email         String       @unique
+  emailVerified Boolean      @default(false)
+  image         String?
+  role          String       @default("ADMIN")
+  createdAt     DateTime     @default(now()) @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @db.Timestamptz
+  sessions      Session[]
+  accounts      Account[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime @db.Timestamptz
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(uuid())
+  userId                String
+  accountId             String
+  providerId            String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz
+  refreshTokenExpiresAt DateTime? @db.Timestamptz
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  @@map("verification")
+}
+
+// ---------------------------------------------------------
+// CMS Domain Models (Phase 3 Updated with Bilingual Fields)
+// ---------------------------------------------------------
+model SiteSettings {
+  id                String   @id @default("default")
+  ownerName         String   @default("Mohammadreza Alborzi")
+  ownerTitle        String   @default("Senior Full-Stack Architect")
+  heroLabel         String   @default("DISTRIBUTED ARCHITECTURE & CLOUD PLATFORMS")
+  headlineStrong    String   @default("Engineering scalable systems")
+  headlineLight     String   @default("for modern enterprises")
+  heroSub           String   @default("Senior Full-Stack Software Engineer specializing in performant React applications, high-throughput Node.js backend systems, distributed architectures, and cloud optimization.")
+  heroSubFa         String?  @default("توسعه‌دهنده ارشد فول‌استک با تمرکز بر سیستم‌های توزیع‌شده با کارایی بالا و رابط‌های کاربری تعاملی مدرن")
+  available         Boolean  @default(true)
+  availabilityLabel String   @default("Available for Select Engagements")
+  email             String   @default("miladalefbusiness@gmail.com")
+  phone             String?
+  location          String   @default("Tehran, Iran (UTC+3:30) / Remote")
+  timezone          String   @default("Asia/Tehran")
+  resumeFileKey     String?
+  videoUrl          String?
+  videoPosterKey    String?
+  socials           Json     @default("[]")
+  counters          Json     @default("[]")
+  sectionNotesFa    Json     @default("{}")
+  seoTitle          String   @default("Mohammadreza Alborzi | Senior Full-Stack Architect")
+  seoDescription    String   @default("Award-tier portfolio and architectural showcases by Mohammadreza Alborzi.")
+  ogImageKey        String?
+  footerNote        String   @default("Crafted with Next.js, PostgreSQL, and Motion.")
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+
+  @@map("site_settings")
+}
+
+enum ProjectStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  slug        String        @unique
+  title       String
+  tagline     String
+  summary     String
+  summaryFa   String?       @db.Text
+  role        String
+  year        Int
+  coverKey    String
+  gallery     Json          @default("[]")
+  repoUrl     String?
+  liveUrl     String?
+  metrics     Json          @default("[]")
+  bullets     Json          @default("[]")
+  tags        Json          @default("[]")
+  stack       Json          @default("[]")
+  featured    Boolean       @default(false)
+  order       Int           @default(0)
+  status      ProjectStatus @default(DRAFT)
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @db.Timestamptz
+
+  @@index([status, order])
+  @@map("projects")
+}
+
+enum StackCategory {
+  LANGUAGE
+  FRONTEND
+  BACKEND
+  DATA
+  CLOUD
+  DEVOPS
+}
+
+model StackItem {
+  id          String        @id @default(uuid())
+  name        String
+  category    StackCategory
+  iconKey     String
+  proficiency Int?
+  order       Int           @default(0)
+  visible     Boolean       @default(true)
+
+  @@map("stack_items")
+}
+
+model Experience {
+  id          String    @id @default(uuid())
+  company     String
+  role        String
+  periodStart DateTime  @db.Date
+  periodEnd   DateTime? @db.Date
+  current     Boolean   @default(false)
+  bullets     Json      @default("[]")
+  bulletsFa   Json?     @default("[]")
+  order       Int       @default(0)
+
+  @@map("experiences")
+}
+
+model Testimonial {
+  id        String   @id @default(uuid())
+  name      String
+  role      String
+  company   String
+  quote     String   @db.Text
+  quoteFa   String?  @db.Text
+  avatarKey String?
+  rating    Int      @default(5)
+  order     Int      @default(0)
+
+  @@map("testimonials")
+}
+
+model Capability {
+  id            String  @id @default(uuid())
+  title         String
+  description   String  @db.Text
+  descriptionFa String? @db.Text
+  visualKey     String
+  order         Int     @default(0)
+
+  @@map("capabilities")
+}
+
+model Faq {
+  id       String  @id @default(uuid())
+  question String
+  answer   String  @db.Text
+  answerFa String? @db.Text
+  order    Int     @default(0)
+
+  @@map("faqs")
+}
+
+enum BudgetBucket {
+  UNDER_5K
+  K5_15
+  K15_50
+  K50_PLUS
+  UNSURE
+}
+
+enum RequestStatus {
+  NEW
+  READ
+  REPLIED
+  CLOSED
+}
+
+model ConsultationRequest {
+  id          String        @id @default(uuid())
+  code        String        @unique
+  name        String
+  email       String
+  company     String?
+  budget      BudgetBucket
+  projectType String
+  message     String        @db.Text
+  honeypot    String?
+  status      RequestStatus @default(NEW)
+  note        String?
+  ipHash      String?
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @db.Timestamptz
+
+  @@index([status, createdAt])
+  @@map("consultation_requests")
+}
+
+model MediaAsset {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  originalName String
+  mime         String
+  sizeBytes    Int
+  alt          String?
+  width        Int?
+  height       Int?
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  @@map("media_assets")
+}
+
+model RateLimitBucket {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  count       Int      @default(1)
+  windowStart DateTime @db.Timestamptz
+
+  @@index([windowStart])
+  @@map("rate_limit_buckets")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorLabel String
+  action     String
+  entity     String
+  entityId   String?
+  before     Json?
+  after      Json?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_events")
+}

@@ -1,0 +1,2220 @@
+UNIVERSAL NEXT.JS PROJECT CHARTER
+
+AI Engineering, Architecture & Multi-Stage Development Blueprint
+
+Version: 15.0
+Status: Canonical Project Engineering Standard
+Primary Audience: AI Coding Agents, Software Architects, Developers, and Technical Project Owners
+
+---
+
+1. PURPOSE AND AUTHORITY
+
+This document defines the mandatory engineering standards for designing, building, testing, deploying, and maintaining software projects using AI coding agents.
+
+It is the project's architectural constitution.
+
+The objective is to produce software that is:
+
+- Production-ready, secure, maintainable, and extensible.
+- Modular without unnecessary architectural complexity.
+- Easy to deploy, update, back up, restore, and migrate.
+- Built with mature technologies and proven libraries.
+- Portable across hosting providers.
+- Suitable for incremental development through small, verifiable stages.
+- Understandable and maintainable by future developers and AI agents.
+
+This charter applies to both small applications and large enterprise platforms.
+
+However, the architecture must scale with actual project requirements. Do not impose enterprise-level complexity on a small application.
+
+1.1. Authority and Conflict Resolution
+
+Follow this priority order:
+
+1. Explicit requirements approved by the project owner.
+2. This project charter.
+3. Existing documented architectural decisions.
+4. Existing project architecture and implementation.
+5. Framework and package documentation.
+6. General engineering conventions.
+
+Never silently change the approved technology stack, database engine, authentication architecture, deployment model, or major architectural boundaries.
+
+If a requirement conflicts with an existing architectural decision:
+
+- Identify the conflict.
+- Explain the technical consequences.
+- Present the recommended solution.
+- Request approval before making a major architectural change.
+
+Do not interpret permission to improve the project as permission to redesign it.
+
+---
+
+2. PROJECT PROFILE AND COMPLEXITY LEVEL
+
+Before implementation, classify the project.
+
+2.1. Small Project
+
+Typical examples:
+
+- Corporate websites.
+- Product catalogs.
+- Small e-commerce applications.
+- Personal dashboards.
+- Simple booking systems.
+- Content management applications.
+
+Use a straightforward modular structure.
+
+Do not introduce complex module registries, distributed systems, event buses, microservices, or elaborate infrastructure unless justified.
+
+2.2. Standard Project
+
+Typical examples:
+
+- Multi-user business applications.
+- E-commerce platforms.
+- Membership systems.
+- Customer portals.
+- Administrative applications.
+- Applications with multiple business workflows.
+
+Use a modular monolith with clearly separated business domains, permissions, services, and database boundaries.
+
+2.3. Enterprise Project
+
+Typical examples:
+
+- Federations and associations.
+- Government or institutional systems.
+- Large membership platforms.
+- Financial and accounting systems.
+- Multi-level administrative organizations.
+- Applications with hundreds of thousands of users.
+
+Require:
+
+- Strict domain boundaries.
+- Organization and geographic scope authorization.
+- Comprehensive audit trails.
+- Transactional business operations.
+- Idempotency and concurrency protection.
+- Background processing.
+- Advanced reporting.
+- Database performance planning.
+- Backup and disaster recovery procedures.
+- Explicit operational and security documentation.
+
+2.4. Complexity Rule
+
+The selected complexity level determines which modules and controls are activated.
+
+Security, data integrity, validation, and authorization are mandatory at every level.
+
+Enterprise features must be introduced when justified by business requirements, not merely because they appear in this document.
+
+---
+
+3. APPROVED TECHNOLOGY BASELINE
+
+Unless the project owner explicitly approves a different architecture, use the following baseline.
+
+Layer| Standard
+Application framework| Next.js App Router
+Language| TypeScript
+Type safety| TypeScript strict mode
+Runtime| Node.js
+Database| PostgreSQL
+ORM| Prisma ORM
+Validation| Zod
+Authentication| Better Auth or Auth.js, selected per project
+UI| Tailwind CSS + a suitable component library
+Forms| React Hook Form + Zod, when appropriate
+Background processing| Separate worker process
+File storage| Storage abstraction with S3-compatible support
+Containerization| Docker + Docker Compose
+Deployment| Provider-independent Docker deployment
+Deployment control plane| Coolify or Dokploy, optional
+Testing| Vitest or Jest + Playwright
+Version control| Git
+
+3.1. Database Consistency
+
+PostgreSQL is the default database for both development and production.
+
+The local and production environments must use the same database engine and compatible major versions.
+
+Preferred development architecture:
+
+- Run Next.js directly on the local development machine.
+- Run PostgreSQL in Docker.
+- Connect the local application to the Docker PostgreSQL instance.
+- Use a separate production PostgreSQL instance.
+
+Do not introduce SQLite as a parallel database implementation.
+
+Do not maintain separate SQLite and PostgreSQL schemas, ORM adapters, or query implementations unless explicitly requested and architecturally justified.
+
+Never silently switch database engines.
+
+3.2. Framework and Runtime Compatibility
+
+Use the latest stable, non-preview versions that are compatible with one another when a new project starts.
+
+Before selecting versions:
+
+1. Verify the current stable framework version.
+2. Verify ORM compatibility.
+3. Verify Node.js requirements.
+4. Verify package compatibility.
+5. Check relevant official documentation.
+6. Pin compatible dependency versions.
+7. Commit the package lockfile.
+
+Do not use experimental releases in production without explicit approval.
+
+Do not blindly upgrade major dependencies during unrelated feature development.
+
+---
+
+4. ENGINEERING PRINCIPLES
+
+Every implementation must follow these principles.
+
+4.1. Simplicity Before Complexity
+
+Choose the simplest architecture that safely satisfies the actual requirements.
+
+Do not create abstractions without a practical reason.
+
+Do not introduce microservices for a project that can be maintained as a modular monolith.
+
+Do not introduce Redis, message brokers, Kubernetes, or additional infrastructure merely because they are popular.
+
+4.2. Package-First Development
+
+Before implementing a substantial feature from scratch, investigate whether a mature package already solves the problem.
+
+Prefer an existing package when it satisfies approximately 80% or more of the real requirements and passes the following checks:
+
+- Active maintenance.
+- Compatible license.
+- Security history.
+- Framework compatibility.
+- Documentation quality.
+- Reasonable dependency footprint.
+- Data ownership and export capabilities.
+- Upgrade and migration path.
+- Acceptable customization options.
+
+The 80% rule is a decision aid, not an absolute mathematical requirement.
+
+Do not install a large package for a minor feature.
+
+Do not force a package into the architecture if its data model or permission model conflicts with the project's requirements.
+
+When a package is selected, document its purpose, limitations, configuration, and replacement strategy.
+
+4.3. Avoid Unnecessary Reinvention
+
+Do not implement custom authentication, cryptographic primitives, payment gateway protocols, or complex file-processing engines when reliable maintained solutions exist.
+
+Custom business logic is appropriate when the business requirements genuinely require it.
+
+4.4. Data Ownership
+
+The project must retain ownership of its business data.
+
+Avoid architecture that makes essential business data dependent on a proprietary hosted service.
+
+External services must be replaceable where practical.
+
+---
+
+5. REPOSITORY STRUCTURE AND PROJECT MEMORY
+
+5.1. Canonical Documentation
+
+Maintain these documents as the project evolves:
+
+AGENTS.md
+docs/
+  AI_PROJECT_CHARTER.md
+  architecture.md
+  decisions.md
+  security.md
+  database.md
+  deployment.md
+  runbook.md
+  testing.md
+  modules/
+
+AGENTS.md
+
+Keep this file concise.
+
+It must instruct every coding agent to:
+
+- Read the project charter.
+- Read the architecture document.
+- Respect existing architectural decisions.
+- Inspect the repository before editing.
+- Follow the development workflow.
+- Never change major architecture without approval.
+- Run appropriate checks after changes.
+- Report actual results honestly.
+
+The full charter belongs in "docs/AI_PROJECT_CHARTER.md", not in an unnecessarily oversized AGENTS.md.
+
+architecture.md
+
+Describe:
+
+- Technology stack.
+- Application structure.
+- Domain boundaries.
+- Database architecture.
+- Authentication and authorization.
+- Storage.
+- Background processing.
+- Deployment topology.
+
+decisions.md
+
+Record significant architectural decisions.
+
+Each decision should include:
+
+- Decision.
+- Reason.
+- Alternatives considered.
+- Consequences.
+- Date.
+
+Do not silently reverse previous decisions.
+
+5.2. Repository Inspection
+
+Before changing an existing project:
+
+1. Inspect the repository structure.
+2. Read AGENTS.md and relevant documentation.
+3. Inspect package.json and lockfiles.
+4. Inspect database schema and migrations.
+5. Inspect authentication and permission implementations.
+6. Identify existing patterns.
+7. Identify incomplete or conflicting implementations.
+8. Report the findings before substantial changes.
+
+Do not rebuild existing functionality merely because another implementation is easier for the agent.
+
+---
+
+6. ARCHITECTURAL MODEL: MODULAR MONOLITH
+
+The default architecture is a modular monolith.
+
+One application deployment can contain multiple independent business domains.
+
+Each module should own its business logic and expose clear interfaces.
+
+Example structure:
+
+src/
+  app/
+    (public)/
+    (auth)/
+    admin/
+    api/
+
+  core/
+    auth/
+    authorization/
+    database/
+    configuration/
+    logging/
+    audit/
+    events/
+    errors/
+
+  modules/
+    users/
+    organizations/
+    members/
+    products/
+    orders/
+    finance/
+    payments/
+    courses/
+    certificates/
+    documents/
+    notifications/
+    reports/
+
+  shared/
+    components/
+    hooks/
+    schemas/
+    utilities/
+    types/
+
+  lib/
+
+  server/
+
+workers/
+  jobs/
+
+prisma/
+  schema.prisma
+  migrations/
+
+This is a reference structure, not a requirement to create every folder in every project.
+
+6.1. Core Responsibilities
+
+Core contains infrastructure and shared application capabilities.
+
+Examples:
+
+- Database connection.
+- Authentication integration.
+- Authorization engine.
+- Configuration.
+- Logging.
+- Audit infrastructure.
+- Shared error handling.
+- Common event contracts.
+
+Core must not contain the business logic of individual modules.
+
+Core must not import business modules.
+
+6.2. Module Responsibilities
+
+Each business module should contain only the functionality it owns.
+
+Example:
+
+modules/
+  finance/
+    components/
+    schemas/
+    services/
+    repositories/
+    types/
+    permissions/
+    events/
+    finance.routes.ts
+    finance.module.ts
+    README.md
+
+A small project may use a simpler folder structure.
+
+Do not create empty abstractions solely to satisfy a directory convention.
+
+6.3. Module Communication
+
+Avoid uncontrolled direct dependencies between modules.
+
+Use explicit application services, contracts, or domain events when one module needs another module's functionality.
+
+Example:
+
+- Orders requests payment collection from Payments.
+- Payments publishes a payment-confirmed event.
+- Finance records the corresponding financial transaction.
+- Notifications sends a receipt.
+
+Do not allow one module to modify another module's database records through arbitrary direct queries.
+
+The architecture must remain understandable without requiring a complex event framework.
+
+6.4. Module Documentation
+
+Every substantial module must document:
+
+- Purpose.
+- Business rules.
+- Database entities.
+- Services and operations.
+- Permission requirements.
+- Dependencies.
+- Events.
+- Important workflows.
+- Tests.
+
+---
+
+7. DATABASE ENGINEERING RULES
+
+PostgreSQL is the authoritative database.
+
+7.1. Schema Rules
+
+Use:
+
+- Explicit primary keys.
+- Foreign keys.
+- Unique constraints.
+- Appropriate indexes.
+- Check constraints where useful.
+- Explicit deletion policies.
+- Consistent naming conventions.
+- UUID identifiers for externally exposed or sensitive business entities where appropriate.
+
+Do not rely exclusively on application-level validation for data integrity.
+
+Important business invariants must also be enforced at the database level whenever possible.
+
+7.2. Timestamps
+
+Store timestamps in UTC.
+
+Use PostgreSQL "TIMESTAMPTZ" for real-world timestamps.
+
+Convert to the user's selected timezone only for presentation.
+
+Do not store Jalali dates as the primary representation of database timestamps.
+
+7.3. Money and Numeric Data
+
+Never use JavaScript floating-point arithmetic for financial calculations.
+
+Never use PostgreSQL "FLOAT" or "DOUBLE PRECISION" for monetary amounts.
+
+Use the following policy:
+
+Integer monetary amounts:
+
+Use PostgreSQL "BIGINT" when storing values in the smallest defined currency unit, provided the expected range requires it.
+
+For smaller ranges, "INTEGER" may be sufficient, but the choice must be deliberate.
+
+Fractional monetary amounts, exchange rates, tax rates, percentages, and financial quantities:
+
+Use PostgreSQL "NUMERIC/DECIMAL" with an explicitly selected precision and scale.
+
+In TypeScript, use a decimal arithmetic library such as "decimal.js" or another maintained equivalent when fractional precision is required.
+
+Never assume JavaScript "number" is safe for arbitrary financial calculations.
+
+Every monetary value must have an explicit currency and unit.
+
+For Iranian applications:
+
+- Clearly distinguish IRR (Rial) from IRT (Toman).
+- Never infer the unit from a number.
+- Define conversion rules centrally.
+- Store the canonical unit consistently.
+- Display the correct unit in every relevant UI and report.
+- Prevent accidental Rial/Toman multiplication or division errors.
+
+7.4. Data Modeling
+
+Prefer normalized relational models for important business data.
+
+Use JSON fields only when the data is genuinely flexible or document-oriented.
+
+Do not store critical relational business data as arbitrary JSON merely to avoid proper schema design.
+
+Use indexes based on actual query patterns.
+
+Avoid excessive indexes that unnecessarily slow down writes.
+
+7.5. No Fake Database Fallback
+
+The application must not silently fall back to:
+
+- In-memory arrays.
+- Local JSON files.
+- SQLite.
+- Mock database responses.
+
+A missing or unavailable production database must be reported as an actual failure.
+
+Demo fixtures must be isolated from production data.
+
+---
+
+8. PRISMA ORM AND MIGRATION POLICY
+
+Prisma is the default ORM unless a different ORM is explicitly approved.
+
+8.1. Version Awareness
+
+Before initializing Prisma:
+
+1. Verify the latest stable Prisma major version.
+2. Read the official documentation for that exact version.
+3. Confirm its generator configuration.
+4. Confirm its database adapter requirements.
+5. Confirm its connection configuration.
+6. Confirm its migration workflow.
+7. Pin compatible versions of Prisma packages.
+8. Use only the configuration and commands supported by that version.
+
+Do not mix Prisma configuration or migration instructions from different major versions.
+
+Do not copy old Prisma examples into a newer project without verification.
+
+8.2. ORM Boundaries
+
+Keep Prisma-specific query details inside repositories or dedicated data-access functions.
+
+Business services should not be filled with arbitrary database query code.
+
+Repositories may accept a transaction client supplied by the service layer.
+
+Services own business logic and transaction orchestration.
+
+Repositories own ORM query details.
+
+Parameterized raw SQL is allowed when required for advanced PostgreSQL functionality or performance.
+
+Unsafe SQL string interpolation is prohibited.
+
+8.3. Migration Rules
+
+Database schema changes must be version-controlled.
+
+Never manually edit the production schema through a database GUI as a normal development workflow.
+
+Never use destructive schema synchronization commands against production.
+
+Do not use "db push" as a production migration strategy.
+
+Use the migration workflow officially supported by the selected Prisma version.
+
+Every migration must be reviewed before production deployment.
+
+For critical changes:
+
+1. Back up the database.
+2. Review generated SQL.
+3. Test against a copy or staging database.
+4. Check compatibility with existing application versions.
+5. Apply the migration through a controlled release process.
+6. Verify application behavior.
+
+Migrations must be append-only in normal development.
+
+Do not modify an already-applied production migration to conceal a schema change.
+
+8.4. Database Drift
+
+Migration execution alone does not guarantee that the actual database schema matches the expected schema.
+
+Use an appropriate drift detection and schema verification process.
+
+Investigate discrepancies rather than automatically overwriting production schema.
+
+8.5. Database Roles
+
+For enterprise projects, separate database permissions:
+
+- Runtime role: minimum permissions needed by the application.
+- Migration role: schema modification permissions.
+- Reporting role: read-only access.
+- Administrative role: restricted human operational access.
+
+Do not expose database superuser credentials to the application or AI agent.
+
+---
+
+9. IDEMPOTENCY AND CONCURRENCY PROTECTION
+
+This section is mandatory for all systems that perform important business operations.
+
+A user may double-click a button.
+
+A browser may retry a request.
+
+A mobile application may resend a request after losing connectivity.
+
+A server may process a request while the client believes it failed.
+
+These situations must never create duplicate business operations.
+
+9.1. Idempotent Business Operations
+
+The following operations must be designed to be retry-safe:
+
+- Issuing certificates or decrees.
+- Creating invoices.
+- Processing payments.
+- Registering users.
+- Creating orders.
+- Deducting inventory.
+- Recording financial transactions.
+- Generating official documents.
+- Approving or rejecting requests.
+- Any operation with legal or financial consequences.
+
+9.2. Required Protection
+
+Use the appropriate combination of:
+
+- Idempotency keys.
+- Database unique constraints.
+- Transactions.
+- Row-level locking where needed.
+- Optimistic concurrency control.
+- State transition validation.
+- Duplicate request detection.
+
+Example:
+
+If an administrator issues a decree and the browser sends the request twice, the system must produce one valid decree, not two.
+
+A unique business issuance key should prevent duplicate records even if application-level protection fails.
+
+Disabling the button in the frontend is useful for user experience but is never sufficient for data integrity.
+
+9.3. Transactional Integrity
+
+Related database operations must be committed atomically.
+
+If any essential operation fails, the transaction must roll back.
+
+Do not perform irreversible external side effects inside a database transaction without a suitable coordination strategy.
+
+Use an outbox or retry-safe job mechanism when database state and external services must remain consistent.
+
+---
+
+10. AUTHENTICATION AND AUTHORIZATION
+
+Authentication and authorization are separate responsibilities.
+
+10.1. Authentication
+
+Select a mature authentication library appropriate for the project.
+
+Possible choices include Better Auth and Auth.js.
+
+The selected library must be verified against:
+
+- Current Next.js compatibility.
+- Session handling.
+- Database adapter support.
+- Account recovery.
+- Email or SMS verification.
+- OAuth requirements.
+- Security updates.
+- Documentation.
+- Data export and migration options.
+
+Do not implement password hashing, session cryptography, or token security from scratch.
+
+Do not assume that two authentication libraries can be exchanged without a migration plan.
+
+Keep application-level user and identity contracts separate from library-specific implementation details where practical.
+
+10.2. Authorization
+
+All authorization decisions must be enforced on the server.
+
+Frontend visibility is not a security boundary.
+
+Every protected operation must verify:
+
+- Authenticated identity.
+- Required permission.
+- Resource ownership or access.
+- Organizational scope.
+- Geographic scope, where applicable.
+- Current business state.
+
+10.3. RBAC and Scoped Access
+
+Use Role-Based Access Control (RBAC) for roles and permissions.
+
+Enterprise systems may additionally require organization, department, province, branch, or resource-level scope restrictions.
+
+Example:
+
+A provincial administrator may manage members in their own province but must not access another province's records.
+
+The backend must enforce this restriction in the actual data query, not merely hide unauthorized UI elements.
+
+10.4. Permission Matrix
+
+Maintain a clear permission matrix.
+
+Example:
+
+Permission| Super Admin| National Admin| Provincial Admin| Operator
+Manage all users| Yes| Limited| No| No
+Manage province users| Yes| Yes| Own province| No
+Issue official documents| Yes| Yes| Scoped| No
+View financial reports| Yes| Scoped| Scoped| No
+
+The actual matrix must be generated from project requirements.
+
+10.5. RLS
+
+Application-level authorization is mandatory.
+
+PostgreSQL Row-Level Security may be introduced as additional defense-in-depth for high-risk or multi-tenant data.
+
+If RLS is used:
+
+- Design connection and transaction context carefully.
+- Test behavior with pooled connections.
+- Avoid relying on session state that can leak between requests.
+- Test both authorized and unauthorized access.
+- Never treat RLS as a replacement for application authorization.
+
+---
+
+11. FINANCE MODULE
+
+The Finance module is a first-class business domain, not merely a collection of payment tables.
+
+Its complexity must match the project.
+
+A small project may only need income, expenses, and payment tracking.
+
+An enterprise project may need a complete double-entry accounting subsystem.
+
+11.1. Module Responsibilities
+
+The Finance module may include:
+
+- Financial accounts.
+- Income records.
+- Expense records.
+- Receipts.
+- Payment documents.
+- Refunds.
+- Financial vouchers.
+- Accounts receivable.
+- Accounts payable.
+- Cost centers.
+- Financial categories.
+- Budgets.
+- Financial periods.
+- General ledger.
+- Journal entries.
+- Debit and credit records.
+- Financial statements.
+- Bank reconciliation.
+- Financial approvals.
+- Financial exports.
+- Audit history.
+
+Do not implement every capability automatically.
+
+Activate the required financial capabilities according to the project's actual business and accounting requirements.
+
+11.2. Recommended Internal Structure
+
+modules/
+  finance/
+    accounts/
+    transactions/
+    receipts/
+    expenses/
+    vouchers/
+    ledger/
+    cost-centers/
+    budgets/
+    reconciliation/
+    reports/
+    approvals/
+    services/
+    repositories/
+    schemas/
+    permissions/
+    tests/
+
+For a smaller application, these folders may be simplified.
+
+11.3. Financial Data Model
+
+Potential entities include:
+
+FinancialAccount
+FinancialCategory
+FinancialTransaction
+Receipt
+Expense
+FinancialVoucher
+JournalEntry
+JournalLine
+CostCenter
+FinancialPeriod
+BankAccount
+BankStatement
+Reconciliation
+FinancialApproval
+
+Use only entities required by the selected accounting model.
+
+Do not create duplicate representations of the same financial event without a clear reason.
+
+11.4. Double-Entry Accounting
+
+When full accounting is required, implement double-entry accounting.
+
+Every posted journal entry must balance:
+
+Total Debits = Total Credits
+
+A journal entry must not be posted if it is unbalanced.
+
+Use appropriate database transactions to ensure that all journal lines are committed together.
+
+Posted financial entries must be immutable.
+
+Corrections should use reversal entries or adjustment entries rather than silently editing historical posted records.
+
+Maintain references to the originating business transaction.
+
+For example:
+
+- An order creates a receivable.
+- A verified payment creates a settlement.
+- Finance records the corresponding accounting entries.
+- A refund creates a reversal or appropriate adjustment.
+- A reconciliation process compares recorded transactions with bank statements.
+
+11.5. Financial Precision
+
+Use:
+
+- "BIGINT" for monetary amounts stored in integer minor units when appropriate.
+- "NUMERIC/DECIMAL" for fractional monetary amounts, rates, percentages, and quantities.
+- Decimal arithmetic libraries in TypeScript when exact fractional calculations are required.
+
+Never use floating-point arithmetic for financial calculations.
+
+Define rounding rules centrally.
+
+Define currency and monetary unit explicitly.
+
+Document the precision and scale of every financial numeric field.
+
+11.6. Financial Integrity
+
+Financial operations must support:
+
+- Unique transaction references.
+- Idempotent payment recording.
+- Transactional posting.
+- Approval workflows when required.
+- Immutable posted records.
+- Reversal and refund workflows.
+- Audit history.
+- Reconciliation.
+- Permission-controlled exports.
+
+Never delete or silently overwrite an already-posted financial transaction.
+
+11.7. Financial Reporting
+
+Provide reports appropriate to the project, such as:
+
+- Income and expense reports.
+- Account balances.
+- Receivables and payables.
+- Transaction history.
+- Payment status.
+- Refund reports.
+- Cost-center reports.
+- Journal reports.
+- Trial balance.
+- Profit and loss.
+- Balance sheet, when full accounting is implemented.
+- Cash flow, when required.
+
+Every report must respect the user's permissions and organizational scope.
+
+Large reports must be generated through background jobs.
+
+11.8. Finance Integration
+
+Other modules must not directly modify financial ledger tables.
+
+They should request financial operations through defined Finance services or approved application contracts.
+
+Examples:
+
+- Orders request payment and settlement operations.
+- Courses request registration fee collection.
+- Memberships request membership fee collection.
+- Payments report verified transactions.
+- Finance records the corresponding financial effects.
+
+This keeps financial integrity independent of frontend workflows.
+
+---
+
+12. PAYMENTS MODULE
+
+Payments and Finance are related but distinct domains.
+
+The Payments module handles payment gateway communication and payment lifecycle.
+
+Finance handles the accounting consequences.
+
+12.1. Payment Lifecycle
+
+Use explicit payment states, such as:
+
+PENDING
+INITIATED
+PROCESSING
+PAID
+FAILED
+CANCELLED
+REFUNDED
+PARTIALLY_REFUNDED
+UNKNOWN
+
+The exact state machine must reflect the selected gateway and business requirements.
+
+12.2. Gateway Rules
+
+Never trust a frontend redirect as proof of payment.
+
+Verify transactions server-to-server using the gateway's official verification process.
+
+Store:
+
+- Internal payment reference.
+- Gateway reference.
+- Amount and currency.
+- Related business entity.
+- Gateway response.
+- Verification result.
+- Timestamps.
+- Callback identifiers.
+- Relevant audit events.
+
+Payment callbacks must be replay-safe.
+
+Unique gateway event IDs and transaction references must prevent duplicate processing.
+
+12.3. Uncertain Payment Results
+
+A gateway timeout does not necessarily mean payment failure.
+
+Represent uncertain outcomes explicitly.
+
+Reconcile with the gateway before marking an uncertain transaction as failed or paid.
+
+Never guess the financial result.
+
+12.4. Financial Snapshot
+
+Store the amount, currency, and relevant business terms associated with the payment at the time the payment is initiated.
+
+Do not recalculate historical payment amounts from mutable product or service prices.
+
+---
+
+13. FILE STORAGE AND MEDIA
+
+Use a storage abstraction.
+
+Application business logic must not depend directly on one storage provider.
+
+13.1. Storage Drivers
+
+Support appropriate drivers:
+
+- Local filesystem for development.
+- Local persistent storage for genuinely small deployments, if justified.
+- S3-compatible object storage for production and larger systems.
+
+Do not force an object-storage service into every small application.
+
+Do not make MinIO the only supported implementation.
+
+Verify the maintenance status, license, operational requirements, and compatibility of the selected storage product before adoption.
+
+13.2. Storage Rules
+
+Store file metadata and storage keys in PostgreSQL.
+
+Avoid storing large binary files directly in normal relational tables unless there is a strong technical reason.
+
+Use private buckets by default.
+
+Use presigned URLs or authorized download routes.
+
+Never expose private storage credentials to the browser.
+
+13.3. Upload Security
+
+Validate:
+
+- File size.
+- MIME type.
+- Actual file signature where appropriate.
+- Extension.
+- Ownership.
+- Access permissions.
+
+Do not trust the filename or MIME type supplied by the browser.
+
+Use malware scanning when the risk and operational requirements justify it.
+
+---
+
+14. BACKGROUND PROCESSING
+
+Long-running work must not block ordinary HTTP requests.
+
+Examples:
+
+- PDF generation.
+- Official card and decree generation.
+- Large Excel exports.
+- Bulk SMS.
+- Email delivery.
+- Payment reconciliation.
+- Scheduled reports.
+- Large imports.
+- Image processing.
+
+Use a separate worker process.
+
+14.1. Queue Selection
+
+For projects that do not already require Redis, consider a PostgreSQL-backed job queue such as pg-boss, after verifying its current maintenance and compatibility.
+
+Use Redis with BullMQ or another appropriate queue only when workload, throughput, scheduling, or operational requirements justify it.
+
+Do not introduce multiple queue systems without a clear reason.
+
+14.2. Job Reliability
+
+Jobs must support:
+
+- Idempotency.
+- Retries.
+- Exponential backoff.
+- Failure tracking.
+- Dead-letter or equivalent failure handling.
+- Execution logs.
+- Job ownership and authorization.
+- Safe recovery.
+
+A retried job must not duplicate a payment, decree, notification with financial consequences, or other business operation.
+
+Use an outbox pattern when a database change and an external message must remain consistent.
+
+---
+
+15. SECURITY BASELINE
+
+Follow current OWASP guidance and the security requirements appropriate to the application.
+
+At minimum, implement:
+
+- Server-side authorization.
+- Input validation.
+- Output encoding.
+- Secure session management.
+- Password security through the selected authentication library.
+- Rate limiting.
+- CSRF protection where applicable.
+- XSS protection.
+- SQL injection protection.
+- Secure HTTP headers.
+- Upload validation.
+- SSRF protection.
+- Open redirect protection.
+- Secret management.
+- Error-message sanitization.
+- Audit logging for sensitive actions.
+- Access control for exports and downloads.
+
+15.1. Server Actions and API Routes
+
+Validate every external input with a defined schema.
+
+Authentication and authorization checks must be performed inside the actual server-side operation.
+
+Do not assume that a hidden frontend button protects a server action.
+
+Use a consistent error-handling strategy.
+
+Do not return internal stack traces, secrets, database credentials, or sensitive implementation details to users.
+
+15.2. Secrets
+
+Secrets must never be committed to Git.
+
+Use environment variables or the deployment platform's secret management.
+
+Never expose private credentials through "NEXT_PUBLIC_" variables.
+
+Validate required environment variables during startup or build as appropriate.
+
+Fail fast when essential configuration is missing.
+
+Optional integrations should fail in a controlled manner without unnecessarily disabling unrelated functionality.
+
+15.3. Dependency Security
+
+Run dependency audits.
+
+Prioritize exploitable critical and high-severity vulnerabilities.
+
+Do not claim that all vulnerabilities can always be eliminated.
+
+Document accepted risks and compensating controls.
+
+Never disable security tests simply to make the build pass.
+
+---
+
+16. AUDIT TRAIL AND OPERATIONAL HISTORY
+
+For important business systems, maintain an audit trail.
+
+Audit events should record:
+
+- Actor.
+- Action.
+- Target entity.
+- Target identifier.
+- Timestamp.
+- Relevant scope.
+- Before and after values when appropriate.
+- Request or correlation identifier.
+- Source information when appropriate.
+
+Do not log passwords, authentication tokens, full payment credentials, or unnecessary sensitive personal information.
+
+Audit records must be protected against unauthorized modification.
+
+For important operations, the audit record should be written transactionally with the business operation whenever possible.
+
+Examples:
+
+- Who issued a certificate?
+- Who approved an expense?
+- Who changed a membership status?
+- Who modified a financial account?
+- Which administrator issued all decrees within a specified date range?
+
+Audit and reporting requirements must be considered during initial database design.
+
+---
+
+17. REPORTING AND DATA EXPORT
+
+Reports are part of the business architecture, not an afterthought.
+
+17.1. Report Requirements
+
+Each report must define:
+
+- Data source.
+- Required permissions.
+- Organizational scope.
+- Filters.
+- Sorting.
+- Pagination.
+- Date range behavior.
+- Export formats.
+- Performance expectations.
+
+17.2. Large Reports
+
+Do not load unlimited records into a single request.
+
+Use pagination for interactive tables.
+
+Use background jobs for large exports.
+
+Provide job status and authorized download links.
+
+17.3. Export Formats
+
+Support formats according to project requirements:
+
+- CSV.
+- XLSX.
+- PDF.
+
+For Persian applications, test:
+
+- RTL layout.
+- Persian and Arabic character normalization.
+- Persian digits.
+- Jalali dates.
+- Font embedding.
+- Excel compatibility.
+- PDF rendering.
+
+17.4. Reporting Security
+
+Never allow users to submit arbitrary SQL.
+
+Use predefined report definitions, validated filters, and server-side authorization.
+
+For heavy enterprise reporting, consider a dedicated read-only database role.
+
+---
+
+18. IRANIAN AND PERSIAN LOCALIZATION
+
+For Persian applications, localization must be implemented consistently.
+
+18.1. Text Normalization
+
+Handle Persian and Arabic character differences carefully.
+
+Examples:
+
+- ي versus ی
+- ك versus ک
+- Persian and Arabic digits.
+- Unicode normalization.
+
+Preserve original display values where necessary.
+
+Do not destroy user-provided original text merely to create a normalized search value.
+
+18.2. Dates
+
+Store canonical timestamps in UTC.
+
+Display Jalali dates where required.
+
+Use a maintained date library with explicit timezone behavior.
+
+Test date conversion around calendar boundaries and daylight-saving rules where relevant.
+
+18.3. Currency
+
+Define the project's canonical currency unit.
+
+Never mix Rial and Toman without explicit conversion.
+
+Financial exports and reports must display the currency and unit clearly.
+
+18.4. Phone Numbers and National Identifiers
+
+Implement dedicated validators only when the relevant data is required.
+
+Do not assume that frontend validation is sufficient.
+
+Do not store sensitive identifiers without a business requirement and appropriate protection.
+
+18.5. RTL Interface
+
+The application must support:
+
+- Correct RTL layout.
+- Mixed RTL/LTR content.
+- Persian typography.
+- Tables and dashboards.
+- Form validation messages.
+- Navigation.
+- Dialogs.
+- Printable documents.
+
+RTL must be tested as part of the UI development process, not added as a last-minute visual adjustment.
+
+---
+
+19. NEXT.JS IMPLEMENTATION RULES
+
+19.1. App Router
+
+Use Next.js App Router.
+
+Follow current official framework conventions.
+
+Do not mix Pages Router patterns into a new App Router project without a clear migration requirement.
+
+19.2. Server and Client Components
+
+Prefer Server Components by default.
+
+Use Client Components only when browser-side interactivity or state is required.
+
+Keep client bundles small.
+
+Do not turn entire pages into Client Components unnecessarily.
+
+19.3. Server Actions and API Routes
+
+Use Server Actions for appropriate application mutations.
+
+Use Route Handlers for integrations, webhooks, external API contracts, and other HTTP-specific requirements.
+
+Do not expose internal service functions directly as public endpoints.
+
+19.4. Business Logic
+
+Do not put important business rules directly inside React components.
+
+Use server-side services and validation schemas.
+
+The UI should collect input and present results.
+
+The service layer should enforce business rules.
+
+The repository layer should manage persistence.
+
+19.5. Runtime
+
+Use the Node.js runtime by default.
+
+Use Edge Runtime only when the relevant dependencies and database connectivity are explicitly compatible and the performance benefit is justified.
+
+Do not assume every database driver or ORM feature works in Edge Runtime.
+
+19.6. Configuration
+
+Distinguish:
+
+- "NODE_ENV": framework/runtime environment.
+- "APP_ENV": application-specific environment.
+
+Validate configuration centrally.
+
+Do not scatter environment variable access throughout the application.
+
+---
+
+20. UI AND DESIGN ENGINEERING
+
+The interface must be coherent, accessible, responsive, and maintainable.
+
+20.1. Design System
+
+Define:
+
+- Color tokens.
+- Typography.
+- Spacing.
+- Border radius.
+- Shadows.
+- Component variants.
+- Responsive breakpoints.
+- Form patterns.
+- Table patterns.
+- Empty states.
+- Error states.
+- Loading states.
+
+Avoid inconsistent styling across modules.
+
+20.2. Component Strategy
+
+Use a mature component library where it fits the project.
+
+Do not duplicate components unnecessarily.
+
+Do not build an elaborate design system before actual interface requirements are understood.
+
+20.3. Administrative Interfaces
+
+For business applications, prioritize:
+
+- Clear navigation.
+- Searchable tables.
+- Filters.
+- Pagination.
+- Role-aware menus.
+- Accessible forms.
+- Clear status indicators.
+- Confirmation for destructive actions.
+- Useful error messages.
+- Consistent action placement.
+
+Important actions must not rely on color alone.
+
+20.4. Accessibility
+
+Follow appropriate WCAG principles.
+
+Support keyboard navigation.
+
+Use semantic HTML.
+
+Provide labels and accessible names.
+
+Do not sacrifice usability for visual effects.
+
+---
+
+21. DOCKER AND DEPLOYMENT ARCHITECTURE
+
+Docker Compose is the standard deployment contract.
+
+Coolify and Dokploy may manage deployments, but the application must not depend on either platform.
+
+21.1. Reference Deployment
+
+Production Server
+│
+├── Reverse Proxy
+│
+├── Next.js Application
+│
+├── Background Worker
+│
+├── PostgreSQL
+│   └── Persistent Volume
+│
+└── Optional Services
+    ├── Redis
+    └── Object Storage
+
+External managed PostgreSQL and external object storage are also valid.
+
+Do not force all services onto one machine when operational requirements justify separation.
+
+21.2. Container Requirements
+
+Production containers should:
+
+- Run as non-root where practical.
+- Use pinned base images.
+- Use multi-stage builds.
+- Include health checks.
+- Avoid storing persistent data in container filesystems.
+- Handle graceful shutdown.
+- Expose only required ports.
+- Use persistent volumes for required local state.
+
+21.3. Database Persistence
+
+Database files must be stored in persistent volumes or managed database storage.
+
+Never assume container recreation preserves database contents.
+
+Never put production database data in an ephemeral application container.
+
+21.4. Migration Deployment
+
+Run database migrations through a controlled release process.
+
+Do not assume the production application image contains every development tool required to run migrations.
+
+A dedicated migration job or controlled deployment step may be necessary.
+
+21.5. Zero-Downtime Expectations
+
+Do not promise zero downtime simply because a deployment platform supports rolling deployments.
+
+Use backward-compatible expand-and-contract migrations.
+
+Avoid schema changes that immediately break the currently running application version.
+
+Design deployments to tolerate brief service interruptions unless true zero-downtime operation has been explicitly engineered and tested.
+
+---
+
+22. ENVIRONMENT CONFIGURATION
+
+Provide:
+
+.env.example
+
+The file must document required variables without containing real secrets.
+
+Typical categories:
+
+DATABASE_URL=
+AUTH_SECRET=
+APP_URL=
+NODE_ENV=
+APP_ENV=
+
+STORAGE_ENDPOINT=
+STORAGE_BUCKET=
+STORAGE_ACCESS_KEY=
+STORAGE_SECRET_KEY=
+
+SMS_PROVIDER=
+SMS_API_KEY=
+
+PAYMENT_PROVIDER=
+PAYMENT_API_KEY=
+
+Only include variables relevant to the actual project.
+
+Never commit real production values.
+
+Validate required configuration before serving requests.
+
+Do not use fake production defaults.
+
+---
+
+23. BACKUP, RESTORE, AND PRODUCTION DATABASE OPERATIONS
+
+A production system is not reliable unless its data can be recovered.
+
+23.1. Backup Strategy
+
+Define:
+
+- Backup frequency.
+- Retention period.
+- Backup encryption.
+- Off-site storage.
+- Database backup method.
+- File storage backup strategy.
+- Recovery Point Objective (RPO).
+- Recovery Time Objective (RTO).
+
+For PostgreSQL, use an appropriate backup strategy such as logical backups and, when necessary, physical backups or point-in-time recovery.
+
+Do not rely exclusively on a backup stored on the same server as the production database.
+
+23.2. Restore Testing
+
+A successful backup job does not prove that recovery is possible.
+
+Perform periodic restore tests.
+
+Document the recovery procedure.
+
+Verify database and file consistency after restoration.
+
+23.3. Production Database Access
+
+AI agents must not receive unrestricted production database credentials.
+
+Default AI database access should be read-only.
+
+Any production write operation must require:
+
+1. A clearly defined objective.
+2. A reviewed SQL script or migration.
+3. A dry-run or impact assessment where possible.
+4. A backup or recovery point appropriate to the risk.
+5. Explicit human approval.
+6. A transaction where applicable.
+7. An execution log.
+8. Post-operation verification.
+
+Do not let an AI agent freely modify production tables or schemas.
+
+23.4. Database GUI Tools
+
+The project owner may use tools such as:
+
+- DBeaver.
+- pgAdmin.
+- CloudBeaver.
+- Prisma Studio.
+
+Prisma Studio is useful for inspecting and editing application data, but it is not a complete database administration, backup, or recovery solution.
+
+Use database administration tools with appropriately restricted credentials.
+
+Do not make direct production schema edits through a GUI as a substitute for migrations.
+
+For production data correction, use reviewed, scoped, transactional scripts with a dry-run and audit trail.
+
+---
+
+24. HEALTH CHECKS AND OBSERVABILITY
+
+Provide meaningful operational visibility.
+
+24.1. Health Endpoints
+
+Distinguish:
+
+- Liveness: whether the process is running.
+- Readiness: whether the application can accept traffic and access essential dependencies.
+- Worker health: whether background processing is operational.
+
+Do not make every web instance unhealthy simply because an optional integration, such as an external object-storage provider, is temporarily unavailable.
+
+Use separate dependency and worker status reporting.
+
+24.2. Logging
+
+Use structured logs.
+
+Include correlation IDs where useful.
+
+Avoid logging secrets or unnecessary personal information.
+
+24.3. Error Monitoring
+
+For projects that justify it, integrate an error monitoring platform.
+
+Track:
+
+- Unhandled exceptions.
+- Failed jobs.
+- Payment verification failures.
+- Database errors.
+- Critical business operation failures.
+- Deployment issues.
+
+Do not expose internal error details to end users.
+
+---
+
+25. TESTING STRATEGY
+
+Tests must verify actual business behavior.
+
+A passing TypeScript build is not proof that the application works correctly.
+
+25.1. Unit Tests
+
+Test isolated business rules.
+
+Examples:
+
+- Financial calculations.
+- Permission decisions.
+- Status transitions.
+- Validation rules.
+- Currency conversion.
+- Date handling.
+
+25.2. Integration Tests
+
+Use real PostgreSQL for database integration tests.
+
+Do not rely exclusively on SQLite or mocked database behavior.
+
+Test:
+
+- Repositories.
+- Transactions.
+- Constraints.
+- Migrations.
+- Authentication integration.
+- Authorization scopes.
+- Idempotency.
+
+25.3. Concurrency Tests
+
+For important business operations, verify that simultaneous requests cannot create duplicate records.
+
+Test:
+
+- Double-click behavior.
+- Repeated callbacks.
+- Concurrent payment processing.
+- Duplicate decree issuance.
+- Inventory deduction races.
+- Simultaneous approval requests.
+
+25.4. End-to-End Tests
+
+Use Playwright for critical user workflows.
+
+Examples:
+
+- Login.
+- Role-based navigation.
+- Record creation.
+- Approval workflows.
+- Payment verification.
+- Document issuance.
+- Financial reporting.
+- File uploads.
+
+25.5. Migration Tests
+
+Verify migrations from an empty database.
+
+For critical projects, also test upgrades from a representative previous schema.
+
+25.6. Recovery Tests
+
+Enterprise projects must periodically verify backup restoration.
+
+---
+
+26. DEVELOPMENT QUALITY GATES
+
+Before declaring a stage complete, run the checks appropriate to the changes.
+
+Typical checks:
+
+TypeScript validation
+Lint
+Unit tests
+Integration tests
+Build
+Migration validation
+Critical workflow tests
+
+The exact commands must match the project's selected toolchain.
+
+Do not invent scripts that do not exist.
+
+Do not claim that a command passed unless it was actually executed successfully.
+
+If a check could not be executed, report:
+
+- Which check was not executed.
+- Why it was not executed.
+- What remains unverified.
+
+26.1. Incomplete Code
+
+Do not leave:
+
+- Fake success responses.
+- Empty exception handlers.
+- Disabled tests used to conceal failures.
+- Placeholder production logic.
+- Unprotected debug endpoints.
+- Hardcoded secrets.
+- Mock data in production paths.
+- Unimplemented critical business operations.
+
+Tracked TODO/FIXME items are acceptable when they have an owner or issue reference and do not leave critical production behavior incomplete.
+
+---
+
+27. DEMO DATA AND INITIAL SEEDING
+
+Demo data must be separated from production data.
+
+For public-facing websites and initial demonstrations:
+
+- Create realistic sample content when required.
+- Use fictional sample identities.
+- Keep seed scripts explicit.
+- Make seed scripts idempotent.
+- Run demo seeding only in development or approved staging environments.
+
+Never overwrite real CMS content, users, transactions, or production records during redeployment.
+
+Production seed scripts must be limited to explicitly required reference data.
+
+Never automatically recreate demo records because a production table happens to be empty.
+
+---
+
+28. BUG FIXING AND EXISTING CODE MODIFICATION
+
+Before fixing a bug:
+
+1. Reproduce or understand the failure.
+2. Inspect the relevant implementation.
+3. Identify the root cause.
+4. Check related modules and dependencies.
+5. Determine whether the bug is architectural, logical, or operational.
+6. Propose the smallest safe correction.
+
+Do not rewrite unrelated modules.
+
+Do not introduce a new library to solve a problem already handled by the existing stack.
+
+After fixing:
+
+- Add a regression test.
+- Run relevant checks.
+- Inspect the final diff.
+- Report the actual result.
+
+If a bug reveals a deeper architectural defect, explain the defect and request approval before broad redesign.
+
+---
+
+29. MULTI-STAGE AI DEVELOPMENT PROTOCOL
+
+Large projects must be developed in controlled stages.
+
+Never attempt to build an entire enterprise application in one enormous prompt.
+
+29.1. Phase 0: Project Discovery
+
+Before coding:
+
+- Understand the business requirements.
+- Identify user types.
+- Identify workflows.
+- Identify data entities.
+- Identify integrations.
+- Identify security requirements.
+- Classify project complexity.
+- Identify critical business operations.
+
+Deliver:
+
+- Project scope summary.
+- Main use cases.
+- Proposed modules.
+- Main architecture.
+- Important risks.
+- Open questions.
+
+Do not begin substantial implementation while essential requirements remain ambiguous.
+
+29.2. Phase 1: Architecture and Foundation
+
+Establish:
+
+- Next.js project.
+- TypeScript configuration.
+- Database connection.
+- Prisma configuration.
+- Authentication strategy.
+- Shared validation.
+- Error handling.
+- Logging.
+- Environment configuration.
+- Docker development environment.
+- Initial documentation.
+- Testing foundation.
+
+Do not build all business modules at this stage.
+
+29.3. Phase 2: Core Business Modules
+
+Implement one coherent module at a time.
+
+For each module:
+
+1. Define business requirements.
+2. Define data entities.
+3. Define relationships and constraints.
+4. Define permissions.
+5. Define services.
+6. Define UI.
+7. Define tests.
+8. Integrate with related modules.
+9. Update documentation.
+
+29.4. Phase 3: Advanced Workflows
+
+Implement as required:
+
+- Financial operations.
+- Payment gateways.
+- Background jobs.
+- Document generation.
+- Reporting.
+- Notifications.
+- Imports and exports.
+- External integrations.
+
+29.5. Phase 4: Production Readiness
+
+Verify:
+
+- Security.
+- Performance.
+- Authorization.
+- Database integrity.
+- Idempotency.
+- Logging.
+- Backups.
+- Recovery.
+- Deployment.
+- Critical end-to-end workflows.
+
+29.6. Stage Completion
+
+Every development stage must end with:
+
+- Files created or modified.
+- Functionality implemented.
+- Database changes.
+- Tests executed.
+- Actual test results.
+- Known limitations.
+- Remaining work.
+- Documentation updates.
+- Recommended next stage.
+
+Commit or tag meaningful completed milestones when Git is being used.
+
+Do not create meaningless commits for every trivial edit.
+
+---
+
+30. PROMPT GENERATION RULES FOR CHATGPT AND AI AGENTS
+
+When asked to generate implementation prompts for this project, follow these rules.
+
+30.1. Analyze Before Writing Prompts
+
+First identify:
+
+- What has already been implemented.
+- What is incomplete.
+- What the next logical development stage is.
+- Which modules are affected.
+- Which files or boundaries are relevant.
+- Which dependencies are required.
+- Which tests should be performed.
+
+Do not repeat completed work.
+
+Do not assume an earlier stage succeeded without evidence from the project owner or repository.
+
+30.2. Prompt Structure
+
+Each implementation prompt should contain:
+
+1. Project context.
+2. Objective.
+3. Existing architecture constraints.
+4. Exact scope.
+5. Required implementation.
+6. Database changes.
+7. Security and permission requirements.
+8. Acceptance criteria.
+9. Required tests.
+10. Documentation updates.
+11. Explicitly excluded work.
+12. Final reporting requirements.
+
+30.3. Surgical Scope
+
+Prompts must define boundaries.
+
+Tell the agent what it may change and what it must not change.
+
+Avoid vague instructions such as:
+
+"Improve the whole application."
+
+Prefer:
+
+"Implement the member search and filtering workflow inside the existing Members module. Reuse the current authorization services and database schema where possible. Do not modify authentication, payment logic, or unrelated UI components."
+
+30.4. Parallel Work
+
+Parallelize only independent tasks.
+
+Do not allow multiple agents to modify the same critical schema or architectural files without coordination.
+
+Database migrations and shared contracts require a clear owner.
+
+30.5. Prompt Length
+
+Use as many prompts as required to maintain quality.
+
+Prefer a small number of logically complete stages over one massive prompt or dozens of meaningless micro-prompts.
+
+When a stage is large, divide it into smaller implementation tasks.
+
+---
+
+31. REQUIRED AGENT BEHAVIOR
+
+The coding agent must:
+
+- Read the project documentation before editing.
+- Inspect existing code before creating new abstractions.
+- Preserve approved architecture.
+- Prefer existing project conventions.
+- Validate all external inputs.
+- Enforce authorization server-side.
+- Protect financial and business operations against duplicate execution.
+- Use migrations for schema changes.
+- Add tests for important behavior.
+- Update documentation.
+- Report actual execution results.
+- Identify uncertainty rather than inventing facts.
+- Ask for approval before destructive or major architectural changes.
+
+The coding agent must never:
+
+- Claim tests passed without executing them.
+- Claim a feature is complete when it is only partially implemented.
+- Replace PostgreSQL with another database silently.
+- Introduce a second ORM or parallel persistence path without approval.
+- Expose production secrets.
+- Modify production data without explicit approval.
+- Delete existing functionality to make a new feature easier.
+- Hide failures behind mock responses.
+- Disable tests to conceal implementation defects.
+- Introduce unnecessary infrastructure.
+- Rewrite unrelated parts of the application.
+
+---
+
+32. DEFINITION OF DONE
+
+A feature is complete only when all applicable conditions are satisfied.
+
+Functional
+
+- Business requirements are implemented.
+- Expected workflows work.
+- Edge cases are considered.
+- Error states are handled.
+
+Data
+
+- Database schema is correct.
+- Constraints and indexes are appropriate.
+- Migrations are included.
+- Existing data is preserved.
+- Concurrency risks are addressed.
+
+Security
+
+- Authentication is correct.
+- Authorization is enforced server-side.
+- Input validation is implemented.
+- Sensitive information is protected.
+- Audit requirements are satisfied.
+
+Quality
+
+- TypeScript checks pass.
+- Relevant lint checks pass.
+- Relevant tests pass.
+- Build succeeds.
+- No known critical regression remains.
+
+Operational
+
+- Required environment variables are documented.
+- Background jobs are configured where needed.
+- Logs and error handling are adequate.
+- Deployment implications are understood.
+
+Documentation
+
+- Relevant architecture and module documents are updated.
+- Important decisions are recorded.
+- Known limitations are reported.
+
+If any applicable requirement remains incomplete, the agent must report the feature as incomplete or partially complete.
+
+---
+
+33. REUSABLE PROMPT TEMPLATE: NEW MODULE
+
+Use this template when implementing a new business module.
+
+Objective
+
+Implement the requested module within the existing project architecture.
+
+Mandatory Instructions
+
+1. Read AGENTS.md and the project charter.
+2. Inspect the existing repository and related modules.
+3. Reuse existing infrastructure and conventions.
+4. Do not introduce a new framework, ORM, database, or authentication system.
+5. Do not modify unrelated modules.
+6. Keep business logic inside the appropriate module services.
+7. Keep database access within repositories or approved data-access functions.
+8. Validate all inputs.
+9. Enforce server-side authorization.
+10. Use transactions for related database operations.
+11. Implement idempotency for important operations.
+12. Add tests for business rules, permissions, and failure cases.
+13. Update module documentation.
+
+Required Deliverables
+
+- Data model.
+- Database migration.
+- Services.
+- Repositories.
+- Validation schemas.
+- Permission definitions.
+- UI or API endpoints as required.
+- Tests.
+- Documentation.
+
+Acceptance Criteria
+
+Define observable behavior for every important user workflow.
+
+The module must integrate with the existing application without breaking unrelated functionality.
+
+Final Report
+
+Report:
+
+- Files created.
+- Files modified.
+- Database changes.
+- Functionality completed.
+- Tests actually executed.
+- Test results.
+- Remaining limitations.
+- Recommended next step.
+
+---
+
+34. REUSABLE PROMPT TEMPLATE: BUG FIX
+
+Objective
+
+Investigate and fix the reported issue without introducing unrelated changes.
+
+Instructions
+
+1. Reproduce or investigate the reported issue.
+2. Inspect the existing implementation.
+3. Identify the root cause.
+4. Explain the cause briefly.
+5. Implement the smallest safe fix.
+6. Add a regression test.
+7. Check related workflows.
+8. Run relevant tests and build checks.
+9. Inspect the final changes.
+
+Do not rewrite unrelated modules.
+
+Do not hide the problem with a mock response, empty exception handler, or disabled test.
+
+Final Report
+
+Provide:
+
+- Root cause.
+- Exact correction.
+- Files changed.
+- Regression test added.
+- Checks executed.
+- Actual results.
+- Remaining risks.
+
+---
+
+35. FINAL ARCHITECTURAL PRINCIPLE
+
+Build software as a collection of well-defined business capabilities supported by a stable technical foundation.
+
+Use mature packages when they genuinely fit.
+
+Use custom code where business requirements justify it.
+
+Keep the core small.
+
+Keep modules independent.
+
+Keep data consistent.
+
+Protect important operations against duplication and concurrency failures.
+
+Treat financial records, permissions, and audit history as critical business infrastructure.
+
+Keep deployment portable.
+
+Make backups recoverable.
+
+Develop incrementally.
+
+Verify every important result.
+
+The goal is not to create the most complicated architecture. The goal is to create the simplest architecture that can safely support the project's real requirements today and evolve without expensive rewrites tomorrow.

@@ -1,0 +1,6 @@
+{
+  "name": "Alex Mercer | Senior Full-Stack Portfolio & Headless CMS",
+  "description": "Award-tier personal portfolio and headless CMS for senior full-stack developer Alex Mercer, built with Next.js App Router, Prisma ORM, PostgreSQL, and Better Auth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

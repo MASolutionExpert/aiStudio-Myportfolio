@@ -1,0 +1,25 @@
+export interface ProjectMetric {
+  label: string;
+  value: string;
+}
+
+export interface ProjectDTO {
+  id: string;
+  slug: string;
+  title: string;
+  tagline: string;
+  summary: string;
+  summaryFa?: string | null;
+  role: string;
+  year: number;
+  coverKey: string;
+  gallery: string[];
+  repoUrl?: string | null;
+  liveUrl?: string | null;
+  metrics: ProjectMetric[];
+  bullets: string[];
+  tags: string[];
+  stack: string[];
+  featured: boolean;
+  order: number;
+}
