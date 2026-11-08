@@ -22,4 +22,5 @@ export interface ProjectDTO {
   stack: string[];
   featured: boolean;
   order: number;
+  status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 }

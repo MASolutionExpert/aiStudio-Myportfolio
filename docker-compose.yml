@@ -1,0 +1,107 @@
+version: '3.8'
+
+# ==============================================================================
+# Production Docker Compose Topology for Mohammadreza Alborzi Portfolio & CMS
+# Architecture: Caddy (TLS/Proxy) -> App (Next.js) -> PostgreSQL 16 (Volume)
+# One-shot migration runner executes automatically before app boot.
+# ==============================================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: portfolio_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-portfolio}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-portfolio}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - portfolio_internal
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: portfolio_migrate
+    restart: "no"
+    command: npx prisma migrate deploy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-portfolio}?schema=public
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - portfolio_internal
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: portfolio_app
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      APP_ENV: production
+      APP_URL: https://${DOMAIN:-alborzi.dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-portfolio}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET}
+      STORAGE_ROOT: /app/uploads
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - uploads_data:/app/uploads
+      - backups_data:/app/backups
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - portfolio_internal
+      - portfolio_public
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: portfolio_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-alborzi.dev}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - uploads_data:/srv/uploads:ro
+    depends_on:
+      - app
+    networks:
+      - portfolio_public
+
+volumes:
+  postgres_data:
+    name: portfolio_postgres_data
+  uploads_data:
+    name: portfolio_uploads_data
+  backups_data:
+    name: portfolio_backups_data
+  caddy_data:
+    name: portfolio_caddy_data
+  caddy_config:
+    name: portfolio_caddy_config
+
+networks:
+  portfolio_internal:
+    internal: true
+  portfolio_public:
+    driver: bridge

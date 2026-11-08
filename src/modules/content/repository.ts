@@ -1,5 +1,5 @@
 import { prisma } from '@/src/core/db';
-import { StackItemDTO, CapabilityDTO, ExperienceDTO, TestimonialDTO } from './types';
+import { StackItemDTO, CapabilityDTO, ExperienceDTO, TestimonialDTO, FaqDTO } from './types';
 
 export const DEFAULT_STACK_ITEMS: StackItemDTO[] = [
   { id: 'stk-1', name: 'TypeScript', category: 'LANGUAGE', iconKey: 'typescript', proficiency: 98, order: 1, visible: true },
@@ -147,6 +147,32 @@ export const DEFAULT_TESTIMONIALS: TestimonialDTO[] = [
     rating: 5,
     order: 3,
   },
+  {
+    id: 'test-4',
+    name: 'Elena Rostova',
+    role: 'VP of Engineering',
+    company: 'DataSphere Global [Sample Client]',
+    quote:
+      'His strategic approach to database indexing and Kafka partition scaling resolved our multi-year throughput bottlenecks in under four weeks. Essential partner for mission-critical software.',
+    quoteFa:
+      'رویکرد استراتژیک او در بهینه‌سازی ایندکس‌های دیتابیس و مدیریت پارتشن‌های کافکا، گلوگاه‌های چندساله سامانه ما را در کمتر از یک ماه برطرف کرد.',
+    avatarKey: '/assets/aistudio/660481239_1793976995439673_6b3644f6.jpg',
+    rating: 5,
+    order: 4,
+  },
+  {
+    id: 'test-5',
+    name: 'Marcus Thorne',
+    role: 'Head of Infrastructure',
+    company: 'Apex Financial Technologies [Sample Client]',
+    quote:
+      'The automated test suites, architectural ADRs, and failover topologies Mohammadreza established gave our leadership complete confidence during SOC2 compliance audits.',
+    quoteFa:
+      'تست‌های خودکار جامع و مستندسازی ساختاریافته معماری توسط محمدرضا، عبور بدون دغدغه ما از ممیزی‌های امنیتی را تضمین کرد.',
+    avatarKey: '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg',
+    rating: 5,
+    order: 5,
+  },
 ];
 
 export async function getVisibleStackItems(): Promise<StackItemDTO[]> {
@@ -232,3 +258,79 @@ export async function getTestimonials(): Promise<TestimonialDTO[]> {
     return DEFAULT_TESTIMONIALS;
   }
 }
+
+export const DEFAULT_FAQS: FaqDTO[] = [
+  {
+    id: 'faq-1',
+    question: 'What engagement structures do you accommodate for technical leadership?',
+    answer:
+      'I offer high-impact architectural advisory, fixed-scope platform deliverables, fractional CTO engagements, and full-cycle engineering leadership for venture-backed startups and enterprises.',
+    answerFa:
+      'همکاری‌ها به صورت مشاوره معماری نرم‌افزار، پروژه‌های مشخص با زمان‌بندی دقیق، رهبری فنی پاره‌وقت و طراحی سیستم‌های مقیاس‌پذیر برای استارتاپ‌ها و سازمان‌های بزرگ انجام می‌شود.',
+    order: 1,
+  },
+  {
+    id: 'faq-2',
+    question: 'What is your typical turnaround timeline for architecture reviews?',
+    answer:
+      'Initial comprehensive architectural audits and bottleneck diagnostics are typically delivered within 5–7 business days, complete with executive summaries, latency benchmarks, and prioritized mitigation roadmaps.',
+    answerFa:
+      'ارزیابی اولیه معماری و شناسایی گلوگاه‌های کارایی سامانه ظرف ۵ الی ۷ روز کاری همراه با نقشه راه اولویت‌بندی شده و نتایج بنچمارک ارائه می‌گردد.',
+    order: 2,
+  },
+  {
+    id: 'faq-3',
+    question: 'How do you coordinate with distributed teams across international time zones?',
+    answer:
+      'I operate natively in asynchronous workflows with transparent GitHub issues, architectural decision records (ADRs), recorded Loom/video walkthroughs, and guaranteed synchronous overlap with European and Asian working hours.',
+    answerFa:
+      'همکاری با تیم‌های توزیع‌شده با استفاده از مستندسازی ساختاریافته (ADRs)، گزارش‌های شفاف و هماهنگی ساعات کاری مشترک جهت جلسات فنی پیش می‌رود.',
+    order: 3,
+  },
+  {
+    id: 'faq-4',
+    question: 'Do you work under strict mutual non-disclosure agreements (NDAs)?',
+    answer:
+      'Yes. Protecting client proprietary IP, architectural invariants, and security practices is paramount. Standard mutual NDAs are executed prior to reviewing internal repositories or production data.',
+    answerFa:
+      'بله، حفظ محرمانگی داده‌ها و کدهای منبع کارفرمایان اولویت اول است و توافق‌نامه‌های عدم افشای اطلاعات (NDA) قبل از بررسی کدهای پروژه امضا می‌شود.',
+    order: 4,
+  },
+  {
+    id: 'faq-5',
+    question: 'What is your primary technology stack for mission-critical web applications?',
+    answer:
+      'My primary stack pairs Next.js 15 App Router and TypeScript on the frontend with robust Node.js microservices, PostgreSQL 16, Kafka, Redis, and containerized Docker/Kubernetes deployments in the cloud.',
+    answerFa:
+      'پشته اصلی توسعه شامل Next.js و TypeScript در لایه فرانت‌اند، در کنار سرویس‌های ماژولار Node.js، پایگاه داده PostgreSQL، کافکا و کانتینرهای داکر در بستر ابری است.',
+    order: 5,
+  },
+  {
+    id: 'faq-6',
+    question: 'Can you assist an existing engineering team with urgent performance remediation?',
+    answer:
+      'Yes. I frequently embed into ongoing platform teams during high-stakes incidents to diagnose database query bottlenecks, memory leaks, and distributed cache invalidation anomalies.',
+    answerFa:
+      'بله، امکان پیوستن موقت به تیم‌های فنی در زمان بحران جهت عیب‌یابی گلوگاه‌های کوئری، نشت حافظه و بهینه‌سازی کش توزیع‌شده وجود دارد.',
+    order: 6,
+  },
+];
+
+export async function getFaqs(): Promise<FaqDTO[]> {
+  try {
+    const list = await prisma.faq.findMany({
+      orderBy: { order: 'asc' },
+    });
+    if (!list || list.length === 0) return DEFAULT_FAQS;
+    return list.map((f) => ({
+      id: f.id,
+      question: f.question,
+      answer: f.answer,
+      answerFa: f.answerFa,
+      order: f.order,
+    }));
+  } catch {
+    return DEFAULT_FAQS;
+  }
+}
+

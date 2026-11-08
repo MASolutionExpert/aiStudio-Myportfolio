@@ -9,6 +9,7 @@ import { SiteNav } from '@/src/shared/components/shell/SiteNav';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_URL || 'https://alborzi.dev'),
   title: {
     default: 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
     template: '%s | Mohammadreza Alborzi',
@@ -37,7 +38,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="scroll-smooth">
+    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
       <body className="bg-ink-900 text-bone selection:bg-crimson-500 selection:text-white" suppressHydrationWarning>
         <SkipLink />
         <Grain />

@@ -2,12 +2,20 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
 import { ProjectDTO } from '@/src/modules/projects/types';
 import { SectionHeader } from '@/src/shared/components/bilingual/SectionHeader';
 import { HairlineCard } from '@/src/shared/motion/HairlineCard';
 import { ClipReveal } from '@/src/shared/motion/ClipReveal';
-import { CaseStudyDialog } from '@/src/shared/components/dialogs/CaseStudyDialog';
 import { ArrowUpRight } from 'lucide-react';
+
+const CaseStudyDialog = dynamic(
+  () =>
+    import('@/src/shared/components/dialogs/CaseStudyDialog').then(
+      (mod) => mod.CaseStudyDialog
+    ),
+  { ssr: false }
+);
 
 interface FeaturedProjectsSectionProps {
   projects: ProjectDTO[];

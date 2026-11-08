@@ -2,28 +2,38 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
 import { Magnetic } from '@/src/shared/motion/Magnetic';
 import { Menu, X, ArrowUpRight } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
+import { OWNER } from '@/src/core/config/owner';
 
 interface NavItem {
   label: string;
   href: string;
-  isExternal?: boolean;
+  id: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Work', href: '/#projects' },
-  { label: 'Solutions', href: '/#solutions' },
-  { label: 'Stack', href: '/#stack' },
-  { label: 'Experience', href: '/#experience' },
-  { label: 'Impact', href: '/#impact' },
+  { label: 'Work', href: '/#projects', id: 'projects' },
+  { label: 'Solutions', href: '/#solutions', id: 'solutions' },
+  { label: 'Stack', href: '/#stack', id: 'stack' },
+  { label: 'Experience', href: '/#experience', id: 'experience' },
+  { label: 'Impact', href: '/#impact', id: 'impact' },
 ];
 
 export function SiteNav() {
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>('');
+
+  // Top scroll progress hairline
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, {
+    stiffness: 140,
+    damping: 24,
+    restDelta: 0.001,
+  });
 
   useEffect(() => {
     const handleScroll = () => {
@@ -32,6 +42,33 @@ export function SiteNav() {
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // IntersectionObserver for active section highlight
+  useEffect(() => {
+    const sectionIds = NAV_ITEMS.map((item) => item.id);
+    const elements = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el));
+
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id);
+          }
+        });
+      },
+      {
+        rootMargin: '-20% 0px -60% 0px',
+        threshold: 0,
+      }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -53,16 +90,23 @@ export function SiteNav() {
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isScrolled
-            ? 'border-b border-hairline bg-ink-950/80 backdrop-blur-xl py-3.5'
+            ? 'border-b border-hairline bg-ink-950/85 backdrop-blur-xl py-3.5 shadow-[0_4px_30px_rgba(0,0,0,0.5)]'
             : 'bg-transparent py-5'
         }`}
       >
+        {/* Scroll Progress Hairline Indicator */}
+        <motion.div
+          style={{ scaleX, transformOrigin: '0%' }}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-crimson-600 via-crimson-400 to-bone z-50 shadow-[0_0_8px_rgba(226,55,43,0.8)]"
+        />
+
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 sm:px-8">
           <Link
             href="/"
             onClick={closeMenu}
             data-cursor="link"
-            className="group flex items-center gap-3.5 focus-visible:ring-2 focus-visible:ring-crimson-500 rounded-lg p-1"
+            className="group flex items-center gap-3.5 focus-visible:ring-2 focus-visible:ring-crimson-500 rounded-lg p-1 active:scale-[0.97] transition-transform"
             aria-label="Mohammadreza Alborzi — Home"
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 transition-all duration-300 group-hover:border-crimson-500/50 group-hover:shadow-[0_0_20px_rgba(226,55,43,0.25)]">
@@ -72,28 +116,42 @@ export function SiteNav() {
             </div>
             <div className="hidden flex-col sm:flex">
               <span className="font-display text-xs font-semibold text-bone tracking-wide group-hover:text-white transition-colors">
-                Mohammadreza Alborzi
+                {OWNER.name}
               </span>
               <span className="font-mono text-[9px] uppercase tracking-widest text-muted">
-                Senior Full-Stack Engineer
+                {OWNER.title}
               </span>
             </div>
           </Link>
 
+          {/* Desktop Nav Items with Underline Sweep and Active Section Highlight */}
           <nav
             aria-label="Main Navigation"
             className="hidden md:flex items-center gap-8 rounded-full border border-hairline bg-ink-900/60 px-6 py-2 backdrop-blur-md"
           >
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                data-cursor="link"
-                className="font-mono text-[11px] uppercase tracking-widest text-muted transition-colors duration-200 hover:text-bone focus-visible:text-bone"
-              >
-                {item.label}
-              </Link>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  data-cursor="link"
+                  className={`group relative py-1 font-mono text-[11px] uppercase tracking-widest transition-colors duration-200 active:scale-[0.97] ${
+                    isActive ? 'text-crimson-400 font-bold' : 'text-muted hover:text-bone'
+                  }`}
+                >
+                  <span className="relative z-10">{item.label}</span>
+                  {/* Underline sweep animation */}
+                  <span
+                    className={`absolute bottom-0 left-0 h-[1.5px] bg-gradient-to-r from-crimson-500 to-crimson-400 transition-all duration-300 ease-out ${
+                      isActive
+                        ? 'w-full opacity-100'
+                        : 'w-full origin-left scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100'
+                    }`}
+                  />
+                </Link>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-4">
@@ -101,7 +159,7 @@ export function SiteNav() {
               <Link
                 href="/contact"
                 data-cursor="link"
-                className="group relative hidden sm:inline-flex items-center gap-2 overflow-hidden rounded-full border border-crimson-500/30 bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 font-display text-xs font-semibold text-white shadow-[0_0_25px_rgba(226,55,43,0.3)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(226,55,43,0.5)] hover:border-crimson-400"
+                className="group relative hidden sm:inline-flex items-center gap-2 overflow-hidden rounded-full border border-crimson-500/30 bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 font-display text-xs font-semibold text-white shadow-[0_0_25px_rgba(226,55,43,0.3)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(226,55,43,0.5)] hover:border-crimson-400 active:scale-[0.97]"
               >
                 <span>Let&apos;s Talk</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -113,7 +171,7 @@ export function SiteNav() {
               data-cursor="link"
               aria-label={isOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={isOpen}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 text-bone transition-colors hover:border-crimson-500 md:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 text-bone transition-colors hover:border-crimson-500 active:scale-[0.97] md:hidden"
             >
               {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -121,6 +179,7 @@ export function SiteNav() {
         </div>
       </header>
 
+      {/* Mobile Nav Overlay */}
       <AnimatePresence>
         {isOpen && (
           <motion.div
@@ -134,22 +193,32 @@ export function SiteNav() {
             <div className="flex flex-col gap-6">
               <SectionLabel text="NAVIGATION DIRECTORY" color="crimson" />
               <nav className="flex flex-col gap-4">
-                {NAV_ITEMS.map((item, idx) => (
-                  <motion.div
-                    key={item.label}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.05 * idx, duration: 0.3 }}
-                  >
-                    <Link
-                      href={item.href}
-                      onClick={closeMenu}
-                      className="font-display text-2xl font-bold tracking-tight text-bone hover:text-crimson-400 transition-colors"
+                {NAV_ITEMS.map((item, idx) => {
+                  const isActive = activeSection === item.id;
+                  return (
+                    <motion.div
+                      key={item.label}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.05 * idx, duration: 0.3 }}
                     >
-                      {item.label}
-                    </Link>
-                  </motion.div>
-                ))}
+                      <Link
+                        href={item.href}
+                        onClick={closeMenu}
+                        className={`font-display text-2xl font-bold tracking-tight transition-colors flex items-center justify-between ${
+                          isActive ? 'text-crimson-400' : 'text-bone hover:text-crimson-400'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {isActive && (
+                          <span className="font-mono text-xs uppercase tracking-widest text-crimson-500">
+                            [Active]
+                          </span>
+                        )}
+                      </Link>
+                    </motion.div>
+                  );
+                })}
                 <motion.div
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
@@ -159,7 +228,7 @@ export function SiteNav() {
                   <Link
                     href="/contact"
                     onClick={closeMenu}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-crimson-500 px-6 py-3.5 font-display text-sm font-bold text-white shadow-[0_0_25px_rgba(226,55,43,0.4)]"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-crimson-500 px-6 py-3.5 font-display text-sm font-bold text-white shadow-[0_0_25px_rgba(226,55,43,0.4)] active:scale-[0.97]"
                   >
                     <span>Let&apos;s Talk</span>
                     <ArrowUpRight className="h-4 w-4" />
@@ -169,8 +238,8 @@ export function SiteNav() {
             </div>
 
             <div className="flex items-center justify-between border-t border-hairline pt-6 text-muted font-mono text-[11px]">
-              <span>San Francisco, CA</span>
-              <span>miladalefbusiness@gmail.com</span>
+              <span>{OWNER.location} / Remote</span>
+              <span>{OWNER.email}</span>
             </div>
           </motion.div>
         )}

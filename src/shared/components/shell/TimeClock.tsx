@@ -1,17 +1,20 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 
 interface TimeClockProps {
   timezone?: string;
   locationLabel?: string;
 }
 
+const emptySubscribe = () => () => {};
+
 export function TimeClock({
-  timezone = 'America/Los_Angeles',
-  locationLabel = 'SF, USA',
+  timezone = 'Asia/Tehran',
+  locationLabel = 'Tehran, IR',
 }: TimeClockProps) {
-  const [timeStr, setTimeStr] = useState<string>('--:--:-- PST');
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [timeStr, setTimeStr] = useState<string>('--:--:--');
 
   useEffect(() => {
     const updateTime = () => {
@@ -37,14 +40,16 @@ export function TimeClock({
   }, [timezone]);
 
   return (
-    <div className="flex items-center gap-2 font-mono text-xs text-muted">
+    <div className="flex items-center gap-2 font-mono text-xs text-muted" suppressHydrationWarning>
       <span className="relative flex h-2 w-2">
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-crimson-400 opacity-75" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-crimson-500" />
       </span>
       <span className="uppercase text-bone font-medium">{locationLabel}</span>
       <span className="text-hairline-bright">•</span>
-      <span suppressHydrationWarning className="tabular-nums tracking-wider text-bone font-semibold">{timeStr}</span>
+      <span suppressHydrationWarning className="tabular-nums tracking-wider text-bone font-semibold">
+        {mounted ? timeStr : '--:--:--'}
+      </span>
     </div>
   );
 }

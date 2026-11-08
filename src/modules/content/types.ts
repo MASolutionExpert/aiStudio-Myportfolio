@@ -42,3 +42,12 @@ export interface TestimonialDTO {
   rating: number;
   order: number;
 }
+
+export interface FaqDTO {
+  id: string;
+  question: string;
+  answer: string;
+  answerFa?: string | null;
+  order: number;
+}
+

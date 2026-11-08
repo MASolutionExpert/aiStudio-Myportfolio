@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface PreloaderProps {
@@ -8,27 +8,43 @@ interface PreloaderProps {
   onComplete?: () => void;
 }
 
+const emptySubscribe = () => () => {};
+
+const checkHasSeenOrReduced = () => {
+  if (typeof window === 'undefined') return false;
+  try {
+    const hasSeen = sessionStorage.getItem('portfolio_preloader_seen');
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return Boolean(hasSeen || prefersReducedMotion);
+  } catch {
+    return false;
+  }
+};
+
 export function Preloader({ forceReplay = false, onComplete }: PreloaderProps) {
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const alreadySeen = useSyncExternalStore(
+    emptySubscribe,
+    checkHasSeenOrReduced,
+    () => false
+  );
+
   const [progress, setProgress] = useState(0);
-  const [mounted, setMounted] = useState(false);
-  const [isFinished, setIsFinished] = useState(false);
+  const [animationFinished, setAnimationFinished] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
+  const completedRef = useRef(false);
+
+  const isBypassed = !forceReplay && alreadySeen;
+  const isFinished = isBypassed || animationFinished;
 
   useEffect(() => {
-    queueMicrotask(() => {
-      setMounted(true);
-      if (!forceReplay) {
-        const hasSeen = sessionStorage.getItem('portfolio_preloader_seen');
-        const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (hasSeen || prefersReducedMotion) {
-          setIsFinished(true);
-          onComplete?.();
-          return;
-        }
+    if (isBypassed) {
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onComplete?.();
       }
-    });
-
-    if (isFinished && !forceReplay) return;
+      return;
+    }
 
     const startTime = performance.now();
     const duration = 1200;
@@ -37,7 +53,6 @@ export function Preloader({ forceReplay = false, onComplete }: PreloaderProps) {
     const animateProgress = (now: number) => {
       const elapsed = now - startTime;
       const rawProgress = Math.min(elapsed / duration, 1);
-      
       const current = Math.floor(rawProgress * 100);
       setProgress(current);
 
@@ -47,10 +62,17 @@ export function Preloader({ forceReplay = false, onComplete }: PreloaderProps) {
         setProgress(100);
         setTimeout(() => {
           setIsExiting(true);
-          sessionStorage.setItem('portfolio_preloader_seen', 'true');
+          try {
+            sessionStorage.setItem('portfolio_preloader_seen', 'true');
+          } catch {
+            //
+          }
           setTimeout(() => {
-            setIsFinished(true);
-            onComplete?.();
+            setAnimationFinished(true);
+            if (!completedRef.current) {
+              completedRef.current = true;
+              onComplete?.();
+            }
           }, 900);
         }, 150);
       }
@@ -61,9 +83,10 @@ export function Preloader({ forceReplay = false, onComplete }: PreloaderProps) {
     return () => {
       cancelAnimationFrame(rafId);
     };
-  }, [forceReplay, isFinished, onComplete]);
+  }, [forceReplay, isBypassed, onComplete]);
 
-  if (isFinished && !forceReplay) {
+  // Client-mount guard: prevents any SSR vs Client tree difference
+  if (!mounted || isFinished) {
     return null;
   }
 

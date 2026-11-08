@@ -55,6 +55,20 @@ body {
   outline-offset: 3px;
 }
 
+section[id] {
+  scroll-margin-top: 5.5rem;
+}
+
+[dir="rtl"] {
+  unicode-bidi: isolate;
+  line-height: 1.8;
+  font-feature-settings: "kern" 1, "ss01" 1;
+}
+
+.bidi-isolate {
+  unicode-bidi: isolate;
+}
+
 .bg-red-grid {
   background-size: 72px 72px;
   background-image: 

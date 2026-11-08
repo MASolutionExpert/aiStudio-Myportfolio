@@ -1,0 +1,1236 @@
+UNIVERSAL NEXT.JS STARTER, PLATFORM-OWNER & AI GOVERNANCE BLUEPRINT
+Version 19.1 — Conflict-Resolved Engineering Specification
+
+Starter Foundation + Two-Tier Administration + Security & Financial Integrity
+
+Status: Master Engineering Specification
+Framework: Next.js App Router
+Language: TypeScript
+ORM: Prisma
+Architecture: Modular Monolith
+Deployment: Docker-compatible, platform-independent
+Primary Objective: A reusable, secure, maintainable foundation for AI-assisted software development.
+
+PART 1 — CORE WORKFLOW, RIGHT-SIZING & ENGINEERING GOVERNANCE
+
+1.1. Core Engineering Philosophy
+
+Build software using established engineering principles, not unnecessary architectural complexity.
+
+The system must be:
+
+Maintainable by both developers and AI coding agents.
+
+Modular without premature microservices.
+
+Secure by default.
+
+Deployable independently of a specific hosting provider.
+
+Expandable without repeatedly rewriting the foundation.
+
+Testable and verifiable.
+
+Appropriate to the actual size and requirements of the project.
+
+Right-Sizing Principle: Do not introduce infrastructure, modules, abstractions, or dependencies unless the project has a real requirement for them.
+
+The objective is a reliable engineering foundation, not the largest possible technology stack.
+
+1.2. Project Modes
+
+Before implementation, classify the project into one of two modes:
+
+Mode 1 — Lightweight
+Suitable for:
+
+Corporate and informational websites.
+
+Small CMS platforms.
+
+Portfolios and landing pages.
+
+Internal tools with limited concurrency.
+
+Small applications without complex financial workflows.
+
+Typical configuration:
+
+Next.js App Router.
+
+TypeScript strict.
+
+Prisma ORM.
+
+SQLite when deployment is single-instance and uses persistent storage.
+
+PostgreSQL when concurrency, operational requirements, or future scale justify it.
+
+Local persistent file storage where appropriate.
+
+Minimal Platform Owner functionality.
+
+Basic Client Admin functionality.
+
+Only required modules and dependencies.
+
+Mode 2 — Commerce / Enterprise
+Suitable for:
+
+E-commerce and payment platforms.
+
+Membership and subscription systems.
+
+Multi-branch or multi-organization applications.
+
+Financial and accounting workflows.
+
+Applications with significant concurrent access.
+
+Systems requiring advanced authorization and auditability.
+
+Typical configuration:
+
+PostgreSQL.
+
+Prisma ORM and Prisma Migrate.
+
+Modular business domains.
+
+Scoped authorization.
+
+Structured audit logging.
+
+Payment and financial integrity controls where applicable.
+
+Shared storage when multiple application instances require it.
+
+Redis or background processing only when justified by actual workload.
+
+Advanced operational controls.
+
+Important: S3-compatible storage, Redis, queues, and other infrastructure are not mandatory merely because a project is classified as Mode 2. Select them according to actual requirements.
+
+1.3. Two-Phase Project Lifecycle
+
+Phase A — Build and Verify the Starter
+Create a working foundation before developing advanced business modules.
+The initial Starter must include:
+
+Next.js application.
+
+Database connection and Prisma setup.
+
+Initial migration.
+
+Authentication foundation.
+
+/platform and /admin security boundaries.
+
+Basic public application shell.
+
+Environment configuration.
+
+Docker configuration.
+
+Health checks.
+
+Basic logging.
+
+Automated quality checks.
+
+Minimal operational documentation.
+
+Verify the application locally and inside its production-like Docker environment.
+The Starter is accepted only when its core functionality works, not merely when the project compiles.
+
+Phase B — Clone and Extend
+After the foundation is verified:
+
+Freeze and tag the accepted Starter version.
+
+Create a new project from that version.
+
+Define the new project's modules and requirements.
+
+Implement modules incrementally.
+
+Preserve the foundation's security and engineering rules.
+
+Starter upgrades and security patches must remain possible through explicit, versioned upgrade procedures. Freezing a Starter does not mean permanently preventing necessary maintenance.
+
+1.4. Project Brief and Technical Decisions
+
+Before implementation, the agent must identify:
+
+Project purpose and business domain.
+
+Expected user types.
+
+Public and private areas.
+
+Required administrative capabilities.
+
+Expected data volume and concurrency.
+
+Financial and payment requirements.
+
+File and media requirements.
+
+External integrations.
+
+Deployment environment.
+
+Data retention and backup requirements.
+
+The agent must record significant architectural decisions and explain why a technology or module is necessary.
+Do not silently introduce major dependencies or change the agreed stack.
+
+1.5. AI Engineering Governance
+
+AI agents must follow this execution protocol:
+
+Inspect: Read relevant source files, project instructions, dependencies, database schema, and existing implementation.
+
+Understand: Identify the actual requirement and existing behavior.
+
+Plan: Propose a limited implementation plan before significant changes.
+
+Implement: Modify only the necessary areas.
+
+Verify: Run relevant tests and quality checks.
+
+Review: Inspect the resulting diff for unintended changes, duplicated logic, security regressions, and incomplete implementation.
+
+Report: State what changed, what was tested, and any remaining limitations.
+
+The agent must not:
+
+Blindly rewrite working code.
+
+Introduce duplicate business logic.
+
+Add dependencies without justification.
+
+Hide errors with broad exception handling.
+
+Disable or weaken tests to make them pass.
+
+Add unexplained hardcoded exceptions.
+
+Repeatedly patch symptoms without investigating the root cause.
+
+Claim that a test, migration, deployment, or verification succeeded unless it actually ran successfully.
+
+The agent must challenge unsafe or contradictory instructions and explain the risk before proceeding.
+
+PART 2 — MANDATORY TWO-TIER ADMINISTRATION
+
+Every project must provide separate operational boundaries for the software owner and the client's administrators.
+
+2.1. Application Areas
+
+The application has three logical areas:
+
+Public / User Portal: Public pages and normal application users/customers.
+
+Client's Business Administration (/admin): Client business operations and staff.
+
+Software Owner Operations (/platform): Software owner and platform operations.
+
+These areas must have independent authorization boundaries.
+
+2.2. Platform Owner
+
+The Platform Owner is the software owner or authorized platform operator.
+Responsibilities may include:
+
+Creating and managing Client Admin accounts.
+
+Managing administrative access.
+
+Viewing system status.
+
+Managing operational settings.
+
+Reviewing audit records.
+
+Managing enabled modules where applicable.
+
+Managing provider integrations where applicable.
+
+Accessing diagnostics and maintenance tools.
+
+Managing backup and recovery operations when supported.
+
+The Platform Owner is not an ordinary application role.
+The PLATFORM_OWNER identity must never be creatable, assignable, or impersonatable through ordinary application UI, APIs, or role-management workflows.
+
+Right-Sized Platform Panel
+For lightweight projects, the panel may contain only:
+
+Platform Owner login.
+
+Client Admin account management.
+
+Basic application settings.
+
+Operational status.
+
+Minimal audit history.
+
+For enterprise projects, additional capabilities may be enabled according to requirements.
+
+2.3. Client Admin
+
+The Client Admin manages the client's actual business.
+Depending on the project, responsibilities include:
+
+Managing application users.
+
+Managing content and business records.
+
+Managing staff and administrative roles.
+
+Managing organizational permissions.
+
+Managing operational settings.
+
+Managing orders, payments, and other business workflows.
+
+Client Admin credentials must be stored in the database as secure password hashes.
+Client Admin must never be able to access Platform Owner privileges.
+
+2.4. Platform Owner Credentials — ENV-Controlled
+
+Platform Owner credentials must be controlled through deployment secrets.
+Required variables:
+PLATFORM_OWNER_USERNAME=...
+PLATFORM_OWNER_PASSWORD=...
+
+The application must not require the owner to create an initial account through an email-based registration flow.
+The initial owner account is created through a controlled bootstrap/synchronization command.
+
+Password Handling
+
+The raw password is supplied through the deployment secret store.
+
+The application hashes it using Argon2id.
+
+Only the resulting password hash is stored in the database.
+
+Raw passwords must never be stored in the database or application logs.
+
+Password verification must use the appropriate Argon2id verification function.
+
+The project may use @node-rs/argon2 after verifying compatibility with the actual deployment target.
+
+Native package compatibility must be tested against the selected Node.js version, operating system, CPU architecture, and libc environment. No package should be assumed to be universally compatible with every Docker image.
+
+Controlled Synchronization
+Provide:
+npm run platform:sync
+
+This command must be idempotent.
+Expected behavior:
+
+If the Platform Owner does not exist, create the account.
+
+If the configured username or password changes, update the relevant account data.
+
+If credentials change, invalidate existing Platform Owner sessions.
+
+Record a security audit event for credential synchronization.
+
+If nothing changes, avoid unnecessary database writes and preserve valid sessions.
+
+Never reset unrelated application data.
+
+Never create a default or publicly known credential.
+
+If only the username changes while the password remains unchanged, preserve the existing password hash. Rehash only when the password itself changes or the hash parameters require an explicit upgrade.
+
+Production Validation
+
+In Production, missing or incomplete Platform Owner credentials must cause the synchronization/deployment step to fail.
+
+There must be no silent fallback, default account, or automatic credential generation.
+
+In multi-replica deployments, synchronization must run as a controlled deployment step or use an appropriate locking mechanism. Do not allow every application replica to independently race during bootstrap.
+
+Credential Management Restrictions
+
+Platform Owner password changes and resets through the normal UI are prohibited.
+
+Credential changes must be performed through deployment secrets followed by platform:sync.
+
+An emergency recovery procedure may be provided through a restricted administrative CLI operation.
+
+Security note: Environment variables are a deployment-controlled configuration mechanism, not an inherently secure vault. Deployment administrators, privileged processes, and host operators may be able to read them. Store secrets using the hosting platform's protected secret-management facilities.
+
+2.5. Authentication and Session Isolation
+
+Platform Owner and Client Admin authentication contexts must remain separate.
+A shared authentication engine may be used, but it must not merge the two security domains.
+Use distinct session cookies, for example:
+
+platform_session
+
+app_session
+
+Requirements:
+
+Platform routes must accept only the Platform Owner session.
+
+Admin routes must accept only the application/Admin session.
+
+An Admin session must never be interpreted as a Platform Owner session.
+
+Platform identity must be verified server-side.
+
+Session revocation must be supported.
+
+Logout must invalidate the relevant session.
+
+Session expiration must be enforced.
+
+Cookies must use HttpOnly, Secure in Production, and an appropriate SameSite policy.
+
+State-changing requests must have appropriate CSRF and Origin protections.
+
+Login endpoints must have rate limiting and brute-force protection.
+
+Sensitive operations should require re-authentication or MFA according to risk.
+
+If using the __Host- cookie prefix, comply with its requirements: Secure, Path=/, and no Domain attribute. Do not combine that prefix with a narrower cookie path.
+
+Different cookie names help prevent accidental session collisions, but cookie names alone do not establish a security boundary.
+
+2.6. Server-Side Authorization
+
+Authorization must be enforced on the server and close to the protected operation or data access.
+Hiding a menu item or protecting a page visually is not authorization.
+Proxy or middleware checks may provide early navigation protection, but must never replace server-side authorization.
+
+Every sensitive operation must validate:
+
+Authenticated principal.
+
+Correct security domain.
+
+Required permission.
+
+Resource ownership or organizational scope.
+
+Relevant business constraints.
+
+PART 3 — FIXED STACK, CONFIGURATION & PROJECT STRUCTURE
+
+3.1. Core Technology Stack
+
+Layer	Technology
+Framework	
+Next.js App Router 
+NEXTJS_STARTER_SPEC_v2.md
+
+Language	
+TypeScript (strict) 
+NEXTJS_STARTER_SPEC_v2.md
+
+Type Safety	
+Strict TypeScript 
+NEXTJS_STARTER_SPEC_v2.md
+
+UI	
+React 
+NEXTJS_STARTER_SPEC_v2.md
+
+Styling	
+Tailwind CSS 
+NEXTJS_STARTER_SPEC_v2.md
+
+UI Components	
+shadcn/ui where useful 
+NEXTJS_STARTER_SPEC_v2.md
+
+Icons	
+lucide-react 
+NEXTJS_STARTER_SPEC_v2.md
+
+ORM	
+Prisma 
+NEXTJS_STARTER_SPEC_v2.md
+
+Database Migration	
+Prisma Migrate 
+NEXTJS_STARTER_SPEC_v2.md
+
+Validation	
+Zod 
+NEXTJS_STARTER_SPEC_v2.md
+
+Password Hashing	
+Argon2id (@node-rs/argon2) 
+NEXTJS_STARTER_SPEC_v2.md
+
+Containerization	
+Docker 
+NEXTJS_STARTER_SPEC_v2.md
+
+Package Manager	
+npm 
+NEXTJS_STARTER_SPEC_v2.md
+
+Use stable, compatible versions at project initialization.
+Do not automatically upgrade major versions during ordinary feature work.
+Commit the package lockfile and use npm ci for reproducible installation.
+The project must document the actual selected versions rather than relying on unspecified latest dependencies.   
+NEXTJS_STARTER_SPEC_v2.md
+
+3.2. Database Strategy
+
+Use Prisma ORM and Prisma Migrate as the standard data-access and schema-migration foundation.
+
+SQLite
+Permitted for lightweight projects when:
+
+Deployment is single-instance.
+
+Persistent storage is guaranteed.
+
+Concurrent write requirements are limited.
+
+The project does not require PostgreSQL-specific capabilities.
+The database choice must be made before the first migration.
+
+PostgreSQL
+Use PostgreSQL for:
+
+Commerce and payment systems.
+
+Enterprise applications.
+
+High-concurrency workloads.
+
+Complex relational requirements.
+
+Multi-instance deployments.
+
+Projects requiring PostgreSQL-specific capabilities.
+
+Do not switch database engines casually after migrations and production data exist.
+Database selection is an architectural decision and must be documented.
+
+3.3. Prisma and Database Rules
+
+Prisma schema is the source of truth for the data model.
+
+Prisma Migrate is the source of truth for schema changes.
+
+Production schema changes must be migration-based.
+
+prisma db push must not be used for Production schema management.
+
+Destructive database resets are prohibited in Production.
+
+Never edit production tables manually as a substitute for a migration.
+
+Never delete or rewrite historical migrations that have already been applied to shared environments.
+
+Review generated SQL for important or potentially destructive migrations.
+
+Ensure backward-compatible deployment sequencing when application versions may overlap.
+
+Database access must be centralized through a shared Prisma client.
+
+Use transactions for operations that require atomic database consistency.
+
+3.4. Transaction Helper
+
+Provide a reusable transaction helper when transaction orchestration is needed (src/lib/db.ts):
+
+Exports singleton db, withTransaction, and DbTx type (type DbTx = Prisma.TransactionClient;).
+
+Centralizes transaction configuration.
+
+Provides a consistent transaction boundary.
+
+Allows services to pass the transaction client to query functions.
+
+Avoids unnecessary nested transactions.
+
+Supports the selected database engine.
+
+Services should orchestrate transactions when multiple queries must succeed or fail together.
+Queries should accept the transaction client (tx?: DbTx) when they need to participate in an existing transaction.
+Do not perform external network requests inside an open database transaction.
+Keep transactions short and database-focused.
+
+3.5. Validation and Type Safety
+
+Use Zod for validating untrusted input at application boundaries.
+Requirements:
+
+Validate API input.
+
+Validate Server Action input.
+
+Validate external provider responses where applicable.
+
+Validate environment variables.
+
+Use strict schemas for security-sensitive inputs.
+
+Do not assume TypeScript types validate runtime data.
+Avoid unsafe type assertions. Narrow, justified assertions may be used at controlled boundaries when runtime validation or an external library requires them. Unexplained casts that hide type errors are prohibited.
+Convert values such as BigInt into safe serializable representations before returning them through JSON APIs or passing them to client components.
+
+3.6. Project Structure
+
+Use a modular structure appropriate to the project's actual complexity.
+A recommended starting point:
+
+src/app/
+
+src/components/
+
+src/lib/
+
+src/modules/
+
+src/styles/
+
+prisma/schema.prisma, migrations/
+
+tests/unit/, tests/integration/, tests/e2e/
+
+docs/
+
+A module may contain its own service logic, query functions, validation schemas, types, components, tests, and authorization policies.
+Create additional files only when they provide a meaningful separation of responsibilities.
+Do not force every module to contain identical files such as types.ts, policy.ts, or index.ts when they are unnecessary.
+Avoid both a giant centralized codebase and excessive fragmentation.
+
+3.7. Environment Configuration
+
+Provide .env.example.
+Document every required environment variable.
+Separate deployment-controlled secrets from application-managed settings.
+
+Deployment-Controlled Configuration
+Examples:
+
+NODE_ENV=
+
+DATABASE_URL=
+
+AUTH_SECRET=
+
+PLATFORM_OWNER_USERNAME=
+
+PLATFORM_OWNER_PASSWORD=
+
+APP_ENCRYPTION_KEY=
+
+Other variables may be added when the selected project requires them:
+
+REDIS_URL=
+
+S3_ENDPOINT=
+
+S3_ACCESS_KEY_ID=
+
+S3_SECRET_ACCESS_KEY=
+
+Do not require unused variables.
+
+Application-Managed Configuration
+Public and operational settings that must be manageable through the application may be stored in the database.
+Examples: Site title, branding, public contact information, business preferences, feature configuration, non-secret operational settings.
+
+Never expose private deployment secrets to browser code.
+
+Encryption Key Format
+If APP_ENCRYPTION_KEY is used, its format must be explicitly defined.
+For AES-256-GCM, use exactly 32 bytes of key material, with a documented encoding such as base64-decoded 32-byte data.
+Store the nonce and authentication tag with the encrypted payload.
+Key rotation must include a migration or re-encryption procedure. Replacing the key without a rotation plan may make previously encrypted data unreadable.
+
+3.8. External Provider Secrets
+
+Provider credentials may be deployment-controlled or application-managed depending on operational requirements.
+If the Platform Owner is allowed to manage provider secrets through the UI:
+
+Store them using authenticated encryption such as AES-256-GCM.
+
+Keep the encryption key outside the database.
+
+Never return the full secret to the browser after storage.
+
+Use masked status indicators.
+
+Allow write-only secret updates.
+
+Audit sensitive changes.
+
+Validate provider configuration before activating it.
+
+Passwords and API credentials must not be treated identically:
+
+User passwords require one-way password hashing.
+
+Provider secrets require reversible encryption when the application must retrieve and use them.
+
+3.9. Mechanical Project Checks
+
+Create a deterministic local quality-check command:
+npm run check
+
+It should run the project's defined local checks, such as TypeScript, ESLint, formatting validation (if configured), unit tests, static project rules, and build validation where practical.
+Network-dependent dependency audits should be separate from deterministic local checks.
+A check must never report success for a command that was skipped or did not execute.
+
+A custom rule checker such as check-rules.mjs may enforce project-specific rules, including:
+
+No production console.log debugging.
+
+No unauthorized direct database access.
+
+No unsafe SQL without justification.
+
+No accidental use of db push in production scripts.
+
+No hardcoded secrets.
+
+No unauthorized Platform Owner creation.
+
+No unexplained TODO markers.
+
+Production application code should use structured logging. CLI tools may use deliberate console output.
+Documented TODOs with an owner, reason, and removal condition may be accepted. Vague or abandoned TODOs are not.
+
+PART 4 — SECURITY, AUTHORIZATION, FINANCIAL INTEGRITY, CACHE & TESTING
+
+4.1. Authorization Model
+
+Use role-based authorization with organizational or resource-level scopes when the business requires them.
+A consistent scope vocabulary is:
+global | province | branch | discipline | department
+
+own is not an organizational scope type. It is a resource-ownership condition evaluated against the authenticated principal and the target resource.
+The scope model must be defined once and reused consistently across database models, authorization policies, services, tests, documentation, and module prompts.
+Do not define competing scope enums in different parts of the application.
+
+Authorization Requirements
+An authorization decision must consider:
+
+Principal identity.
+
+Security domain.
+
+Role and permission.
+
+Scope type and scope identifier.
+
+Resource ownership, where relevant.
+
+Business-specific restrictions.
+
+A user must not gain access merely by changing an ID in a URL or request payload.
+
+Authorization Responsibilities
+Use a clear responsibility model:
+
+Routes and Server Actions: Authenticate the request, identify the correct security domain, validate input, call the appropriate service.
+
+Services: Enforce business rules, enforce authorization policies, coordinate transactions, call query functions.
+
+Queries: Perform data access, accept trusted scope constraints or transaction context (tx?: DbTx), apply required data filters.
+
+Never trust raw scope IDs supplied directly by the client.
+Queries should not independently extract HTTP sessions or depend on browser request context. Background jobs and system operations must use explicit, controlled execution contexts.
+Authorization should not be duplicated inconsistently across layers.
+
+4.2. Financial and Payment Integrity
+
+Financial workflows require stronger consistency controls than ordinary CRUD operations.
+
+Payment State Machine
+Define explicit payment states and permitted transitions.
+A typical model:
+CREATED ➔ PENDING_PAYMENT ➔ VERIFYING ➔ (PAID | PENDING_VERIFY | FAILED | CANCELLED)
+PAID ➔ FULFILLMENT_PENDING ➔ FULFILLED
+
+PENDING_VERIFY represents an unresolved verification result. It must not be treated as either successful or failed payment.
+All transitions must be validated server-side.
+
+Two-Phase Payment Verification Protocol
+Never hold a database transaction open while making a network request to a payment gateway.
+Use this sequence:
+
+Step 1 — Claim the Payment: In a short database transaction, lock or conditionally claim the payment record, validate its current state, record a verification attempt or lease, transition it into VERIFYING, and commit.
+
+Step 2 — Contact the Gateway: Outside the database transaction, send the verification request, apply network timeouts, handle provider errors, and capture the verification response.
+
+Step 3 — Finalize Verification: In a second short database transaction, re-read and lock the relevant records, validate the expected order and payment, verify exact amount and currency, verify gateway authority and reference information, ensure the payment has not already been finalized, transition to the appropriate state, record the financial journal entries exactly once when payment is confirmed, create a durable fulfillment event or outbox record, and commit.
+
+Unknown Results and Reconciliation
+A timeout or network interruption does not prove that a payment failed.
+When the result is uncertain:
+
+Keep the payment in PENDING_VERIFY or an equivalent unresolved state.
+
+Do not mark it PAID.
+
+Do not automatically mark it FAILED.
+
+Use a gateway inquiry or reconciliation process to establish the actual result.
+
+A scheduled reconciliation job may retry unresolved payments according to provider capabilities and business rules.
+
+Idempotency
+Payment verification and financial posting must be idempotent.
+Use database constraints and transaction-level checks to prevent duplicate processing.
+Where provider semantics permit, enforce unique gateway authority and transaction/reference identifiers.
+Do not rely only on application-level checks for duplicate prevention.
+
+Fulfillment Reliability
+Do not perform critical fulfillment work in a way that can be lost if the application crashes immediately after payment confirmation.
+Use a transactional outbox or another durable job mechanism:
+
+Record the fulfillment event in the same transaction that confirms payment.
+
+Process it after commit.
+
+Make the consumer idempotent.
+
+Retry safely.
+
+Record failures for operational review.
+
+4.3. Financial Ledger
+
+A financial ledger must have an explicit accounting model.
+A simple append-only wallet history with balance_after is not automatically a double-entry accounting system.
+For systems requiring double-entry accounting, use:
+
+Journal transactions.
+
+Journal entries.
+
+Debit and credit accounts.
+
+Balanced journal validation.
+
+Immutable posted records.
+
+Explicit reversal entries instead of editing historical posted transactions.
+
+Each posted journal must satisfy:
+∑Debits=∑Credits
+
+This balance must be enforced through a controlled posting operation and appropriate database constraints or transaction-level validation.
+
+Wallet Balance Controls
+Where a materialized wallet balance is maintained:
+
+Lock the relevant wallet row during balance-changing operations.
+
+Update the wallet balance and ledger entries in the same transaction.
+
+Enforce non-negative balance where the business requires it.
+
+Prevent duplicate postings through unique idempotency references.
+
+Ensure balance_after remains consistent with the corresponding ledger operation.
+
+A database constraint such as CHECK (balance >= 0) may protect a materialized balance column, but it does not establish double-entry accounting or prove that the ledger is balanced.
+Posted financial records must not be edited or deleted through normal application operations.
+Use controlled database permissions, restricted database access, or appropriate database-level enforcement to strengthen immutability.
+
+Financial Integrity Principle: These controls substantially reduce duplicate charges and accounting inconsistencies and provide reliable reconciliation and investigation mechanisms. No software architecture should claim that all financial discrepancies are mathematically or operationally impossible.
+
+4.4. Audit Logging
+
+Record significant security and business events:
+
+Login failures and suspicious authentication activity.
+
+Platform Owner credential synchronization.
+
+Administrative account creation and changes.
+
+Role and permission changes.
+
+Sensitive configuration updates.
+
+Financial state transitions.
+
+Payment verification results.
+
+Manual financial adjustments.
+
+Critical data exports.
+
+Sensitive administrative actions.
+
+Audit records should include relevant actor, action, target, timestamp, and contextual information.
+Do not store passwords, full API secrets, or unnecessary sensitive personal data in audit logs.
+Audit history must not be editable through ordinary application interfaces.
+
+4.5. Cache and Background Processing
+
+Caching is optional and must be introduced according to workload.
+Requirements when caching is used:
+
+Cache keys must include relevant tenant, scope, and authorization context.
+
+Sensitive responses must not be shared across unauthorized users.
+
+Define TTL and invalidation behavior.
+
+Treat the database as the authoritative source of business data.
+
+Define safe behavior when the cache is unavailable.
+
+A cache failure may fall back to the database only when the fallback is safe and the resulting workload is acceptable.
+Do not claim that a fixed fallback duration such as 100ms can be guaranteed across all infrastructure.
+Use Redis when shared cache, distributed coordination, or queue requirements justify it.
+Background jobs must be durable when losing a job would cause a business or financial inconsistency.
+
+4.6. File and Media Storage
+
+Use a storage abstraction when file storage requirements justify it (STORAGE_DRIVER="local" | "s3").
+
+Local Storage: Suitable for small or single-instance deployments with persistent volumes.
+
+S3-Compatible Storage: Use when requirements include multiple application replicas, shared file access, large media libraries, object lifecycle management, external media delivery, or independent storage scaling.
+
+Storage requirements:
+
+Do not store uploaded files as database blobs unless a clear requirement exists.
+
+Validate file type, size, and content.
+
+Generate safe file names.
+
+Prevent path traversal.
+
+Protect private files with authorization checks.
+
+Use short-lived signed URLs when appropriate.
+
+Configure provider-specific options rather than assuming all S3-compatible providers use identical settings.
+
+S3_FORCE_PATH_STYLE must be configurable according to the selected provider.
+
+4.7. Localization and Time
+
+For Persian-language applications:
+
+Use a consistent Unicode strategy.
+
+Normalize Persian and Arabic character variants for search where appropriate.
+
+Store timestamps in UTC.
+
+Display dates according to the selected user locale.
+
+Use Jalali presentation where required.
+
+Keep date conversion separate from database storage.
+
+Avoid mixing local date strings with UTC timestamps.
+
+4.8. Testing Standard
+
+Use tests according to risk and business complexity (*.test.ts, *.integ.test.ts, *.e2e.test.ts).
+
+Unit Tests: Test isolated business rules and utility functions.
+Integration Tests: Test database behavior, migrations, transaction boundaries, and service interactions.
+End-to-End Tests: Test critical user journeys and security-sensitive workflows.
+
+Do not mock the behavior that the test is specifically intended to verify.
+
+Authorization Testing
+Use reusable authorization test suites for permission and scope families.
+For high-risk operations, test at least:
+
+Unauthenticated access.
+
+Wrong security domain.
+
+Authenticated but insufficient permission.
+
+Wrong organizational scope.
+
+Resource not owned by the user.
+
+Valid authorized access.
+
+Cross-tenant or cross-organization access.
+
+Forged or modified resource identifiers.
+
+Revoked or expired session.
+
+Unauthorized role escalation.
+
+Financial Testing
+Financial and payment modules must test:
+
+Duplicate verification.
+
+Concurrent payment requests.
+
+Gateway timeouts.
+
+Unknown gateway results.
+
+Invalid amount or currency.
+
+Repeated callbacks.
+
+Duplicate journal posting.
+
+Unbalanced journal rejection.
+
+Insufficient wallet balance.
+
+Reconciliation and retry behavior.
+
+Crash recovery around fulfillment processing.
+
+PART 5 — AGENTS.md PROJECT CONSTITUTION
+
+Every project must contain a concise AGENTS.md.
+It is the persistent instruction file for AI coding agents and must describe the project's actual architecture and rules.
+
+5.1. Project Identity
+
+Project purpose.
+
+Selected project mode.
+
+Technology stack.
+
+Deployment assumptions.
+
+Important architectural decisions.
+
+5.2. Architecture Rules
+
+Next.js App Router conventions.
+
+Module boundaries.
+
+Database access conventions (DAL via queries.ts and db.ts).
+
+Service and query responsibilities.
+
+Validation requirements.
+
+Transaction conventions (withTransaction).
+
+5.3. Security Rules
+
+Separate /platform and /admin security domains.
+
+Platform Owner ENV synchronization.
+
+Session cookie separation (platform_session vs app_session).
+
+Server-side authorization.
+
+Scope enforcement (scopeWhere).
+
+Secret handling.
+
+Audit requirements.
+
+5.4. Database Rules
+
+Prisma schema ownership.
+
+Migration requirements.
+
+No Production db push.
+
+No destructive Production reset.
+
+Bootstrap and seed separation.
+
+5.5. Code Quality
+
+TypeScript strict.
+
+No unexplained unsafe casts.
+
+No duplicated business logic.
+
+No hardcoded secrets.
+
+No production debugging output.
+
+Tests for business-critical behavior.
+
+No unreviewed generated code.
+
+5.6. Agent Task Protocol
+Every significant task must follow:
+Inspect ➔ Understand ➔ Plan ➔ Implement ➔ Test ➔ Review Diff ➔ Report
+Agents must report actual verification results and remaining risks.
+
+PART 6 — MODULE IMPLEMENTATION PROMPT & STARTER SCOPE
+
+6.1. Module Implementation Template
+
+Module Name: [Insert module name]
+Business Objective: [Describe the business purpose and expected outcome.]
+User Types: [Identify users, administrators, and other relevant actors.]
+Functional Requirements: [List the required workflows and operations.]
+Authorization: Specify required permissions, organizational scopes, ownership restrictions, sensitive operations, and audit requirements.
+Data Model: Define required entities, relationships, constraints, unique identifiers, and migration requirements.
+UI Requirements: Specify pages, forms, tables, filters, empty states, loading states, error states, and responsive behavior.
+Integration Requirements: Identify external services, storage, queues, or other dependencies only when required.
+Acceptance Criteria: Define observable and testable outcomes.
+Implementation Rules: Inspect existing project, reuse patterns, do not duplicate, create migrations, add tests, verify, and report.
+
+6.2. Starter Acceptance Scope
+
+Mandatory:
+
+Next.js App Router.
+
+TypeScript strict.
+
+Prisma ORM.
+
+Initial database migration.
+
+Environment validation.
+
+Docker-compatible execution.
+
+Public application shell.
+
+Separate /platform and /admin routes.
+
+Platform Owner controlled bootstrap.
+
+Authentication and session isolation.
+
+Basic Client Admin management.
+
+Basic authorization foundation.
+
+Logging and error handling.
+
+Health check.
+
+Quality-check commands.
+
+Essential documentation.
+
+Optional — Add When Required: Advanced RBAC/scopes, financial ledger, payment gateways, S3 storage, Redis, background jobs, advanced audit, multi-tenancy, advanced reporting, notifications, search, complex workflows.
+
+APPENDIX A — PLATFORM OWNER ACCEPTANCE CHECKLIST
+
+Authentication and Security:
+
+[ ] Platform Owner credentials are read from deployment secrets.
+
+[ ] Initial owner creation works through controlled synchronization.
+
+[ ] Passwords are hashed using Argon2id.
+
+[ ] No default credentials exist.
+
+[ ] Production synchronization fails when required credentials are missing.
+
+[ ] Unchanged credentials do not cause unnecessary writes.
+
+[ ] Changed credentials invalidate relevant sessions.
+
+[ ] Platform and Admin cookies are separate (platform_session vs app_session).
+
+[ ] Platform routes reject Admin sessions.
+
+[ ] Admin routes reject Platform-only sessions.
+
+[ ] Authorization is enforced server-side.
+
+[ ] Platform Owner cannot be created or assigned through ordinary application workflows.
+
+[ ] Login rate limiting and session expiration are implemented.
+
+Database and Deployment:
+
+[ ] Database choice is documented.
+
+[ ] Prisma schema is present.
+
+[ ] Initial migration works.
+
+[ ] Production migration procedure is documented.
+
+[ ] No Production db push is used.
+
+[ ] Bootstrap and demo seed are separate.
+
+[ ] Docker build and runtime have been tested.
+
+[ ] Persistent storage is configured where required.
+
+[ ] Environment variables are documented.
+
+[ ] Health checks work.
+
+Application Quality:
+
+[ ] Public pages load.
+
+[ ] Platform login works.
+
+[ ] Admin login works.
+
+[ ] Client Admin management works.
+
+[ ] Unauthorized access is rejected.
+
+[ ] Session isolation is verified.
+
+[ ] Error handling is implemented.
+
+[ ] Logging does not expose secrets.
+
+[ ] Quality checks run successfully.
+
+[ ] The final diff has been reviewed.
+
+Financial Modules — When Applicable:
+
+[ ] Payment verification does not run inside an open database transaction (Two-Phase Verification).
+
+[ ] Unknown gateway results remain unresolved until verified.
+
+[ ] Duplicate payment processing is prevented.
+
+[ ] Financial postings are idempotent.
+
+[ ] Double-entry journals are balanced where double-entry accounting is required.
+
+[ ] Wallet balance and ledger updates are atomic.
+
+[ ] Fulfillment events are durable.
+
+[ ] Reconciliation procedures exist.
+
+[ ] Financial audit records are available.
+
+FINAL ENGINEERING PRINCIPLE
+
+Build the smallest reliable system that correctly satisfies the project's requirements.
+Keep the framework and core engineering standards consistent. Allow infrastructure, modules, and architectural complexity to grow only when justified by real business or technical needs.
+The AI agent is an implementation assistant operating under engineering governance. It must inspect, reason, implement, verify, and report — not independently redefine the architecture or introduce unnecessary complexity.
+A successful foundation is not the one with the most features. It is the one that can be safely extended, deployed, maintained, and understood without repeatedly rebuilding its core.

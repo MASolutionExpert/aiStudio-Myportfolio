@@ -8,7 +8,36 @@ generator client {
 }
 
 // ---------------------------------------------------------
-// Better Auth Core Tables
+// Mandatory Two-Tier Administration: Platform Owner Operations (/platform)
+// ---------------------------------------------------------
+model PlatformOwner {
+  id           String            @id @default(uuid())
+  username     String            @unique
+  passwordHash String
+  lastLoginAt  DateTime?         @db.Timestamptz
+  createdAt    DateTime          @default(now()) @db.Timestamptz
+  updatedAt    DateTime          @updatedAt @db.Timestamptz
+  sessions     PlatformSession[]
+
+  @@map("platform_owners")
+}
+
+model PlatformSession {
+  id              String        @id @default(uuid())
+  platformOwnerId String
+  token           String        @unique
+  expiresAt       DateTime      @db.Timestamptz
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime      @default(now()) @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @db.Timestamptz
+  owner           PlatformOwner @relation(fields: [platformOwnerId], references: [id], onDelete: Cascade)
+
+  @@map("platform_sessions")
+}
+
+// ---------------------------------------------------------
+// Better Auth Core Tables / Client Admin Accounts (/admin)
 // ---------------------------------------------------------
 model User {
   id            String       @id @default(uuid())
