@@ -1,5 +1,42 @@
 import type { NextConfig } from 'next';
 
+function buildMediaRemotePatterns(): NonNullable<NextConfig['images']>['remotePatterns'] {
+  const patterns: NonNullable<NextConfig['images']>['remotePatterns'] = [
+    {
+      protocol: 'https',
+      hostname: 'picsum.photos',
+      pathname: '/**',
+    },
+  ];
+
+  const mediaOrigin = process.env.MEDIA_PUBLIC_URL?.trim();
+  if (mediaOrigin) {
+    try {
+      const parsed = new URL(mediaOrigin);
+      patterns.push({
+        protocol: parsed.protocol === 'http:' ? 'http' : 'https',
+        hostname: parsed.hostname,
+        port: parsed.port || '',
+        pathname: '/**',
+      });
+    } catch {
+      // Ignore invalid MEDIA_PUBLIC_URL at build time
+    }
+  }
+
+  return patterns;
+}
+
+const mediaCdnOrigin = (() => {
+  const raw = process.env.MEDIA_PUBLIC_URL?.trim();
+  if (!raw) return '';
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return '';
+  }
+})();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -11,22 +48,21 @@ const nextConfig: NextConfig = {
   },
   images: {
     formats: ['image/avif', 'image/webp'],
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'picsum.photos',
-        pathname: '/**',
-      },
-    ],
+    remotePatterns: buildMediaRemotePatterns(),
   },
   transpilePackages: ['motion'],
   async headers() {
+    const imgSrc = ["'self'", 'data:', 'blob:', 'https://picsum.photos', mediaCdnOrigin]
+      .filter(Boolean)
+      .join(' ');
+    const mediaSrc = ["'self'", 'blob:', mediaCdnOrigin].filter(Boolean).join(' ');
+
     const cspDirectives = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://picsum.photos",
-      "media-src 'self' blob:",
+      `img-src ${imgSrc}`,
+      `media-src ${mediaSrc}`,
       "font-src 'self' data:",
       "connect-src 'self'",
       "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com",
@@ -44,6 +80,19 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
           { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+        ],
+      },
+      {
+        source: '/admin/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store, max-age=0, must-revalidate' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+        ],
+      },
+      {
+        source: '/api/admin/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store, max-age=0, must-revalidate' },
         ],
       },
     ];

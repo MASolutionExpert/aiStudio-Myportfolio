@@ -24,7 +24,7 @@ export default function NotFound() {
             404
           </span>
           <div className="absolute inset-0 flex items-center justify-center flex-col">
-            <span className="font-mono text-3xl sm:text-4xl font-extrabold tracking-widest text-crimson-500 drop-shadow-[0_0_20px_rgba(226,55,43,0.6)]">
+            <span className="font-mono text-3xl sm:text-4xl font-extrabold tracking-widest text-crimson-500 drop-shadow-[0_0_20px_rgba(179,38,74,0.6)]">
               NULL_PTR
             </span>
             <span className="font-mono text-[10px] tracking-widest text-muted mt-1 uppercase">
@@ -54,7 +54,7 @@ export default function NotFound() {
             <Link
               href="/"
               data-cursor="link"
-              className="inline-flex items-center gap-2.5 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 to-crimson-500 px-8 py-3.5 font-display text-xs font-bold text-white shadow-[0_0_25px_rgba(226,55,43,0.35)] transition-all hover:shadow-[0_0_40px_rgba(226,55,43,0.6)] hover:border-crimson-400 active:scale-[0.97]"
+              className="inline-flex items-center gap-2.5 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 to-crimson-500 px-8 py-3.5 font-display text-xs font-bold text-white shadow-[0_0_25px_rgba(179,38,74,0.35)] transition-all hover:shadow-[0_0_40px_rgba(179,38,74,0.6)] hover:border-crimson-400 active:scale-[0.97]"
             >
               <ArrowLeft className="h-4 w-4" />
               <span>Return to Headquarters</span>

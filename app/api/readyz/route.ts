@@ -1,34 +1,33 @@
 import { NextResponse } from 'next/server';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { checkDatabaseHealth } from '@/src/core/db';
+import { storage } from '@/src/core/storage';
+import { cacheService } from '@/src/core/cache';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const checks: Record<string, 'ok' | 'failed' | 'skipped'> = {
-    liveness: 'ok',
-    storage: 'ok',
-  };
+  const [dbHealth, storageOk, cacheHealth] = await Promise.all([
+    checkDatabaseHealth(),
+    storage.probeWrite(),
+    cacheService.getHealth(),
+  ]);
 
-  try {
-    const probeDir = path.resolve(process.env.STORAGE_ROOT || './uploads');
-    await fs.mkdir(probeDir, { recursive: true });
-    const probeFile = path.join(probeDir, `.probe-${Date.now()}.tmp`);
-    await fs.writeFile(probeFile, 'readyz');
-    await fs.unlink(probeFile);
-    checks.storage = 'ok';
-  } catch {
-    checks.storage = 'failed';
-  }
-
-  const isReady = checks.storage === 'ok';
+  const isReady = dbHealth.ok && storageOk;
 
   return NextResponse.json(
     {
       status: isReady ? 'ready' : 'unready',
-      checks,
+      checks: {
+        liveness: 'ok',
+        database: dbHealth.ok ? 'ok' : 'failed',
+        storage: storageOk ? 'ok' : 'failed',
+        cache: cacheHealth.backend,
+      },
       timestamp: new Date().toISOString(),
     },
-    { status: isReady ? 200 : 503 }
+    {
+      status: isReady ? 200 : 503,
+      headers: { 'Cache-Control': 'no-store' },
+    }
   );
 }

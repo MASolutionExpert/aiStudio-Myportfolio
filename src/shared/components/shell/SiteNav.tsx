@@ -1,20 +1,22 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
 import { Magnetic } from '@/src/shared/motion/Magnetic';
 import { Menu, X, ArrowUpRight } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { OWNER } from '@/src/core/config/owner';
+import type { NavigationItemDTO } from '@/src/modules/navigation/types';
 
-interface NavItem {
+interface NavLink {
   label: string;
   href: string;
   id: string;
+  isExternal?: boolean;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const FALLBACK_NAV_ITEMS: NavLink[] = [
   { label: 'Work', href: '/#projects', id: 'projects' },
   { label: 'Solutions', href: '/#solutions', id: 'solutions' },
   { label: 'Stack', href: '/#stack', id: 'stack' },
@@ -22,10 +24,34 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Impact', href: '/#impact', id: 'impact' },
 ];
 
-export function SiteNav() {
+interface SiteNavProps {
+  navItems?: NavigationItemDTO[];
+  ownerName?: string;
+  ownerTitle?: string;
+  location?: string;
+  email?: string;
+}
+
+export function SiteNav({
+  navItems,
+  ownerName = OWNER.name,
+  ownerTitle = OWNER.title,
+  location = `${OWNER.location} / Remote`,
+  email = OWNER.email,
+}: SiteNavProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('');
+
+  const items: NavLink[] = useMemo(() => {
+    if (!navItems || navItems.length === 0) return FALLBACK_NAV_ITEMS;
+    return navItems.map((n) => ({
+      label: n.label,
+      href: n.href,
+      id: n.href.includes('#') ? n.href.split('#')[1] || n.id : n.id,
+      isExternal: n.isExternal,
+    }));
+  }, [navItems]);
 
   // Top scroll progress hairline
   const { scrollYProgress } = useScroll();
@@ -46,7 +72,7 @@ export function SiteNav() {
 
   // IntersectionObserver for active section highlight
   useEffect(() => {
-    const sectionIds = NAV_ITEMS.map((item) => item.id);
+    const sectionIds = items.map((item) => item.id);
     const elements = sectionIds
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => Boolean(el));
@@ -69,7 +95,7 @@ export function SiteNav() {
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, []);
+  }, [items]);
 
   useEffect(() => {
     if (isOpen) {
@@ -98,7 +124,7 @@ export function SiteNav() {
         <motion.div
           style={{ scaleX, transformOrigin: '0%' }}
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-crimson-600 via-crimson-400 to-bone z-50 shadow-[0_0_8px_rgba(226,55,43,0.8)]"
+          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-crimson-600 via-crimson-400 to-bone z-50 shadow-[0_0_8px_rgba(179,38,74,0.8)]"
         />
 
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 sm:px-8">
@@ -107,19 +133,19 @@ export function SiteNav() {
             onClick={closeMenu}
             data-cursor="link"
             className="group flex items-center gap-3.5 focus-visible:ring-2 focus-visible:ring-crimson-500 rounded-lg p-1 active:scale-[0.97] transition-transform"
-            aria-label="Mohammadreza Alborzi — Home"
+            aria-label={`${ownerName} — Home`}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 transition-all duration-300 group-hover:border-crimson-500/50 group-hover:shadow-[0_0_20px_rgba(226,55,43,0.25)]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 transition-all duration-300 group-hover:border-crimson-500/50 group-hover:shadow-[0_0_20px_rgba(179,38,74,0.28)]">
               <span className="font-display text-sm font-extrabold tracking-wider text-bone">
                 MA
               </span>
             </div>
             <div className="hidden flex-col sm:flex">
               <span className="font-display text-xs font-semibold text-bone tracking-wide group-hover:text-white transition-colors">
-                {OWNER.name}
+                {ownerName}
               </span>
               <span className="font-mono text-[9px] uppercase tracking-widest text-muted">
-                {OWNER.title}
+                {ownerTitle}
               </span>
             </div>
           </Link>
@@ -129,19 +155,20 @@ export function SiteNav() {
             aria-label="Main Navigation"
             className="hidden md:flex items-center gap-8 rounded-full border border-hairline bg-ink-900/60 px-6 py-2 backdrop-blur-md"
           >
-            {NAV_ITEMS.map((item) => {
+            {items.map((item) => {
               const isActive = activeSection === item.id;
               return (
                 <Link
-                  key={item.label}
+                  key={`${item.label}-${item.href}`}
                   href={item.href}
+                  target={item.isExternal ? '_blank' : undefined}
+                  rel={item.isExternal ? 'noopener noreferrer' : undefined}
                   data-cursor="link"
                   className={`group relative py-1 font-mono text-[11px] uppercase tracking-widest transition-colors duration-200 active:scale-[0.97] ${
                     isActive ? 'text-crimson-400 font-bold' : 'text-muted hover:text-bone'
                   }`}
                 >
                   <span className="relative z-10">{item.label}</span>
-                  {/* Underline sweep animation */}
                   <span
                     className={`absolute bottom-0 left-0 h-[1.5px] bg-gradient-to-r from-crimson-500 to-crimson-400 transition-all duration-300 ease-out ${
                       isActive
@@ -159,7 +186,7 @@ export function SiteNav() {
               <Link
                 href="/contact"
                 data-cursor="link"
-                className="group relative hidden sm:inline-flex items-center gap-2 overflow-hidden rounded-full border border-crimson-500/30 bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 font-display text-xs font-semibold text-white shadow-[0_0_25px_rgba(226,55,43,0.3)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(226,55,43,0.5)] hover:border-crimson-400 active:scale-[0.97]"
+                className="group relative hidden sm:inline-flex items-center gap-2 overflow-hidden rounded-full border border-crimson-500/30 bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 font-display text-xs font-semibold text-white shadow-[0_0_25px_rgba(179,38,74,0.35)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(179,38,74,0.55)] hover:border-crimson-400 active:scale-[0.97]"
               >
                 <span>Let&apos;s Talk</span>
                 <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -193,11 +220,11 @@ export function SiteNav() {
             <div className="flex flex-col gap-6">
               <SectionLabel text="NAVIGATION DIRECTORY" color="crimson" />
               <nav className="flex flex-col gap-4">
-                {NAV_ITEMS.map((item, idx) => {
+                {items.map((item, idx) => {
                   const isActive = activeSection === item.id;
                   return (
                     <motion.div
-                      key={item.label}
+                      key={`${item.label}-${item.href}`}
                       initial={{ opacity: 0, x: -20 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.05 * idx, duration: 0.3 }}
@@ -228,7 +255,7 @@ export function SiteNav() {
                   <Link
                     href="/contact"
                     onClick={closeMenu}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-crimson-500 px-6 py-3.5 font-display text-sm font-bold text-white shadow-[0_0_25px_rgba(226,55,43,0.4)] active:scale-[0.97]"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-crimson-500 px-6 py-3.5 font-display text-sm font-bold text-white shadow-[0_0_25px_rgba(179,38,74,0.42)] active:scale-[0.97]"
                   >
                     <span>Let&apos;s Talk</span>
                     <ArrowUpRight className="h-4 w-4" />
@@ -238,8 +265,8 @@ export function SiteNav() {
             </div>
 
             <div className="flex items-center justify-between border-t border-hairline pt-6 text-muted font-mono text-[11px]">
-              <span>{OWNER.location} / Remote</span>
-              <span>{OWNER.email}</span>
+              <span>{location}</span>
+              <span>{email}</span>
             </div>
           </motion.div>
         )}

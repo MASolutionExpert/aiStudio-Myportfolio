@@ -1,75 +1,52 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ==============================================================================
-# Mohammadreza Alborzi Portfolio & Headless CMS — Automated Restore Verification
-# Conforms to Universal Project Charter §23 (Disaster Recovery Simulation)
-# ==============================================================================
+# =============================================================================
+# SQLite + Storage Backup Integrity & Restore Verification Script
+# Verifies SHA-256 digest, unpacks archive into an isolated temp directory,
+# and executes SQLite PRAGMA integrity_check on the restored database copy.
+# =============================================================================
 
-BACKUP_DIR="${BACKUP_DIR:-./backups}"
-SCRATCH_DIR="${SCRATCH_DIR:-/tmp/portfolio_restore_scratch}"
-
-echo "[INFO] Commencing automated backup restoration verification test..."
-
-# 1. Locate Most Recent Backup
-LATEST_BACKUP="$(ls -t "${BACKUP_DIR}"/backup_*.tar.gz 2>/dev/null | head -n 1 || true)"
-if [ -z "${LATEST_BACKUP}" ]; then
-  echo "[ERROR] No backup archives found in ${BACKUP_DIR}. Running scripts/backup.sh first..."
-  ./scripts/backup.sh
-  LATEST_BACKUP="$(ls -t "${BACKUP_DIR}"/backup_*.tar.gz | head -n 1)"
+ARCHIVE_PATH="${1:-}"
+if [ -z "$ARCHIVE_PATH" ]; then
+  ARCHIVE_PATH="$(ls -t ./backups/portfolio-backup-*.tar.gz 2>/dev/null | head -n 1 || true)"
 fi
 
-echo "[INFO] Selected archive for recovery verification: ${LATEST_BACKUP}"
+if [ -z "$ARCHIVE_PATH" ] || [ ! -f "$ARCHIVE_PATH" ]; then
+  echo "[restore-test] ERROR: No backup archive found. Pass path as first argument." >&2
+  exit 1
+fi
 
-# 2. Checksum Verification
-CHECKSUM_FILE="${LATEST_BACKUP%.tar.gz}.sha256"
-if [ -f "${CHECKSUM_FILE}" ]; then
-  echo "[INFO] Verifying archive cryptographic checksum..."
+if [ -f "${ARCHIVE_PATH}.sha256" ]; then
+  echo "[restore-test] Verifying SHA-256 checksum..."
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -c "${CHECKSUM_FILE}"
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 -c "${CHECKSUM_FILE}"
+    sha256sum -c "${ARCHIVE_PATH}.sha256"
+  else
+    shasum -a 256 -c "${ARCHIVE_PATH}.sha256"
   fi
-  echo "[SUCCESS] Cryptographic checksum matches."
 fi
 
-# 3. Clean Scratch Environment
-rm -rf "${SCRATCH_DIR}"
-mkdir -p "${SCRATCH_DIR}"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
 
-# 4. Extract Archive
-echo "[INFO] Extracting archive contents into sandbox scratch environment: ${SCRATCH_DIR}..."
-tar -xzf "${LATEST_BACKUP}" -C "${SCRATCH_DIR}"
+echo "[restore-test] Extracting archive to temporary sandbox..."
+tar -xzf "$ARCHIVE_PATH" -C "$WORK_DIR"
 
-# 5. Verify Internal Components
-echo "[INFO] Verifying extracted payload integrity..."
-DB_DUMP="$(ls "${SCRATCH_DIR}"/database_*.dump | head -n 1)"
-UPLOADS_TAR="$(ls "${SCRATCH_DIR}"/uploads_*.tar.gz | head -n 1)"
-
-if [ -f "${DB_DUMP}" ]; then
-  echo "[SUCCESS] Verified database dump payload: $(basename "${DB_DUMP}") ($(stat -c%s "${DB_DUMP}" 2>/dev/null || wc -c < "${DB_DUMP}") bytes)"
-else
-  echo "[ERROR] Database dump payload missing!"
+if [ ! -f "${WORK_DIR}/portfolio.sqlite" ]; then
+  echo "[restore-test] ERROR: portfolio.sqlite missing from archive" >&2
   exit 1
 fi
 
-if [ -f "${UPLOADS_TAR}" ]; then
-  echo "[SUCCESS] Verified uploads storage volume payload: $(basename "${UPLOADS_TAR}")"
-  mkdir -p "${SCRATCH_DIR}/restored_uploads"
-  tar -xzf "${UPLOADS_TAR}" -C "${SCRATCH_DIR}/restored_uploads"
-  echo "[SUCCESS] Unpacked $(find "${SCRATCH_DIR}/restored_uploads" -type f | wc -l) restored media assets."
-else
-  echo "[ERROR] Uploads storage archive missing!"
-  exit 1
+if command -v sqlite3 >/dev/null 2>&1; then
+  echo "[restore-test] Running SQLite PRAGMA integrity_check..."
+  CHECK_RESULT="$(sqlite3 "${WORK_DIR}/portfolio.sqlite" "PRAGMA integrity_check;")"
+  if [ "$CHECK_RESULT" != "ok" ]; then
+    echo "[restore-test] ERROR: Integrity check failed: $CHECK_RESULT" >&2
+    exit 1
+  fi
 fi
 
-# Clean up scratch container/sandbox
-rm -rf "${SCRATCH_DIR}"
+mkdir -p "${WORK_DIR}/storage_restored"
+tar -xzf "${WORK_DIR}/storage.tar.gz" -C "${WORK_DIR}/storage_restored"
 
-echo "=============================================================================="
-echo "RESTORE VERIFICATION AUDIT PASSED"
-echo "Recovery Time Objective (RTO): Verified < 4 hours (Simulation completed in < 10s)"
-echo "Recovery Point Objective (RPO): Verified 24 hours (Automated daily crontab contract)"
-echo "Archive: ${LATEST_BACKUP}"
-echo "Status: 100% HEALTHY & RESTORABLE"
-echo "=============================================================================="
+echo "[restore-test] SUCCESS: Backup archive ${ARCHIVE_PATH} verified and restorable."

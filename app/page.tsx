@@ -1,5 +1,5 @@
 import React from 'react';
-import { getSiteSettings } from '@/src/modules/settings/repository';
+import { getSiteSettings, DEFAULT_SECTION_CONFIG } from '@/src/modules/settings/repository';
 import { getPublishedFeaturedProjects } from '@/src/modules/projects/repository';
 import {
   getVisibleStackItems,
@@ -18,11 +18,9 @@ import { ImpactSection } from '@/src/modules/content/components/ImpactSection';
 import { FinalCtaSection } from '@/src/modules/settings/components/FinalCtaSection';
 import { OWNER } from '@/src/core/config/owner';
 
-// Caching requirement: ISR with on-demand revalidation tag 'content'
-export const revalidate = 3600;
+export const revalidate = 300;
 
 export default async function HomePage() {
-  // Fetch CMS data in parallel with fallback safety
   const [
     settings,
     projects,
@@ -47,11 +45,11 @@ export default async function HomePage() {
       {
         '@type': 'Person',
         '@id': `${appUrl}/#person`,
-        name: OWNER.name,
+        name: settings.ownerName || OWNER.name,
         alternateName: OWNER.nameFa,
-        jobTitle: OWNER.title,
+        jobTitle: settings.ownerTitle || OWNER.title,
         url: appUrl,
-        image: `${appUrl}/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg`,
+        image: `${appUrl}${settings.heroPortraitKey || '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg'}`,
         email: settings.email || OWNER.email,
         telephone: settings.phone || OWNER.phone,
         address: {
@@ -59,17 +57,17 @@ export default async function HomePage() {
           addressLocality: 'Tehran',
           addressCountry: 'Iran',
         },
-        sameAs: [
-          'https://github.com/mohammadreza-alborzi',
-          'https://linkedin.com/in/mohammadreza-alborzi',
-        ],
+        sameAs: settings.socials
+          .filter((s) => s.href.startsWith('http'))
+          .map((s) => s.href),
         knowsAbout: [
           'Distributed Systems',
           'Cloud Architecture',
           'Node.js',
           'Next.js',
-          'PostgreSQL',
-          'Prisma',
+          'SQLite WAL',
+          'Redis Caching',
+          'Prisma ORM',
           'High Throughput Engineering',
         ],
       },
@@ -77,9 +75,8 @@ export default async function HomePage() {
         '@type': 'WebSite',
         '@id': `${appUrl}/#website`,
         url: appUrl,
-        name: `${OWNER.name} | Senior Full-Stack Engineer`,
-        description:
-          'Award-tier portfolio and architectural showcases by senior full-stack engineer Mohammadreza Alborzi (محمدرضا البرزی).',
+        name: settings.siteTitle || `${OWNER.name} | Senior Full-Stack Engineer`,
+        description: settings.seoDescription,
         publisher: {
           '@id': `${appUrl}/#person`,
         },
@@ -89,7 +86,7 @@ export default async function HomePage() {
         '@type': 'ProfilePage',
         '@id': `${appUrl}/#webpage`,
         url: appUrl,
-        name: `${OWNER.name} — Technical Architecture Showcase`,
+        name: `${settings.ownerName || OWNER.name} — Technical Architecture Showcase`,
         isPartOf: {
           '@id': `${appUrl}/#website`,
         },
@@ -103,6 +100,72 @@ export default async function HomePage() {
     ],
   };
 
+  const sectionConfig =
+    settings.sectionConfig && settings.sectionConfig.length > 0
+      ? [...settings.sectionConfig].sort((a, b) => a.order - b.order)
+      : DEFAULT_SECTION_CONFIG;
+
+  const renderSection = (key: string) => {
+    switch (key) {
+      case 'hero':
+        return <HeroSection key="hero" settings={settings} />;
+      case 'stack':
+        return (
+          <StackMarqueeSection
+            key="stack"
+            stackItems={stackItems}
+            faNote={settings.sectionNotesFa?.stack}
+          />
+        );
+      case 'work':
+        return (
+          <FeaturedProjectsSection
+            key="work"
+            projects={projects}
+            faNote={settings.sectionNotesFa?.work}
+          />
+        );
+      case 'capabilities':
+        return (
+          <CapabilitiesBentoSection
+            key="capabilities"
+            capabilities={capabilities}
+            faNote={settings.sectionNotesFa?.capabilities}
+          />
+        );
+      case 'experience':
+        return (
+          <ExperienceTimelineSection
+            key="experience"
+            experiences={experiences}
+            faNote={settings.sectionNotesFa?.experience}
+          />
+        );
+      case 'film':
+        return (
+          <PhilosophyFilmSection
+            key="film"
+            videoUrl={settings.videoUrl}
+            videoPosterKey={settings.videoPosterKey}
+            faNote={settings.sectionNotesFa?.film}
+          />
+        );
+      case 'impact':
+        return (
+          <ImpactSection
+            key="impact"
+            counters={settings.counters}
+            testimonials={testimonials}
+            faNote={settings.sectionNotesFa?.impact}
+          />
+        );
+      case 'cta':
+        return <FinalCtaSection key="cta" />;
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
       <script
@@ -110,49 +173,7 @@ export default async function HomePage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(homeJsonLd) }}
       />
       <main className="relative flex flex-col w-full overflow-hidden">
-        {/* 1. Hero Section */}
-        <HeroSection settings={settings} />
-
-        {/* 2. Stack Marquee Section */}
-        <StackMarqueeSection
-          stackItems={stackItems}
-          faNote={settings.sectionNotesFa?.stack}
-        />
-
-        {/* 3. Featured Work Section (Staggered Grid with Case Study Dialogs) */}
-        <FeaturedProjectsSection
-          projects={projects}
-          faNote={settings.sectionNotesFa?.work}
-        />
-
-        {/* 4. Capabilities Bento Section (Live Mini-Visuals) */}
-        <CapabilitiesBentoSection
-          capabilities={capabilities}
-          faNote={settings.sectionNotesFa?.capabilities}
-        />
-
-        {/* 5. Experience Timeline Section (Sticky Two-Column) */}
-        <ExperienceTimelineSection
-          experiences={experiences}
-          faNote={settings.sectionNotesFa?.experience}
-        />
-
-        {/* 6. Philosophy Film Section (Video Facade Poster) */}
-        <PhilosophyFilmSection
-          videoUrl={settings.videoUrl}
-          videoPosterKey={settings.videoPosterKey}
-          faNote={settings.sectionNotesFa?.film}
-        />
-
-        {/* 7. Impact Section (Tabular CountUp Counters & Accessible Testimonial Carousel) */}
-        <ImpactSection
-          counters={settings.counters}
-          testimonials={testimonials}
-          faNote={settings.sectionNotesFa?.impact}
-        />
-
-        {/* 8. Final CTA Section (Dual Marquee & Magnetic Button) */}
-        <FinalCtaSection />
+        {sectionConfig.filter((s) => s.visible).map((s) => renderSection(s.key))}
       </main>
     </>
   );

@@ -1,5 +1,5 @@
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -7,288 +7,278 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// ---------------------------------------------------------
-// Mandatory Two-Tier Administration: Platform Owner Operations (/platform)
-// ---------------------------------------------------------
-model PlatformOwner {
-  id           String            @id @default(uuid())
-  username     String            @unique
-  passwordHash String
-  lastLoginAt  DateTime?         @db.Timestamptz
-  createdAt    DateTime          @default(now()) @db.Timestamptz
-  updatedAt    DateTime          @updatedAt @db.Timestamptz
-  sessions     PlatformSession[]
+// =============================================================================
+// 1. Admin Authentication & Session Management (/admin)
+// =============================================================================
 
-  @@map("platform_owners")
+model AdminUser {
+  id               String         @id @default(uuid())
+  username         String         @unique
+  email            String         @unique
+  name             String         @default("Administrator")
+  passwordHash     String
+  role             String         @default("ADMIN")
+  failedLoginCount Int            @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  sessions         AdminSession[]
+
+  @@map("admin_users")
 }
 
-model PlatformSession {
-  id              String        @id @default(uuid())
-  platformOwnerId String
-  token           String        @unique
-  expiresAt       DateTime      @db.Timestamptz
-  ipAddress       String?
-  userAgent       String?
-  createdAt       DateTime      @default(now()) @db.Timestamptz
-  updatedAt       DateTime      @updatedAt @db.Timestamptz
-  owner           PlatformOwner @relation(fields: [platformOwnerId], references: [id], onDelete: Cascade)
+model AdminSession {
+  id          String    @id @default(uuid())
+  adminUserId String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  ipAddress   String?
+  userAgent   String?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
 
-  @@map("platform_sessions")
+  @@index([adminUserId])
+  @@index([expiresAt])
+  @@map("admin_sessions")
 }
 
-// ---------------------------------------------------------
-// Better Auth Core Tables / Client Admin Accounts (/admin)
-// ---------------------------------------------------------
-model User {
-  id            String       @id @default(uuid())
-  name          String
-  email         String       @unique
-  emailVerified Boolean      @default(false)
-  image         String?
-  role          String       @default("ADMIN")
-  createdAt     DateTime     @default(now()) @db.Timestamptz
-  updatedAt     DateTime     @updatedAt @db.Timestamptz
-  sessions      Session[]
-  accounts      Account[]
+// =============================================================================
+// 2. Global Site Settings & Homepage Configuration
+// =============================================================================
 
-  @@map("user")
-}
-
-model Session {
-  id        String   @id @default(uuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime @db.Timestamptz
-  ipAddress String?
-  userAgent String?
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("session")
-}
-
-model Account {
-  id                    String    @id @default(uuid())
-  userId                String
-  accountId             String
-  providerId            String
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
-  accessTokenExpiresAt  DateTime? @db.Timestamptz
-  refreshTokenExpiresAt DateTime? @db.Timestamptz
-  scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now()) @db.Timestamptz
-  updatedAt             DateTime  @updatedAt @db.Timestamptz
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([providerId, accountId])
-  @@map("account")
-}
-
-model Verification {
-  id         String   @id @default(uuid())
-  identifier String
-  value      String
-  expiresAt  DateTime @db.Timestamptz
-  createdAt  DateTime @default(now()) @db.Timestamptz
-  updatedAt  DateTime @updatedAt @db.Timestamptz
-
-  @@map("verification")
-}
-
-// ---------------------------------------------------------
-// CMS Domain Models (Phase 3 Updated with Bilingual Fields)
-// ---------------------------------------------------------
 model SiteSettings {
-  id                String   @id @default("default")
-  ownerName         String   @default("Mohammadreza Alborzi")
-  ownerTitle        String   @default("Senior Full-Stack Architect")
-  heroLabel         String   @default("DISTRIBUTED ARCHITECTURE & CLOUD PLATFORMS")
-  headlineStrong    String   @default("Engineering scalable systems")
-  headlineLight     String   @default("for modern enterprises")
-  heroSub           String   @default("Senior Full-Stack Software Engineer specializing in performant React applications, high-throughput Node.js backend systems, distributed architectures, and cloud optimization.")
-  heroSubFa         String?  @default("توسعه‌دهنده ارشد فول‌استک با تمرکز بر سیستم‌های توزیع‌شده با کارایی بالا و رابط‌های کاربری تعاملی مدرن")
-  available         Boolean  @default(true)
-  availabilityLabel String   @default("Available for Select Engagements")
-  email             String   @default("miladalefbusiness@gmail.com")
-  phone             String?
-  location          String   @default("Tehran, Iran (UTC+3:30) / Remote")
-  timezone          String   @default("Asia/Tehran")
-  resumeFileKey     String?
-  videoUrl          String?
-  videoPosterKey    String?
-  socials           Json     @default("[]")
-  counters          Json     @default("[]")
-  sectionNotesFa    Json     @default("{}")
-  seoTitle          String   @default("Mohammadreza Alborzi | Senior Full-Stack Architect")
-  seoDescription    String   @default("Award-tier portfolio and architectural showcases by Mohammadreza Alborzi.")
-  ogImageKey        String?
-  footerNote        String   @default("Crafted with Next.js, PostgreSQL, and Motion.")
-  updatedAt         DateTime @updatedAt @db.Timestamptz
+  id                 String   @id @default("default")
+  siteTitle          String   @default("Mohammadreza Alborzi — Senior Full-Stack Architect")
+  ownerName          String   @default("Mohammadreza Alborzi")
+  ownerTitle         String   @default("Senior Full-Stack Architect")
+  logoKey            String?
+  faviconKey         String?
+  heroLabel          String   @default("DISTRIBUTED ARCHITECTURE & CLOUD PLATFORMS")
+  headlineStrong     String   @default("Engineering scalable systems")
+  headlineLight      String   @default("for modern enterprises")
+  heroSub            String   @default("Senior Full-Stack Software Engineer specializing in performant React applications, high-throughput Node.js backend systems, distributed architectures, and cloud optimization.")
+  heroSubFa          String?  @default("توسعه‌دهنده ارشد فول‌استک با تمرکز بر سیستم‌های توزیع‌شده با کارایی بالا و رابط‌های کاربری تعاملی مدرن")
+  heroCtaLabel       String   @default("Book Consultation")
+  heroCtaHref        String   @default("/contact")
+  heroPortraitKey    String?  @default("/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg")
+  available          Boolean  @default(true)
+  availabilityLabel  String   @default("Available for Select Engagements")
+  email              String   @default("miladalefbusiness@gmail.com")
+  phone              String?
+  location           String   @default("Tehran, Iran (UTC+3:30) / Remote")
+  timezone           String   @default("Asia/Tehran")
+  resumeFileKey      String?
+  videoUrl           String?
+  videoPosterKey     String?  @default("/assets/aistudio/660481239_1793976995439673_6b3644f6.jpg")
+  socialsJson        String   @default("[]")
+  countersJson       String   @default("[]")
+  sectionNotesFaJson String   @default("{}")
+  sectionConfigJson  String   @default("[]")
+  seoTitle           String   @default("Mohammadreza Alborzi | Senior Full-Stack Architect")
+  seoDescription     String   @default("Award-tier portfolio and architectural showcases by Mohammadreza Alborzi.")
+  ogImageKey         String?
+  footerNote         String   @default("Crafted with Next.js, SQLite, Redis, and Motion.")
+  updatedAt          DateTime @updatedAt
 
   @@map("site_settings")
 }
 
-enum ProjectStatus {
-  DRAFT
-  PUBLISHED
-  ARCHIVED
+// =============================================================================
+// 3. CMS Pages & Navigation
+// =============================================================================
+
+model Page {
+  id               String    @id @default(uuid())
+  slug             String    @unique
+  title            String
+  subtitle         String?
+  content          String    @default("")
+  contentFa        String?
+  excerpt          String?
+  featuredImageKey String?
+  seoTitle         String?
+  seoDescription   String?
+  status           String    @default("DRAFT") // DRAFT | PUBLISHED
+  visible          Boolean   @default(true)
+  order            Int       @default(0)
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, visible, order])
+  @@map("pages")
 }
 
+model NavigationItem {
+  id         String           @id @default(uuid())
+  location   String           @default("HEADER") // HEADER | FOOTER
+  parentId   String?
+  label      String
+  href       String
+  order      Int              @default(0)
+  visible    Boolean          @default(true)
+  isExternal Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  parent     NavigationItem?  @relation("NavHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children   NavigationItem[] @relation("NavHierarchy")
+
+  @@index([location, visible, order])
+  @@map("navigation_items")
+}
+
+// =============================================================================
+// 4. Portfolio Projects & Structured Content Sections
+// =============================================================================
+
 model Project {
-  id          String        @id @default(uuid())
-  slug        String        @unique
+  id          String   @id @default(uuid())
+  slug        String   @unique
   title       String
+  category    String   @default("ARCHITECTURE")
   tagline     String
   summary     String
-  summaryFa   String?       @db.Text
+  summaryFa   String?
   role        String
   year        Int
   coverKey    String
-  gallery     Json          @default("[]")
+  videoKey    String?
+  galleryJson String   @default("[]")
   repoUrl     String?
   liveUrl     String?
-  metrics     Json          @default("[]")
-  bullets     Json          @default("[]")
-  tags        Json          @default("[]")
-  stack       Json          @default("[]")
-  featured    Boolean       @default(false)
-  order       Int           @default(0)
-  status      ProjectStatus @default(DRAFT)
-  createdAt   DateTime      @default(now()) @db.Timestamptz
-  updatedAt   DateTime      @updatedAt @db.Timestamptz
+  metricsJson String   @default("[]")
+  bulletsJson String   @default("[]")
+  tagsJson    String   @default("[]")
+  stackJson   String   @default("[]")
+  featured    Boolean  @default(false)
+  order       Int      @default(0)
+  status      String   @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   @@index([status, order])
+  @@index([featured, order])
   @@map("projects")
 }
 
-enum StackCategory {
-  LANGUAGE
-  FRONTEND
-  BACKEND
-  DATA
-  CLOUD
-  DEVOPS
-}
-
 model StackItem {
-  id          String        @id @default(uuid())
+  id          String  @id @default(uuid())
   name        String
-  category    StackCategory
+  category    String  // LANGUAGE | FRONTEND | BACKEND | DATA | CLOUD | DEVOPS
   iconKey     String
   proficiency Int?
-  order       Int           @default(0)
-  visible     Boolean       @default(true)
+  order       Int     @default(0)
+  visible     Boolean @default(true)
 
+  @@index([visible, order])
   @@map("stack_items")
 }
 
 model Experience {
-  id          String    @id @default(uuid())
-  company     String
-  role        String
-  periodStart DateTime  @db.Date
-  periodEnd   DateTime? @db.Date
-  current     Boolean   @default(false)
-  bullets     Json      @default("[]")
-  bulletsFa   Json?     @default("[]")
-  order       Int       @default(0)
+  id            String    @id @default(uuid())
+  company       String
+  role          String
+  periodStart   DateTime
+  periodEnd     DateTime?
+  current       Boolean   @default(false)
+  bulletsJson   String    @default("[]")
+  bulletsFaJson String?   @default("[]")
+  order         Int       @default(0)
 
+  @@index([order])
   @@map("experiences")
 }
 
 model Testimonial {
-  id        String   @id @default(uuid())
+  id        String  @id @default(uuid())
   name      String
   role      String
   company   String
-  quote     String   @db.Text
-  quoteFa   String?  @db.Text
+  quote     String
+  quoteFa   String?
   avatarKey String?
-  rating    Int      @default(5)
-  order     Int      @default(0)
+  rating    Int     @default(5)
+  order     Int     @default(0)
 
+  @@index([order])
   @@map("testimonials")
 }
 
 model Capability {
   id            String  @id @default(uuid())
   title         String
-  description   String  @db.Text
-  descriptionFa String? @db.Text
+  description   String
+  descriptionFa String?
   visualKey     String
   order         Int     @default(0)
 
+  @@index([order])
   @@map("capabilities")
 }
 
 model Faq {
   id       String  @id @default(uuid())
   question String
-  answer   String  @db.Text
-  answerFa String? @db.Text
+  answer   String
+  answerFa String?
   order    Int     @default(0)
 
+  @@index([order])
   @@map("faqs")
 }
 
-enum BudgetBucket {
-  UNDER_5K
-  K5_15
-  K15_50
-  K50_PLUS
-  UNSURE
-}
-
-enum RequestStatus {
-  NEW
-  READ
-  REPLIED
-  CLOSED
-}
-
-model ConsultationRequest {
-  id          String        @id @default(uuid())
-  code        String        @unique
-  name        String
-  email       String
-  company     String?
-  budget      BudgetBucket
-  projectType String
-  message     String        @db.Text
-  honeypot    String?
-  status      RequestStatus @default(NEW)
-  note        String?
-  ipHash      String?
-  createdAt   DateTime      @default(now()) @db.Timestamptz
-  updatedAt   DateTime      @updatedAt @db.Timestamptz
-
-  @@index([status, createdAt])
-  @@map("consultation_requests")
-}
+// =============================================================================
+// 5. Media Assets, Consultations, Rate Limiting & Security Audit Logs
+// =============================================================================
 
 model MediaAsset {
   id           String   @id @default(uuid())
   key          String   @unique
+  category     String   @default("IMAGE") // IMAGE | VIDEO | DOCUMENT | OTHER
   originalName String
+  safeFilename String
   mime         String
   sizeBytes    Int
   alt          String?
   width        Int?
   height       Int?
-  createdAt    DateTime @default(now()) @db.Timestamptz
+  thumbnailKey String?
+  sha256       String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
+  @@index([category, createdAt])
   @@map("media_assets")
+}
+
+model ConsultationRequest {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  email       String
+  company     String?
+  budget      String   // UNDER_5K | K5_15 | K15_50 | K50_PLUS | UNSURE
+  projectType String
+  message     String
+  honeypot    String?
+  status      String   @default("NEW") // NEW | READ | REPLIED | CLOSED
+  note        String?
+  ipHash      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@map("consultation_requests")
 }
 
 model RateLimitBucket {
   id          String   @id @default(uuid())
   key         String   @unique
   count       Int      @default(1)
-  windowStart DateTime @db.Timestamptz
+  windowStart DateTime
 
   @@index([windowStart])
   @@map("rate_limit_buckets")
@@ -301,11 +291,11 @@ model AuditEvent {
   action     String
   entity     String
   entityId   String?
-  before     Json?
-  after      Json?
+  beforeJson String?
+  afterJson  String?
   ip         String?
   userAgent  String?
-  createdAt  DateTime @default(now()) @db.Timestamptz
+  createdAt  DateTime @default(now())
 
   @@index([entity, entityId])
   @@index([createdAt])

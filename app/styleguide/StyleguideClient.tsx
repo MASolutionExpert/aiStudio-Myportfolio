@@ -40,7 +40,7 @@ export function StyleguideClient() {
             <button
               onClick={triggerReplay}
               data-cursor="link"
-              className="inline-flex items-center gap-2 rounded-full border border-crimson-500/40 bg-crimson-950/60 px-4 py-2 font-mono text-xs text-crimson-400 hover:bg-crimson-900 hover:text-white transition-all shadow-[0_0_20px_rgba(226,55,43,0.2)]"
+              className="inline-flex items-center gap-2 rounded-full border border-crimson-500/40 bg-crimson-950/60 px-4 py-2 font-mono text-xs text-crimson-400 hover:bg-crimson-900 hover:text-white transition-all shadow-[0_0_20px_rgba(179,38,74,0.2)]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Replay Preloader Entrance</span>
@@ -65,9 +65,9 @@ export function StyleguideClient() {
               { name: 'ink-800', hex: '#141414', bg: 'bg-[#141414]', border: 'border-white/10' },
               { name: 'ink-700', hex: '#1C1C1C', bg: 'bg-[#1C1C1C]', border: 'border-white/10' },
               { name: 'crimson-950', hex: '#2A0B09', bg: 'bg-[#2A0B09]', border: 'border-crimson-500/30' },
-              { name: 'crimson-600', hex: '#B92B20', bg: 'bg-[#B92B20]', border: 'border-none' },
-              { name: 'crimson-500', hex: '#E2372B', bg: 'bg-[#E2372B]', border: 'border-none' },
-              { name: 'crimson-400', hex: '#FF6A55', bg: 'bg-[#FF6A55]', border: 'border-none' },
+              { name: 'crimson-600', hex: '#8F1D3A', bg: 'bg-[#8F1D3A]', border: 'border-none' },
+              { name: 'crimson-500', hex: '#B3264A', bg: 'bg-[#B3264A]', border: 'border-none' },
+              { name: 'crimson-400', hex: '#D85A78', bg: 'bg-[#D85A78]', border: 'border-none' },
               { name: 'bone', hex: '#EDEAE6', bg: 'bg-[#EDEAE6] text-black', border: 'border-none' },
               { name: 'muted', hex: '#9A938E', bg: 'bg-[#9A938E] text-black', border: 'border-none' },
               { name: 'hairline', hex: 'rgba(255,255,255,.08)', bg: 'bg-white/[0.08]', border: 'border-white/20' },
@@ -216,7 +216,7 @@ export function StyleguideClient() {
                 <Magnetic strength={14}>
                   <button
                     data-cursor="link"
-                    className="inline-flex items-center gap-2 rounded-full border border-crimson-500/50 bg-crimson-600 px-6 py-3 font-display text-xs font-bold text-white shadow-[0_0_25px_rgba(226,55,43,0.35)] transition-all hover:bg-crimson-500"
+                    className="inline-flex items-center gap-2 rounded-full border border-crimson-500/50 bg-crimson-600 px-6 py-3 font-display text-xs font-bold text-white shadow-[0_0_25px_rgba(179,38,74,0.35)] transition-all hover:bg-crimson-500"
                   >
                     <span>Magnetic CTA</span>
                     <ArrowUpRight className="h-4 w-4" />

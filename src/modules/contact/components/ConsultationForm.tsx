@@ -321,7 +321,7 @@ export function ConsultationForm() {
             type="submit"
             disabled={isSubmitting}
             data-cursor="link"
-            className="group relative flex w-full items-center justify-center gap-3 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(226,55,43,0.35)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(226,55,43,0.6)] hover:border-crimson-400 active:scale-[0.97] disabled:opacity-60 disabled:cursor-not-allowed"
+            className="group relative flex w-full items-center justify-center gap-3 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.35)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(179,38,74,0.6)] hover:border-crimson-400 active:scale-[0.97] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>

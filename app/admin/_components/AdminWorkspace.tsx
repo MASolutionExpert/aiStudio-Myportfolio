@@ -1,0 +1,1709 @@
+'use client';
+
+import React, { useState, useTransition } from 'react';
+import Link from 'next/link';
+import {
+  LayoutDashboard,
+  Sliders,
+  FolderKanban,
+  FileText,
+  Compass,
+  Image as ImageIcon,
+  Inbox,
+  Shield,
+  LogOut,
+  ExternalLink,
+  RefreshCw,
+  Plus,
+  Trash2,
+  Save,
+  Upload,
+  Copy,
+  Check,
+  Search,
+  Film,
+  File as FileIcon,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  logoutAdminAction,
+  logoutEverywhereAction,
+  changeAdminCredentialsAction,
+  updateSiteSettingsAction,
+  upsertProjectAction,
+  deleteProjectAction,
+  upsertPageAction,
+  deletePageAction,
+  upsertNavigationItemAction,
+  deleteNavigationItemAction,
+  updateConsultationStatusAction,
+  flushPublicCacheAction,
+} from '../actions';
+import type { SiteSettingsDTO, HomepageSectionConfig } from '@/src/modules/settings/types';
+
+export interface AdminProjectRow {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  tagline: string;
+  summary: string;
+  summaryFa: string;
+  role: string;
+  year: number;
+  coverKey: string;
+  videoKey: string;
+  repoUrl: string;
+  liveUrl: string;
+  tagsCsv: string;
+  stackCsv: string;
+  bulletsText: string;
+  featured: boolean;
+  order: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+}
+
+export interface AdminPageRow {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  excerpt: string;
+  content: string;
+  contentFa: string;
+  featuredImageKey: string;
+  seoTitle: string;
+  seoDescription: string;
+  status: 'DRAFT' | 'PUBLISHED';
+  visible: boolean;
+  order: number;
+  updatedAt: string;
+}
+
+export interface AdminNavRow {
+  id: string;
+  location: 'HEADER' | 'FOOTER';
+  label: string;
+  href: string;
+  order: number;
+  visible: boolean;
+  isExternal: boolean;
+}
+
+export interface AdminConsultationRow {
+  id: string;
+  code: string;
+  name: string;
+  email: string;
+  company: string | null;
+  budget: string;
+  projectType: string;
+  message: string;
+  status: 'NEW' | 'READ' | 'REPLIED' | 'CLOSED';
+  note: string | null;
+  createdAt: string;
+}
+
+export interface AdminMediaRow {
+  id: string;
+  key: string;
+  category: string;
+  originalName: string;
+  mime: string;
+  sizeBytes: number;
+  alt: string | null;
+  url: string;
+  isOrphan: boolean;
+  createdAt: string;
+}
+
+export interface AdminAuditRow {
+  id: string;
+  actorLabel: string;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  createdAt: string;
+}
+
+export interface AdminWorkspaceProps {
+  admin: {
+    adminId: string;
+    username: string;
+    email: string;
+    name: string;
+  };
+  settings: SiteSettingsDTO;
+  projects: AdminProjectRow[];
+  pages: AdminPageRow[];
+  navItems: AdminNavRow[];
+  consultations: AdminConsultationRow[];
+  initialMedia: AdminMediaRow[];
+  auditEvents: AdminAuditRow[];
+  systemHealth: {
+    dbOk: boolean;
+    journalMode: string;
+    cacheBackend: string;
+    cacheConnected: boolean;
+  };
+}
+
+type TabKey =
+  | 'overview'
+  | 'settings'
+  | 'projects'
+  | 'pages'
+  | 'navigation'
+  | 'media'
+  | 'inquiries'
+  | 'security';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function AdminWorkspace(props: AdminWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [isPending, startTransition] = useTransition();
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Settings Form State
+  const [settingsForm, setSettingsForm] = useState({
+    siteTitle: props.settings.siteTitle,
+    ownerName: props.settings.ownerName,
+    ownerTitle: props.settings.ownerTitle,
+    heroLabel: props.settings.heroLabel,
+    headlineStrong: props.settings.headlineStrong,
+    headlineLight: props.settings.headlineLight,
+    heroSub: props.settings.heroSub,
+    heroSubFa: props.settings.heroSubFa || '',
+    heroCtaLabel: props.settings.heroCtaLabel || 'Book Consultation',
+    heroCtaHref: props.settings.heroCtaHref || '/contact',
+    heroPortraitKey: props.settings.heroPortraitKey || '',
+    available: props.settings.available,
+    availabilityLabel: props.settings.availabilityLabel,
+    email: props.settings.email,
+    phone: props.settings.phone || '',
+    location: props.settings.location,
+    timezone: props.settings.timezone,
+    resumeFileKey: props.settings.resumeFileKey || '',
+    videoUrl: props.settings.videoUrl || '',
+    videoPosterKey: props.settings.videoPosterKey || '',
+    seoTitle: props.settings.seoTitle,
+    seoDescription: props.settings.seoDescription,
+    footerNote: props.settings.footerNote,
+  });
+
+  const [sectionConfig, setSectionConfig] = useState<HomepageSectionConfig[]>(
+    props.settings.sectionConfig
+  );
+
+  // Project Editor State
+  const emptyProject: AdminProjectRow = {
+    id: '',
+    slug: '',
+    title: '',
+    category: 'ARCHITECTURE',
+    tagline: '',
+    summary: '',
+    summaryFa: '',
+    role: 'Principal Architect',
+    year: new Date().getFullYear(),
+    coverKey: '/assets/placeholders/fintech-ledger-api.svg',
+    videoKey: '',
+    repoUrl: '',
+    liveUrl: '',
+    tagsCsv: '',
+    stackCsv: '',
+    bulletsText: '',
+    featured: true,
+    order: props.projects.length + 1,
+    status: 'PUBLISHED',
+  };
+  const [editingProject, setEditingProject] = useState<AdminProjectRow | null>(null);
+
+  // Page Editor State
+  const emptyPage: AdminPageRow = {
+    id: '',
+    slug: '',
+    title: '',
+    subtitle: '',
+    excerpt: '',
+    content: '',
+    contentFa: '',
+    featuredImageKey: '',
+    seoTitle: '',
+    seoDescription: '',
+    status: 'PUBLISHED',
+    visible: true,
+    order: props.pages.length + 1,
+    updatedAt: '',
+  };
+  const [editingPage, setEditingPage] = useState<AdminPageRow | null>(null);
+
+  // Navigation Form State
+  const [navForm, setNavForm] = useState<{
+    id?: string;
+    location: 'HEADER' | 'FOOTER';
+    label: string;
+    href: string;
+    order: number;
+    visible: boolean;
+    isExternal: boolean;
+  }>({
+    location: 'HEADER',
+    label: '',
+    href: '/',
+    order: props.navItems.length + 1,
+    visible: true,
+    isExternal: false,
+  });
+
+  // Media Library State
+  const [mediaItems, setMediaItems] = useState<AdminMediaRow[]>(props.initialMedia);
+  const [mediaCategory, setMediaCategory] = useState<string>('ALL');
+  const [mediaSearch, setMediaSearch] = useState<string>('');
+  const [uploading, setUploading] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Security Form State
+  const [credForm, setCredForm] = useState({
+    currentPassword: '',
+    newUsername: props.admin.username,
+    newEmail: props.admin.email,
+    newName: props.admin.name,
+    newPassword: '',
+  });
+
+  const notify = (res: { ok: boolean; message?: string; error?: string }) => {
+    setToast({
+      type: res.ok ? 'ok' : 'err',
+      text: res.ok ? res.message || 'Saved successfully.' : res.error || 'Operation failed.',
+    });
+  };
+
+  async function refreshMedia(cat = mediaCategory, q = mediaSearch) {
+    const qs = new URLSearchParams();
+    if (cat && cat !== 'ALL') qs.set('category', cat);
+    if (q.trim()) qs.set('q', q.trim());
+    const resp = await fetch(`/api/admin/media?${qs.toString()}`, { cache: 'no-store' });
+    if (resp.ok) {
+      const json = (await resp.json()) as { assets: AdminMediaRow[] };
+      setMediaItems(json.assets);
+    }
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setToast(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('alt', file.name.replace(/\.[^.]+$/, ''));
+      const resp = await fetch('/api/admin/media', { method: 'POST', body: fd });
+      const data = (await resp.json()) as { error?: string };
+      if (!resp.ok) {
+        setToast({ type: 'err', text: data.error || 'Upload rejected by security validator.' });
+      } else {
+        setToast({ type: 'ok', text: `Uploaded "${file.name}" securely.` });
+        await refreshMedia();
+      }
+    } catch {
+      setToast({ type: 'err', text: 'Network error while uploading media.' });
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleDeleteMedia(id: string) {
+    const resp = await fetch(`/api/admin/media?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (resp.ok) {
+      setToast({ type: 'ok', text: 'Media asset deleted from storage.' });
+      await refreshMedia();
+    } else {
+      setToast({ type: 'err', text: 'Failed to delete media asset.' });
+    }
+  }
+
+  const copyMediaUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(url);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted iframes
+    }
+  };
+
+  const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode; badge?: number }> = [
+    { key: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { key: 'settings', label: 'Homepage & Settings', icon: <Sliders className="w-4 h-4" /> },
+    { key: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" />, badge: props.projects.length },
+    { key: 'pages', label: 'Pages', icon: <FileText className="w-4 h-4" />, badge: props.pages.length },
+    { key: 'navigation', label: 'Navigation', icon: <Compass className="w-4 h-4" />, badge: props.navItems.length },
+    { key: 'media', label: 'Media Library', icon: <ImageIcon className="w-4 h-4" />, badge: mediaItems.length },
+    {
+      key: 'inquiries',
+      label: 'Inquiries',
+      icon: <Inbox className="w-4 h-4" />,
+      badge: props.consultations.filter((c) => c.status === 'NEW').length,
+    },
+    { key: 'security', label: 'Security & Audit', icon: <Shield className="w-4 h-4" /> },
+  ];
+
+  const inputClass =
+    'w-full rounded-lg border border-white/10 bg-[#111111] px-3 py-2 text-sm text-white placeholder-zinc-600 focus:border-[#B3264A] focus:outline-none transition-colors';
+  const labelClass = 'block font-mono text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5';
+
+  return (
+    <div className="min-h-screen bg-[#050505] text-[#FAFAFA] flex flex-col">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
+              <Shield className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
+                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#B3264A]/20 border border-[#B3264A]/40 text-[#F8E9ED]">
+                  ADMIN
+                </span>
+              </div>
+              <p className="text-[11px] font-mono text-zinc-500">
+                {props.admin.username} · {props.admin.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() =>
+                startTransition(async () => {
+                  notify(await flushPublicCacheAction());
+                })
+              }
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isPending ? 'animate-spin' : ''}`} />
+              <span>Flush Cache</span>
+            </button>
+
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 hover:border-white/25 text-xs font-mono text-zinc-300 transition-colors"
+            >
+              <span>Public Site</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+
+            <form action={logoutAdminAction}>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Grid */}
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Sidebar Nav */}
+        <aside className="lg:col-span-3">
+          <nav className="rounded-xl border border-white/10 bg-[#0A0A0A] p-2 flex lg:flex-col gap-1 overflow-x-auto">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.key);
+                    setToast(null);
+                  }}
+                  className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono whitespace-nowrap transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#B3264A]/20 border border-[#B3264A]/50 text-white'
+                      : 'border border-transparent text-zinc-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span className={active ? 'text-[#D85A78]' : 'text-zinc-500'}>{tab.icon}</span>
+                    <span>{tab.label}</span>
+                  </span>
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-zinc-200">
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        {/* Workspace Content */}
+        <main className="lg:col-span-9 space-y-6">
+          {toast && (
+            <div
+              role="status"
+              className={`flex items-center gap-2.5 rounded-xl border p-3.5 text-xs font-mono ${
+                toast.type === 'ok'
+                  ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
+                  : 'border-[#B3264A]/50 bg-[#290913]/80 text-[#F8E9ED]'
+              }`}
+            >
+              {toast.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#D85A78] shrink-0" />
+              )}
+              <span>{toast.text}</span>
+            </div>
+          )}
+
+          {/* TAB 1: OVERVIEW */}
+          {activeTab === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <div className="text-[11px] font-mono uppercase text-zinc-400">Projects</div>
+                  <div className="text-2xl font-bold mt-1">{props.projects.length}</div>
+                  <div className="text-[11px] font-mono text-[#D85A78] mt-1">
+                    {props.projects.filter((p) => p.status === 'PUBLISHED').length} Published
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <div className="text-[11px] font-mono uppercase text-zinc-400">CMS Pages</div>
+                  <div className="text-2xl font-bold mt-1">{props.pages.length}</div>
+                  <div className="text-[11px] font-mono text-zinc-400 mt-1">
+                    {props.pages.filter((p) => p.status === 'PUBLISHED').length} Live
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <div className="text-[11px] font-mono uppercase text-zinc-400">Media Assets</div>
+                  <div className="text-2xl font-bold mt-1">{mediaItems.length}</div>
+                  <div className="text-[11px] font-mono text-zinc-400 mt-1">
+                    {formatBytes(mediaItems.reduce((sum, m) => sum + m.sizeBytes, 0))}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                  <div className="text-[11px] font-mono uppercase text-zinc-400">Inquiries</div>
+                  <div className="text-2xl font-bold mt-1">{props.consultations.length}</div>
+                  <div className="text-[11px] font-mono text-[#D85A78] mt-1">
+                    {props.consultations.filter((c) => c.status === 'NEW').length} Unread
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5">
+                <h2 className="text-sm font-semibold mb-4">Runtime Infrastructure</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
+                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
+                    <div className="text-zinc-500">DATABASE ENGINE</div>
+                    <div className="text-white mt-1">
+                      SQLite ({props.systemHealth.journalMode.toUpperCase()})
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
+                    <div className="text-zinc-500">CACHE LAYER</div>
+                    <div className="text-white mt-1">
+                      {props.systemHealth.cacheConnected ? 'Redis Connected' : 'Memory LRU Fallback'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
+                    <div className="text-zinc-500">THEME ACCENT</div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="inline-block w-3 h-3 rounded-full bg-[#B3264A]" />
+                      <span>Cherry (#B3264A)</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: HOMEPAGE & GLOBAL SETTINGS */}
+          {activeTab === 'settings' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                startTransition(async () => {
+                  const res = await updateSiteSettingsAction({
+                    ...settingsForm,
+                    sectionConfigJson: JSON.stringify(sectionConfig),
+                  });
+                  notify(res);
+                });
+              }}
+              className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <div>
+                  <h2 className="text-base font-semibold">Homepage &amp; Global Site Settings</h2>
+                  <p className="text-xs text-zinc-400">
+                    Controls hero copy, CTA, portrait, video, contact info, SEO defaults, and section visibility.
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isPending ? 'Saving...' : 'Save Settings'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Site Title</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.siteTitle}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, siteTitle: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Owner Name</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.ownerName}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, ownerName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Owner Title</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.ownerTitle}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, ownerTitle: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Hero Kicker Label</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.heroLabel}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, heroLabel: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Hero Headline (Strong)</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.headlineStrong}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, headlineStrong: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Hero Headline (Cherry Accent)</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.headlineLight}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, headlineLight: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Primary CTA Label</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.heroCtaLabel}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, heroCtaLabel: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Primary CTA Link</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.heroCtaHref}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, heroCtaHref: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>Hero Subheadline (EN)</label>
+                <textarea
+                  rows={3}
+                  className={inputClass}
+                  value={settingsForm.heroSub}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, heroSub: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Hero Companion Note (FA)</label>
+                <textarea
+                  rows={2}
+                  dir="rtl"
+                  className={inputClass}
+                  value={settingsForm.heroSubFa}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, heroSubFa: e.target.value })}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>Portrait Image Key / URL</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.heroPortraitKey}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, heroPortraitKey: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Resume PDF Key</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.resumeFileKey}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, resumeFileKey: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Philosophy Film Video Key / URL</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.videoUrl}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, videoUrl: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Video Poster Key / URL</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.videoPosterKey}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, videoPosterKey: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Contact Email</label>
+                  <input
+                    className={inputClass}
+                    type="email"
+                    value={settingsForm.email}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Availability Label</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.availabilityLabel}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, availabilityLabel: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>SEO Default Title</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.seoTitle}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, seoTitle: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Footer Note</label>
+                  <input
+                    className={inputClass}
+                    value={settingsForm.footerNote}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, footerNote: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>SEO Default Description</label>
+                <textarea
+                  rows={2}
+                  className={inputClass}
+                  value={settingsForm.seoDescription}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, seoDescription: e.target.value })
+                  }
+                />
+              </div>
+
+              {/* Homepage Sections Visibility & Order */}
+              <div className="border-t border-white/10 pt-5">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 mb-3">
+                  Homepage Section Visibility &amp; Ordering
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {sectionConfig.map((sec, idx) => (
+                    <div
+                      key={sec.key}
+                      className="flex items-center justify-between rounded-lg border border-white/10 bg-[#111111] px-3 py-2"
+                    >
+                      <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sec.visible}
+                          onChange={(e) => {
+                            const next = [...sectionConfig];
+                            next[idx] = { ...sec, visible: e.target.checked };
+                            setSectionConfig(next);
+                          }}
+                          className="accent-[#B3264A]"
+                        />
+                        <span>{sec.label}</span>
+                      </label>
+                      <input
+                        type="number"
+                        value={sec.order}
+                        onChange={(e) => {
+                          const next = [...sectionConfig];
+                          next[idx] = { ...sec, order: Number(e.target.value) || 0 };
+                          setSectionConfig(next);
+                        }}
+                        className="w-14 rounded border border-white/10 bg-[#050505] px-2 py-1 text-center font-mono text-xs text-zinc-300"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* TAB 3: PROJECTS */}
+          {activeTab === 'projects' && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-semibold">Portfolio Projects</h2>
+                  <p className="text-xs text-zinc-400">
+                    Manage case studies, cover images, videos, metrics, and publishing status.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingProject(emptyProject)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Project</span>
+                </button>
+              </div>
+
+              {editingProject && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    startTransition(async () => {
+                      const res = await upsertProjectAction({
+                        ...editingProject,
+                        id: editingProject.id || undefined,
+                      });
+                      notify(res);
+                      if (res.ok) setEditingProject(null);
+                    });
+                  }}
+                  className="rounded-xl border border-[#B3264A]/40 bg-[#0A0A0A] p-5 space-y-4"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <span className="font-mono text-xs uppercase text-[#D85A78]">
+                      {editingProject.id ? 'Edit Project' : 'Create Project'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingProject(null)}
+                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className={labelClass}>Title</label>
+                      <input
+                        required
+                        className={inputClass}
+                        value={editingProject.title}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, title: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Slug</label>
+                      <input
+                        required
+                        className={inputClass}
+                        value={editingProject.slug}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, slug: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Category</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.category}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, category: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Role</label>
+                      <input
+                        required
+                        className={inputClass}
+                        value={editingProject.role}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, role: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Year</label>
+                      <input
+                        type="number"
+                        className={inputClass}
+                        value={editingProject.year}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, year: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Status</label>
+                      <select
+                        className={inputClass}
+                        value={editingProject.status}
+                        onChange={(e) =>
+                          setEditingProject({
+                            ...editingProject,
+                            status: e.target.value as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED',
+                          })
+                        }
+                      >
+                        <option value="PUBLISHED">PUBLISHED</option>
+                        <option value="DRAFT">DRAFT</option>
+                        <option value="ARCHIVED">ARCHIVED</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Tagline</label>
+                    <input
+                      required
+                      className={inputClass}
+                      value={editingProject.tagline}
+                      onChange={(e) =>
+                        setEditingProject({ ...editingProject, tagline: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Summary</label>
+                    <textarea
+                      required
+                      rows={3}
+                      className={inputClass}
+                      value={editingProject.summary}
+                      onChange={(e) =>
+                        setEditingProject({ ...editingProject, summary: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelClass}>Cover Media Key / URL</label>
+                      <input
+                        required
+                        className={inputClass}
+                        value={editingProject.coverKey}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, coverKey: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Video Key / URL (optional)</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.videoKey}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, videoKey: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Tags (comma separated)</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.tagsCsv}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, tagsCsv: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Tech Stack (comma separated)</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.stackCsv}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, stackCsv: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Live URL</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.liveUrl}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, liveUrl: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Repository URL</label>
+                      <input
+                        className={inputClass}
+                        value={editingProject.repoUrl}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, repoUrl: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2">
+                    <label className="flex items-center gap-2 text-xs font-mono text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={editingProject.featured}
+                        onChange={(e) =>
+                          setEditingProject({ ...editingProject, featured: e.target.checked })
+                        }
+                        className="accent-[#B3264A]"
+                      />
+                      <span>Featured on Homepage</span>
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={isPending}
+                      className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                    >
+                      {isPending ? 'Saving...' : 'Save Project'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+                {props.projects.map((p) => (
+                  <div
+                    key={p.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-white text-sm">{p.title}</span>
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-300">
+                          {p.status}
+                        </span>
+                        {p.featured && (
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78]">
+                            FEATURED
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-400 mt-0.5">{p.tagline}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProject(p)}
+                        className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startTransition(async () => {
+                            notify(await deleteProjectAction(p.id));
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                        aria-label={`Delete ${p.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: CMS PAGES */}
+          {activeTab === 'pages' && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-semibold">CMS Pages</h2>
+                  <p className="text-xs text-zinc-400">
+                    Publish custom standalone pages served dynamically at <code>/[slug]</code>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingPage(emptyPage)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Page</span>
+                </button>
+              </div>
+
+              {editingPage && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    startTransition(async () => {
+                      const res = await upsertPageAction({
+                        ...editingPage,
+                        id: editingPage.id || undefined,
+                      });
+                      notify(res);
+                      if (res.ok) setEditingPage(null);
+                    });
+                  }}
+                  className="rounded-xl border border-[#B3264A]/40 bg-[#0A0A0A] p-5 space-y-4"
+                >
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <span className="font-mono text-xs uppercase text-[#D85A78]">
+                      {editingPage.id ? 'Edit Page' : 'Create Page'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingPage(null)}
+                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className={labelClass}>Title</label>
+                      <input
+                        required
+                        className={inputClass}
+                        value={editingPage.title}
+                        onChange={(e) => setEditingPage({ ...editingPage, title: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Slug (URL path)</label>
+                      <input
+                        required
+                        placeholder="about"
+                        className={inputClass}
+                        value={editingPage.slug}
+                        onChange={(e) => setEditingPage({ ...editingPage, slug: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Status</label>
+                      <select
+                        className={inputClass}
+                        value={editingPage.status}
+                        onChange={(e) =>
+                          setEditingPage({
+                            ...editingPage,
+                            status: e.target.value as 'DRAFT' | 'PUBLISHED',
+                          })
+                        }
+                      >
+                        <option value="PUBLISHED">PUBLISHED</option>
+                        <option value="DRAFT">DRAFT</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Subtitle</label>
+                    <input
+                      className={inputClass}
+                      value={editingPage.subtitle}
+                      onChange={(e) => setEditingPage({ ...editingPage, subtitle: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Body Content (EN)</label>
+                    <textarea
+                      required
+                      rows={6}
+                      className={inputClass}
+                      value={editingPage.content}
+                      onChange={(e) => setEditingPage({ ...editingPage, content: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Body Content (FA - Optional)</label>
+                    <textarea
+                      rows={3}
+                      dir="rtl"
+                      className={inputClass}
+                      value={editingPage.contentFa}
+                      onChange={(e) =>
+                        setEditingPage({ ...editingPage, contentFa: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelClass}>Featured Image Key / URL</label>
+                      <input
+                        className={inputClass}
+                        value={editingPage.featuredImageKey}
+                        onChange={(e) =>
+                          setEditingPage({ ...editingPage, featuredImageKey: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>SEO Title</label>
+                      <input
+                        className={inputClass}
+                        value={editingPage.seoTitle}
+                        onChange={(e) =>
+                          setEditingPage({ ...editingPage, seoTitle: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isPending}
+                      className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                    >
+                      {isPending ? 'Saving...' : 'Save Page'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+                {props.pages.length === 0 ? (
+                  <div className="p-6 text-xs font-mono text-zinc-500 text-center">
+                    No CMS pages created yet. Click &quot;New Page&quot; to publish a page.
+                  </div>
+                ) : (
+                  props.pages.map((pg) => (
+                    <div
+                      key={pg.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-white text-sm">{pg.title}</span>
+                          <span className="font-mono text-[11px] text-[#D85A78]">/{pg.slug}</span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-300">
+                            {pg.status}
+                          </span>
+                        </div>
+                        {pg.subtitle && <p className="text-xs text-zinc-400 mt-0.5">{pg.subtitle}</p>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {pg.status === 'PUBLISHED' && (
+                          <Link
+                            href={`/${pg.slug}`}
+                            className="px-2.5 py-1.5 rounded-lg border border-white/10 text-xs font-mono text-zinc-300 hover:border-white/30"
+                          >
+                            View
+                          </Link>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingPage(pg)}
+                          className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startTransition(async () => {
+                              notify(await deletePageAction(pg.id));
+                            })
+                          }
+                          className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                          aria-label={`Delete ${pg.title}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: NAVIGATION MANAGER */}
+          {activeTab === 'navigation' && (
+            <div className="space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  startTransition(async () => {
+                    const res = await upsertNavigationItemAction(navForm);
+                    notify(res);
+                    if (res.ok) {
+                      setNavForm({
+                        location: 'HEADER',
+                        label: '',
+                        href: '/',
+                        order: props.navItems.length + 2,
+                        visible: true,
+                        isExternal: false,
+                      });
+                    }
+                  });
+                }}
+                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 space-y-4"
+              >
+                <h2 className="text-sm font-semibold">Add Header or Footer Link</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className={labelClass}>Location</label>
+                    <select
+                      className={inputClass}
+                      value={navForm.location}
+                      onChange={(e) =>
+                        setNavForm({ ...navForm, location: e.target.value as 'HEADER' | 'FOOTER' })
+                      }
+                    >
+                      <option value="HEADER">HEADER</option>
+                      <option value="FOOTER">FOOTER</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Label</label>
+                    <input
+                      required
+                      placeholder="Architecture"
+                      className={inputClass}
+                      value={navForm.label}
+                      onChange={(e) => setNavForm({ ...navForm, label: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>URL / Anchor</label>
+                    <input
+                      required
+                      placeholder="/#projects or /about"
+                      className={inputClass}
+                      value={navForm.href}
+                      onChange={(e) => setNavForm({ ...navForm, href: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Order</label>
+                    <input
+                      type="number"
+                      className={inputClass}
+                      value={navForm.order}
+                      onChange={(e) => setNavForm({ ...navForm, order: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-xs font-mono text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={navForm.isExternal}
+                      onChange={(e) => setNavForm({ ...navForm, isExternal: e.target.checked })}
+                      className="accent-[#B3264A]"
+                    />
+                    <span>Open in new tab (external)</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Save Link</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+                {props.navItems.map((item) => (
+                  <div key={item.id} className="p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 font-mono text-xs">
+                      <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                        {item.location}
+                      </span>
+                      <span className="text-white font-semibold">{item.label}</span>
+                      <span className="text-zinc-500">{item.href}</span>
+                      <span className="text-zinc-600">#{item.order}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        startTransition(async () => {
+                          notify(await deleteNavigationItemAction(item.id));
+                        })
+                      }
+                      className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                      aria-label={`Delete ${item.label}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: MEDIA LIBRARY */}
+          {activeTab === 'media' && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-semibold">Media Library &amp; Storage</h2>
+                  <p className="text-xs text-zinc-400">
+                    Magic-byte verified uploads stored under persistent <code>STORAGE_ROOT</code> with CDN-ready URLs.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer shrink-0">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploading ? 'Uploading...' : 'Upload Media'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,video/mp4,video/webm,video/quicktime,application/pdf"
+                    onChange={handleFileUpload}
+                    disabled={uploading}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    placeholder="Search filename, key, or alt text..."
+                    value={mediaSearch}
+                    onChange={(e) => {
+                      setMediaSearch(e.target.value);
+                      void refreshMedia(mediaCategory, e.target.value);
+                    }}
+                    className={`${inputClass} pl-9`}
+                  />
+                </div>
+                {['ALL', 'IMAGE', 'VIDEO', 'DOCUMENT'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      setMediaCategory(cat);
+                      void refreshMedia(cat, mediaSearch);
+                    }}
+                    className={`px-3 py-2 rounded-lg text-xs font-mono border cursor-pointer ${
+                      mediaCategory === cat
+                        ? 'border-[#B3264A] bg-[#B3264A]/20 text-white'
+                        : 'border-white/10 bg-[#0A0A0A] text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {mediaItems.length === 0 ? (
+                  <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-white/10 bg-[#0A0A0A] p-8 text-center text-xs font-mono text-zinc-500">
+                    No media assets found. Upload an image, MP4/WebM video, or PDF document.
+                  </div>
+                ) : (
+                  mediaItems.map((asset) => (
+                    <div
+                      key={asset.id}
+                      className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden flex flex-col"
+                    >
+                      <div className="h-36 bg-[#111111] flex items-center justify-center overflow-hidden relative">
+                        {asset.category === 'IMAGE' ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={asset.url}
+                            alt={asset.alt || asset.originalName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : asset.category === 'VIDEO' ? (
+                          <video
+                            src={asset.url}
+                            controls
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center gap-2 text-zinc-400">
+                            <FileIcon className="w-8 h-8 text-[#D85A78]" />
+                            <span className="font-mono text-[10px]">{asset.mime}</span>
+                          </div>
+                        )}
+                        {asset.isOrphan && (
+                          <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/80 border border-amber-500/40 font-mono text-[9px] text-amber-300">
+                            ORPHAN
+                          </span>
+                        )}
+                        {asset.category === 'VIDEO' && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 border border-white/10 font-mono text-[9px] text-zinc-200 flex items-center gap-1">
+                            <Film className="w-3 h-3 text-[#D85A78]" /> RANGE
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="text-xs font-medium text-white truncate">
+                            {asset.originalName}
+                          </div>
+                          <div className="font-mono text-[10px] text-zinc-500 truncate mt-0.5">
+                            {asset.key} · {formatBytes(asset.sizeBytes)}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
+                          <button
+                            type="button"
+                            onClick={() => void copyMediaUrl(asset.key)}
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-300 hover:text-[#D85A78] cursor-pointer"
+                          >
+                            {copiedKey === asset.key ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" /> Copied Key
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" /> Copy Key
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteMedia(asset.id)}
+                            className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                            aria-label={`Delete ${asset.originalName}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 7: CONSULTATION INBOX */}
+          {activeTab === 'inquiries' && (
+            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden">
+              <div className="p-4 border-b border-white/10">
+                <h2 className="text-base font-semibold">Consultation Inquiries</h2>
+              </div>
+              <div className="divide-y divide-white/5">
+                {props.consultations.length === 0 ? (
+                  <div className="p-8 text-center text-xs font-mono text-zinc-500">
+                    No consultation inquiries recorded yet.
+                  </div>
+                ) : (
+                  props.consultations.map((req) => (
+                    <div key={req.id} className="p-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 font-mono text-xs">
+                          <span className="font-bold text-[#D85A78]">{req.code}</span>
+                          <span className="text-white">{req.name}</span>
+                          <span className="text-zinc-500">({req.email})</span>
+                        </div>
+                        <select
+                          defaultValue={req.status}
+                          onChange={(e) =>
+                            startTransition(async () => {
+                              notify(
+                                await updateConsultationStatusAction(
+                                  req.id,
+                                  e.target.value as 'NEW' | 'READ' | 'REPLIED' | 'CLOSED'
+                                )
+                              );
+                            })
+                          }
+                          className="rounded-lg border border-white/10 bg-[#111111] px-2.5 py-1 font-mono text-xs text-zinc-200 focus:border-[#B3264A] focus:outline-none"
+                        >
+                          <option value="NEW">NEW</option>
+                          <option value="READ">READ</option>
+                          <option value="REPLIED">REPLIED</option>
+                          <option value="CLOSED">CLOSED</option>
+                        </select>
+                      </div>
+                      <p className="text-xs text-zinc-300 leading-relaxed">{req.message}</p>
+                      <div className="font-mono text-[10px] text-zinc-500 flex gap-4">
+                        <span>TYPE: {req.projectType}</span>
+                        <span>BUDGET: {req.budget}</span>
+                        <span>{new Date(req.createdAt).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 8: SECURITY & AUDIT LOG */}
+          {activeTab === 'security' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  startTransition(async () => {
+                    const res = await changeAdminCredentialsAction(credForm);
+                    notify(res);
+                    if (res.ok) {
+                      setCredForm((prev) => ({ ...prev, currentPassword: '', newPassword: '' }));
+                    }
+                  });
+                }}
+                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div>
+                    <h2 className="text-base font-semibold">Admin Account &amp; Password Rotation</h2>
+                    <p className="text-xs text-zinc-400">
+                      Argon2id hashed. Rotating password automatically revokes all other active sessions.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startTransition(async () => {
+                        const res = await logoutEverywhereAction();
+                        notify(res);
+                        window.location.href = '/admin/login';
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-red-500/40 bg-red-950/30 text-xs font-mono text-red-200 hover:bg-red-950/60 cursor-pointer"
+                  >
+                    Revoke All Sessions
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelClass}>Username</label>
+                    <input
+                      className={inputClass}
+                      value={credForm.newUsername}
+                      onChange={(e) => setCredForm({ ...credForm, newUsername: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Email</label>
+                    <input
+                      type="email"
+                      className={inputClass}
+                      value={credForm.newEmail}
+                      onChange={(e) => setCredForm({ ...credForm, newEmail: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Current Password (Required)</label>
+                    <input
+                      type="password"
+                      required
+                      className={inputClass}
+                      value={credForm.currentPassword}
+                      onChange={(e) =>
+                        setCredForm({ ...credForm, currentPassword: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>New Password (Min 12 chars, optional)</label>
+                    <input
+                      type="password"
+                      className={inputClass}
+                      value={credForm.newPassword}
+                      onChange={(e) => setCredForm({ ...credForm, newPassword: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                  >
+                    {isPending ? 'Updating...' : 'Update Credentials'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden">
+                <div className="p-4 border-b border-white/10">
+                  <h3 className="text-sm font-semibold">Recent Security &amp; CMS Audit Trail</h3>
+                </div>
+                <div className="divide-y divide-white/5 font-mono text-xs">
+                  {props.auditEvents.map((ev) => (
+                    <div key={ev.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                          {ev.action}
+                        </span>
+                        <span className="text-zinc-300">{ev.entity}</span>
+                        <span className="text-zinc-500">by {ev.actorLabel}</span>
+                      </div>
+                      <span className="text-zinc-500 text-[11px]">
+                        {new Date(ev.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

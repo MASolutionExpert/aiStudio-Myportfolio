@@ -1,79 +1,20 @@
-# Site Operations & Disaster Recovery Runbook
+# Operational Runbook
 
-This runbook provides actionable operational procedures for maintenance, automated backups, recovery drills, and database migration lifecycles.
+## Daily Operations
+- **Verify Health:** `curl -fsS https://yourdomain.com/api/readyz`
+- **Flush Public Cache:** Use the **Flush Cache** button in `/admin` top bar after bulk imports.
+- **Inspect Security Audit Logs:** Open `/admin` → **Security & Audit**.
 
----
-
-## 1. Disaster Recovery & Backup Contract (Charter §23)
-
-- **Recovery Point Objective (RPO):** 24 hours.
-- **Recovery Time Objective (RTO):** `< 4 hours` (Drill simulation achieved in `< 10 seconds`).
-- **Retention Schedule:** 14 days of encrypted/checksummed archives.
-
-### 1.1 Automated Crontab Configuration
-To run automated daily backups at 03:00 UTC, install the following crontab entry on the host:
-
-```bash
-# Edit crontab
-crontab -e
-
-# Daily backup at 03:00 UTC with 14-day rotation
-0 3 * * * cd /opt/portfolio && ./scripts/backup.sh >> /var/log/portfolio_backup.log 2>&1
-```
-
-### 1.2 Manual Backup Execution
-```bash
-# Execute backup
-./scripts/backup.sh
-
-# Verify output archive and SHA256 checksum
-ls -la ./backups/
-```
-
-### 1.3 Disaster Recovery Verification Drill
-```bash
-# Run automated restore drill against an isolated scratch sandbox
-./scripts/restore-test.sh
-```
-
----
-
-## 2. Database Migrations & Schema Drift Check
-
-### 2.1 Applying Production Migrations
-```bash
-# Apply pending Prisma migrations
-docker compose run --rm migrate
-```
-
-### 2.2 Drift Check
-```bash
-# Ensure local schema matches the database without uncommitted changes
-npx prisma migrate status
-```
-
----
-
-## 3. Seed Reset (Development & Staging Only)
-
-Per Charter §27, the database seed script contains a strict runtime guard preventing execution when `APP_ENV=production`.
-
-```bash
-# Reset database in development
-npm run seed
-```
-
----
-
-## 4. Emergency Administrative Recovery
-
-If the administrator password or session is compromised:
-1. Connect to the database:
+## Backup & Restore Procedure
+1. Run backup:
    ```bash
-   docker compose exec db psql -U postgres -d portfolio
+   SQLITE_DB_PATH=/data/database/portfolio.sqlite STORAGE_ROOT=/data/storage ./scripts/backup.sh
    ```
-2. Reset administrator credentials or invalidate all active sessions:
-   ```sql
-   DELETE FROM session WHERE "userId" = (SELECT id FROM "user" WHERE role = 'ADMIN');
+2. Verify restore integrity:
+   ```bash
+   ./scripts/restore-test.sh ./backups/portfolio-backup-<timestamp>.tar.gz
    ```
-3. Issue a fresh login token or update password hash via Better Auth CLI.
+3. To restore in an incident: stop the `app` container, replace `/data/database/portfolio.sqlite` (removing stale `-wal`/`-shm` files) and `/data/storage`, then start `app`.
+
+## Admin Password Recovery
+If locked out, reset the admin password only with direct host access via a one-off Prisma/Argon2id maintenance command, never by exposing a public reset backdoor.

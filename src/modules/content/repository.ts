@@ -1,15 +1,26 @@
-import { prisma } from '@/src/core/db';
+import { prisma, ensureSqlitePragmas } from '@/src/core/db';
+import { cacheService } from '@/src/core/cache';
+import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { StackItemDTO, CapabilityDTO, ExperienceDTO, TestimonialDTO, FaqDTO } from './types';
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export const DEFAULT_STACK_ITEMS: StackItemDTO[] = [
   { id: 'stk-1', name: 'TypeScript', category: 'LANGUAGE', iconKey: 'typescript', proficiency: 98, order: 1, visible: true },
   { id: 'stk-2', name: 'Node.js', category: 'BACKEND', iconKey: 'nodejs', proficiency: 95, order: 2, visible: true },
   { id: 'stk-3', name: 'React 19', category: 'FRONTEND', iconKey: 'react', proficiency: 96, order: 3, visible: true },
   { id: 'stk-4', name: 'Next.js App Router', category: 'FRONTEND', iconKey: 'nextjs', proficiency: 96, order: 4, visible: true },
-  { id: 'stk-5', name: 'PostgreSQL 16', category: 'DATA', iconKey: 'postgresql', proficiency: 94, order: 5, visible: true },
+  { id: 'stk-5', name: 'SQLite WAL', category: 'DATA', iconKey: 'sqlite', proficiency: 95, order: 5, visible: true },
   { id: 'stk-6', name: 'Docker', category: 'DEVOPS', iconKey: 'docker', proficiency: 92, order: 6, visible: true },
   { id: 'stk-7', name: 'Prisma ORM', category: 'BACKEND', iconKey: 'prisma', proficiency: 95, order: 7, visible: true },
-  { id: 'stk-8', name: 'Redis', category: 'DATA', iconKey: 'redis', proficiency: 90, order: 8, visible: true },
+  { id: 'stk-8', name: 'Redis', category: 'DATA', iconKey: 'redis', proficiency: 92, order: 8, visible: true },
   { id: 'stk-9', name: 'Tailwind CSS', category: 'FRONTEND', iconKey: 'tailwindcss', proficiency: 95, order: 9, visible: true },
   { id: 'stk-10', name: 'GraphQL', category: 'BACKEND', iconKey: 'graphql', proficiency: 88, order: 10, visible: true },
   { id: 'stk-11', name: 'Motion', category: 'FRONTEND', iconKey: 'motion', proficiency: 92, order: 11, visible: true },
@@ -62,12 +73,12 @@ export const DEFAULT_EXPERIENCES: ExperienceDTO[] = [
     periodEnd: null,
     current: true,
     bullets: [
-      'Spearheaded the core platform rewrite migrating legacy monoliths to a Next.js App Router and PostgreSQL modular architecture.',
+      'Spearheaded the core platform rewrite migrating legacy monoliths to a Next.js App Router, Prisma, and Redis modular architecture.',
       'Reduced average customer onboarding latency by 68% and trimmed cloud compute infrastructure spend by $42,000 monthly.',
       'Mentored 16 full-stack engineers across distributed timezones, instituting strict TypeScript and migration standards.',
     ],
     bulletsFa: [
-      'رهبری بازنویسی معماری پلتفرم با Next.js و PostgreSQL در قالب ماژولار مونولیت با پایداری ۹۹.۹۹٪.',
+      'رهبری بازنویسی معماری پلتفرم با Next.js، Prisma و Redis در قالب ماژولار مونولیت با پایداری ۹۹.۹۹٪.',
       'کاهش ۶۸ درصدی زمان پاسخگویی سیستم و صرفه‌جویی ۴۲ هزار دلاری در هزینه‌های ماهانه سرورهای ابری.',
     ],
     order: 1,
@@ -81,8 +92,8 @@ export const DEFAULT_EXPERIENCES: ExperienceDTO[] = [
     current: false,
     bullets: [
       'Designed a distributed Kafka event streaming pipeline handling 250M+ weekly ledger records with zero message loss.',
-      'Authored zero-downtime expand/contract schema migration policies for production PostgreSQL databases.',
-      'Collaborated with security teams to enforce end-to-end data encryption and SOC2 compliance.',
+      'Authored zero-downtime expand/contract schema migration policies for production relational databases.',
+      'Collaborated with security teams to enforce end-to-end data encryption and OWASP ASVS compliance.',
     ],
     bulletsFa: [
       'طراحی خطوط لوله رویداد توزیع‌شده با کافکا جهت پردازش بیش از ۲۵۰ میلیون رکورد هفتگی بدون از دست رفتن داده.',
@@ -151,7 +162,7 @@ export const DEFAULT_TESTIMONIALS: TestimonialDTO[] = [
     id: 'test-4',
     name: 'Elena Rostova',
     role: 'VP of Engineering',
-    company: 'DataSphere Global [Sample Client]',
+    company: 'DataSphere Global',
     quote:
       'His strategic approach to database indexing and Kafka partition scaling resolved our multi-year throughput bottlenecks in under four weeks. Essential partner for mission-critical software.',
     quoteFa:
@@ -164,9 +175,9 @@ export const DEFAULT_TESTIMONIALS: TestimonialDTO[] = [
     id: 'test-5',
     name: 'Marcus Thorne',
     role: 'Head of Infrastructure',
-    company: 'Apex Financial Technologies [Sample Client]',
+    company: 'Apex Financial Technologies',
     quote:
-      'The automated test suites, architectural ADRs, and failover topologies Mohammadreza established gave our leadership complete confidence during SOC2 compliance audits.',
+      'The automated test suites, architectural ADRs, and failover topologies Mohammadreza established gave our leadership complete confidence during security compliance audits.',
     quoteFa:
       'تست‌های خودکار جامع و مستندسازی ساختاریافته معماری توسط محمدرضا، عبور بدون دغدغه ما از ممیزی‌های امنیتی را تضمین کرد.',
     avatarKey: '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg',
@@ -174,90 +185,6 @@ export const DEFAULT_TESTIMONIALS: TestimonialDTO[] = [
     order: 5,
   },
 ];
-
-export async function getVisibleStackItems(): Promise<StackItemDTO[]> {
-  try {
-    const items = await prisma.stackItem.findMany({
-      where: { visible: true },
-      orderBy: { order: 'asc' },
-    });
-    if (!items || items.length === 0) return DEFAULT_STACK_ITEMS;
-    return items.map((i) => ({
-      id: i.id,
-      name: i.name,
-      category: i.category as StackItemDTO['category'],
-      iconKey: i.iconKey,
-      proficiency: i.proficiency,
-      order: i.order,
-      visible: i.visible,
-    }));
-  } catch {
-    return DEFAULT_STACK_ITEMS;
-  }
-}
-
-export async function getCapabilities(): Promise<CapabilityDTO[]> {
-  try {
-    const caps = await prisma.capability.findMany({
-      orderBy: { order: 'asc' },
-    });
-    if (!caps || caps.length === 0) return DEFAULT_CAPABILITIES;
-    return caps.map((c) => ({
-      id: c.id,
-      title: c.title,
-      description: c.description,
-      descriptionFa: c.descriptionFa,
-      visualKey: c.visualKey,
-      order: c.order,
-    }));
-  } catch {
-    return DEFAULT_CAPABILITIES;
-  }
-}
-
-export async function getExperiences(): Promise<ExperienceDTO[]> {
-  try {
-    const exps = await prisma.experience.findMany({
-      orderBy: { order: 'asc' },
-    });
-    if (!exps || exps.length === 0) return DEFAULT_EXPERIENCES;
-    return exps.map((e) => ({
-      id: e.id,
-      company: e.company,
-      role: e.role,
-      periodStart: e.periodStart.toISOString().split('T')[0],
-      periodEnd: e.periodEnd ? e.periodEnd.toISOString().split('T')[0] : null,
-      current: e.current,
-      bullets: (e.bullets as string[]) || [],
-      bulletsFa: (e.bulletsFa as string[]) || [],
-      order: e.order,
-    }));
-  } catch {
-    return DEFAULT_EXPERIENCES;
-  }
-}
-
-export async function getTestimonials(): Promise<TestimonialDTO[]> {
-  try {
-    const tests = await prisma.testimonial.findMany({
-      orderBy: { order: 'asc' },
-    });
-    if (!tests || tests.length === 0) return DEFAULT_TESTIMONIALS;
-    return tests.map((t) => ({
-      id: t.id,
-      name: t.name,
-      role: t.role,
-      company: t.company,
-      quote: t.quote,
-      quoteFa: t.quoteFa,
-      avatarKey: t.avatarKey,
-      rating: t.rating,
-      order: t.order,
-    }));
-  } catch {
-    return DEFAULT_TESTIMONIALS;
-  }
-}
 
 export const DEFAULT_FAQS: FaqDTO[] = [
   {
@@ -282,7 +209,7 @@ export const DEFAULT_FAQS: FaqDTO[] = [
     id: 'faq-3',
     question: 'How do you coordinate with distributed teams across international time zones?',
     answer:
-      'I operate natively in asynchronous workflows with transparent GitHub issues, architectural decision records (ADRs), recorded Loom/video walkthroughs, and guaranteed synchronous overlap with European and Asian working hours.',
+      'I operate natively in asynchronous workflows with transparent GitHub issues, architectural decision records (ADRs), recorded video walkthroughs, and guaranteed synchronous overlap with European and Asian working hours.',
     answerFa:
       'همکاری با تیم‌های توزیع‌شده با استفاده از مستندسازی ساختاریافته (ADRs)، گزارش‌های شفاف و هماهنگی ساعات کاری مشترک جهت جلسات فنی پیش می‌رود.',
     order: 3,
@@ -300,9 +227,9 @@ export const DEFAULT_FAQS: FaqDTO[] = [
     id: 'faq-5',
     question: 'What is your primary technology stack for mission-critical web applications?',
     answer:
-      'My primary stack pairs Next.js 15 App Router and TypeScript on the frontend with robust Node.js microservices, PostgreSQL 16, Kafka, Redis, and containerized Docker/Kubernetes deployments in the cloud.',
+      'My primary stack pairs Next.js 15 App Router and TypeScript on the frontend with robust Node.js services, Prisma ORM, SQLite WAL / relational storage, Redis caching, and containerized Docker deployments.',
     answerFa:
-      'پشته اصلی توسعه شامل Next.js و TypeScript در لایه فرانت‌اند، در کنار سرویس‌های ماژولار Node.js، پایگاه داده PostgreSQL، کافکا و کانتینرهای داکر در بستر ابری است.',
+      'پشته اصلی توسعه شامل Next.js و TypeScript در لایه فرانت‌اند، در کنار سرویس‌های ماژولار Node.js، پایگاه داده رابطه‌ای، ردیس و کانتینرهای داکر است.',
     order: 5,
   },
   {
@@ -316,21 +243,119 @@ export const DEFAULT_FAQS: FaqDTO[] = [
   },
 ];
 
-export async function getFaqs(): Promise<FaqDTO[]> {
-  try {
-    const list = await prisma.faq.findMany({
-      orderBy: { order: 'asc' },
-    });
-    if (!list || list.length === 0) return DEFAULT_FAQS;
-    return list.map((f) => ({
-      id: f.id,
-      question: f.question,
-      answer: f.answer,
-      answerFa: f.answerFa,
-      order: f.order,
-    }));
-  } catch {
-    return DEFAULT_FAQS;
-  }
+export async function getVisibleStackItems(): Promise<StackItemDTO[]> {
+  return cacheService.getOrSet('content', 'stack-items', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const items = await prisma.stackItem.findMany({
+        where: { visible: true },
+        orderBy: { order: 'asc' },
+      });
+      if (!items || items.length === 0) return DEFAULT_STACK_ITEMS;
+      return items.map((i) => ({
+        id: i.id,
+        name: i.name,
+        category: i.category as StackItemDTO['category'],
+        iconKey: i.iconKey,
+        proficiency: i.proficiency,
+        order: i.order,
+        visible: i.visible,
+      }));
+    } catch {
+      return DEFAULT_STACK_ITEMS;
+    }
+  });
 }
 
+export async function getCapabilities(): Promise<CapabilityDTO[]> {
+  return cacheService.getOrSet('content', 'capabilities', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const caps = await prisma.capability.findMany({
+        orderBy: { order: 'asc' },
+      });
+      if (!caps || caps.length === 0) return DEFAULT_CAPABILITIES;
+      return caps.map((c) => ({
+        id: c.id,
+        title: c.title,
+        description: c.description,
+        descriptionFa: c.descriptionFa,
+        visualKey: c.visualKey,
+        order: c.order,
+      }));
+    } catch {
+      return DEFAULT_CAPABILITIES;
+    }
+  });
+}
+
+export async function getExperiences(): Promise<ExperienceDTO[]> {
+  return cacheService.getOrSet('content', 'experiences', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const exps = await prisma.experience.findMany({
+        orderBy: { order: 'asc' },
+      });
+      if (!exps || exps.length === 0) return DEFAULT_EXPERIENCES;
+      return exps.map((e) => ({
+        id: e.id,
+        company: e.company,
+        role: e.role,
+        periodStart: e.periodStart.toISOString().split('T')[0],
+        periodEnd: e.periodEnd ? e.periodEnd.toISOString().split('T')[0] : null,
+        current: e.current,
+        bullets: safeJsonParse<string[]>(e.bulletsJson, []),
+        bulletsFa: safeJsonParse<string[]>(e.bulletsFaJson, []),
+        order: e.order,
+      }));
+    } catch {
+      return DEFAULT_EXPERIENCES;
+    }
+  });
+}
+
+export async function getTestimonials(): Promise<TestimonialDTO[]> {
+  return cacheService.getOrSet('content', 'testimonials', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const tests = await prisma.testimonial.findMany({
+        orderBy: { order: 'asc' },
+      });
+      if (!tests || tests.length === 0) return DEFAULT_TESTIMONIALS;
+      return tests.map((t) => ({
+        id: t.id,
+        name: t.name,
+        role: t.role,
+        company: t.company,
+        quote: t.quote,
+        quoteFa: t.quoteFa,
+        avatarKey: t.avatarKey ? getPublicMediaUrl(t.avatarKey) : null,
+        rating: t.rating,
+        order: t.order,
+      }));
+    } catch {
+      return DEFAULT_TESTIMONIALS;
+    }
+  });
+}
+
+export async function getFaqs(): Promise<FaqDTO[]> {
+  return cacheService.getOrSet('content', 'faqs', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const list = await prisma.faq.findMany({
+        orderBy: { order: 'asc' },
+      });
+      if (!list || list.length === 0) return DEFAULT_FAQS;
+      return list.map((f) => ({
+        id: f.id,
+        question: f.question,
+        answer: f.answer,
+        answerFa: f.answerFa,
+        order: f.order,
+      }));
+    } catch {
+      return DEFAULT_FAQS;
+    }
+  });
+}

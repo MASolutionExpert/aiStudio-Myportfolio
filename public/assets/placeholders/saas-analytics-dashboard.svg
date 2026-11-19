@@ -4,18 +4,18 @@
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#050505" />
       <stop offset="50%" stop-color="#0A0A0A" />
-      <stop offset="100%" stop-color="#140807" />
+      <stop offset="100%" stop-color="#16070C" />
     </linearGradient>
 
     <!-- Crimson Wireframe Grid Pattern (Charter 72px) -->
     <pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse">
-      <path d="M 72 0 L 0 0 0 72" fill="none" stroke="rgba(226, 55, 43, 0.12)" stroke-width="1" />
+      <path d="M 72 0 L 0 0 0 72" fill="none" stroke="rgba(179, 38, 74, 0.12)" stroke-width="1" />
     </pattern>
 
     <!-- Radial Glow -->
     <radialGradient id="radialGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="rgba(226, 55, 43, 0.22)" />
-      <stop offset="70%" stop-color="rgba(226, 55, 43, 0.04)" />
+      <stop offset="0%" stop-color="rgba(179, 38, 74, 0.22)" />
+      <stop offset="70%" stop-color="rgba(179, 38, 74, 0.04)" />
       <stop offset="100%" stop-color="transparent" />
     </radialGradient>
   </defs>
@@ -37,7 +37,7 @@
   <line x1="32" y1="624" x2="1248" y2="624" stroke="rgba(255, 255, 255, 0.06)" stroke-width="1" />
 
   <!-- Top Bar Telemetry -->
-  <text x="64" y="70" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#E2372B" letter-spacing="3">
+  <text x="64" y="70" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#B3264A" letter-spacing="3">
     ALBORZI // ARCHITECTURAL SHOWCASE
   </text>
   <text x="1216" y="70" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="13" fill="#9A938E" letter-spacing="2">
@@ -47,7 +47,7 @@
   <!-- Center Monogram Block -->
   <g transform="translate(640, 310)">
     <!-- Watermark Card -->
-    <rect x="-110" y="-110" width="220" height="220" rx="36" fill="#0A0A0A" stroke="rgba(226, 55, 43, 0.4)" stroke-width="2" />
+    <rect x="-110" y="-110" width="220" height="220" rx="36" fill="#0A0A0A" stroke="rgba(179, 38, 74, 0.4)" stroke-width="2" />
     <text x="0" y="24" text-anchor="middle" font-family="Inter Tight, sans-serif" font-size="88" font-weight="900" fill="#EDEAE6" letter-spacing="4">
       SA
     </text>
@@ -58,8 +58,8 @@
     SaaS Analytics Dashboard
   </text>
 
-  <rect x="420" y="525" width="440" height="38" rx="19" fill="#140807" stroke="rgba(226, 55, 43, 0.5)" stroke-width="1" />
-  <text x="640" y="549" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#FF6A55" letter-spacing="2">
+  <rect x="420" y="525" width="440" height="38" rx="19" fill="#16070C" stroke="rgba(179, 38, 74, 0.5)" stroke-width="1" />
+  <text x="640" y="549" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#D85A78" letter-spacing="2">
     2.4B ROWS · 98% LIGHTHOUSE
   </text>
 

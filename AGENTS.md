@@ -1,86 +1,53 @@
-# AGENTS.md — Universal Engineering Constitution & Project Blueprint (v19.1)
+# AGENTS.md — Engineering Constitution & Repository Guidelines (V2)
 
-Welcome to the **Mohammadreza Alborzi Senior Full-Stack Portfolio & Headless CMS** codebase.
-This project adheres strictly to the **Universal Next.js Starter, Platform-Owner & AI Governance Blueprint (Version 19.1)**.
-
----
-
-## 1. Project Identity (§5.1)
-- **Project Purpose:** Senior Full-Stack Software Engineer Portfolio & Headless Content Management System.
-- **Selected Project Mode:** **Mode 1 — Lightweight (Portfolio & CMS)** with local persistent file storage, minimal Platform Owner functionality, and Client Admin CMS.
-- **Core Technology Stack:**
-  - **Framework:** Next.js 15+ App Router
-  - **Language:** TypeScript (strict mode, zero unexplained casts)
-  - **ORM & Migrations:** Prisma ORM & Prisma Migrate (PostgreSQL 16)
-  - **Styling & Design System:** Tailwind CSS, Lucide React icons, Motion animations, Ink scale `#0A0A0A` / `#050505` with crimson accents (`#E2372B`), 1px hairline cards, custom cursor.
-  - **Validation:** Zod 4 for runtime schema enforcement at all API and Server Action boundaries.
-  - **Password Hashing:** Argon2id via `@node-rs/argon2`.
-  - **Containerization:** Multi-stage Docker pinned to `node:22-bookworm-slim`, Caddy reverse proxy with automated TLS.
+This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CMS** under **Master Engineering Directive V2**. Every contributor and automated agent working in this repository MUST follow these architectural invariants.
 
 ---
 
-## 2. Architecture & Data Access Rules (§5.2)
-- **Three Logical Application Areas:**
-  1. **Public Portal:** Exactly two public routes: `/` (long-scroll showcase) and `/contact` (rate-limited consultation pipeline). Case-study details render as full-screen modal overlays on `/` (no separate routes).
-  2. **Client Business Administration (`/admin`):** Client business operations, project management, and consultation requests inbox.
-  3. **Software Owner Operations (`/platform`):** Software owner operations, infrastructure diagnostics, client admin account provisioning, and security audit log review.
-- **Server Components by Default:** Leaf nodes with user interactivity or browser hooks must explicitly declare `'use client'`.
-- **Data Access Layer (DAL):**
-  - Database access is centralized through `src/lib/db.ts` (exporting singleton `db`, `withTransaction`, and `DbTx` type).
-  - Transaction orchestration: Services manage transactions via `withTransaction(async (tx) => { ... })`. Query functions accept `tx?: DbTx` to participate in existing transactions without creating unnecessary nested transactions.
-  - Zero mock fallbacks: No in-memory arrays or JSON files as database substitutes in production.
+## 1. Non-Negotiable Architecture Invariants
+
+1. **Preserve the Public Frontend Design:**
+   - Do NOT redesign, simplify, or strip the visual hierarchy, typography, spacing, layout proportions, or interactive components of `/` and `/contact`.
+   - Maintain the **Cherry Color System** centralized in `app/globals.css`:
+     - Primary Cherry: `#B3264A`
+     - Cherry Dark: `#8F1D3A`
+     - Cherry Accent: `#D85A78`
+     - Cherry Light: `#F8E9ED`
+     - Deep Cherry Tint: `#290913`
+2. **Database — SQLite + Prisma ORM ONLY:**
+   - Schema single source of truth: `prisma/schema.prisma` (`provider = "sqlite"`).
+   - Persistent path: `file:/data/database/portfolio.sqlite` in production (`file:./data/database/portfolio.sqlite` locally), configured exclusively via `DATABASE_URL`.
+   - Runtime PRAGMAs enforced in `src/lib/db.ts`: `journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`.
+   - Never add PostgreSQL, Drizzle, or secondary database engines.
+   - Always apply schema changes via Prisma Migrate (`npx prisma migrate dev` locally, `npx prisma migrate deploy` in production).
+3. **Redis — First-Class Cache & Rate-Limiting Infrastructure:**
+   - All caching and rate-limiting go through `src/core/cache/index.ts` (`cacheService`).
+   - Public CMS reads (`settings`, `projects`, `pages`, `navigation`, `content`) use namespaced keys with TTL and targeted invalidation on CMS mutations.
+   - Graceful degradation: when Redis is offline or unconfigured, `cacheService` transparently falls back to a bounded in-process LRU cache so requests never fail.
+   - In `docker-compose.yml`, Redis runs as an internal-only service (128MB `allkeys-lru`, persistence disabled, no public port, password-protected).
+4. **Single-Tier Admin Authentication (`/admin`):**
+   - There is NO `/platform` portal or Platform Owner tier.
+   - Initial admin account is bootstrapped once from `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_EMAIL`, and `ADMIN_BOOTSTRAP_PASSWORD` ONLY when zero `AdminUser` records exist; existing admins are never overwritten.
+   - Passwords use Argon2id (`@node-rs/argon2`). Session tokens are stored as HMAC-SHA256 digests (`AdminSession.tokenHash`) keyed by `SESSION_SECRET`.
+   - Never hardcode plaintext passwords, API tokens, or secrets in source code or committed files.
+5. **Storage, Media & Video Streaming:**
+   - Persistent root configured via `STORAGE_ROOT` (`/data/storage` in Docker, `./data/storage` locally) with physical subdirectories: `images/`, `videos/`, `documents/`, `thumbnails/`, `generated/`, `temp/`.
+   - All uploads pass size limits (`UPLOAD_MAX_SIZE`), extension/MIME whitelisting, binary magic-byte inspection, SVG script/event-handler sanitization, and path-traversal guards in `src/core/storage/index.ts`.
+   - Public media delivery (`app/api/media/[...key]/route.ts`) is strictly stream-based (`fs.createReadStream`), supporting HTTP Range (`206 Partial Content`, `416`), `ETag`/`304`, `Last-Modified`, and `Cache-Control: public, max-age=31536000, immutable`.
+   - All media URLs resolve through `src/core/storage/media-url.ts` (`MEDIA_PUBLIC_URL` CDN-ready).
+6. **Security Baseline (OWASP ASVS 5.0.0 Level 2-Aligned):**
+   - Server-side `requireAdmin()` + `verifyRequestOrigin()` CSRF checks on all admin mutations and `/api/admin/*`.
+   - Strict Zod validation at every Server Action and API boundary.
+   - Security headers (CSP, HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`) in `next.config.ts`, plus `Cache-Control: private, no-store` on `/admin/*` and `/api/admin/*`.
+   - All security and CMS mutations persist an immutable `AuditEvent`.
 
 ---
 
-## 3. Mandatory Two-Tier Administration & Security Rules (§5.3)
-- **Strict Domain Isolation:**
-  - `/platform/**` accepts **ONLY** `platform_session`.
-  - `/admin/**` accepts **ONLY** `app_session`.
-  - An Admin session must **NEVER** be interpreted as a Platform Owner session, and vice-versa.
-  - Server-side guards: `requirePlatformOwner()` and `requireClientAdmin()` enforce authorization server-side near data access.
-- **Platform Owner Credentials (ENV-Controlled):**
-  - Controlled through deployment secrets: `PLATFORM_OWNER_USERNAME` and `PLATFORM_OWNER_PASSWORD`.
-  - Passwords hashed using **Argon2id**. Raw passwords never stored or logged.
-  - Synchronization command: `npm run platform:sync`. Must be idempotent. In production, missing credentials cause failure.
-  - No Platform Owner creation through ordinary application UI or client role management.
-- **Brute-Force & Rate Limiting:**
-  - Login endpoints enforce 5-attempt lockout within a 15-minute window.
-  - Single `ADMIN` invariant verified to prevent unauthorized role escalation.
-- **Media Upload Security:**
-  - Uploaded files must pass binary magic-byte inspection (PDF, PNG, JPEG, WebP, SVG) via `verifyMagicBytes()` in `src/core/storage/index.ts`.
-- **Audit Logging:**
-  - All security events (credential sync, admin provisioning, status mutations) are transactionally written to `AuditEvent`.
+## 2. Standard Verification Workflow
 
----
-
-## 4. Database Rules (§5.4)
-- **Schema Single Source of Truth:** `prisma/schema.prisma`.
-- **Migration Discipline:** Production changes must use `prisma migrate deploy`. `prisma db push` is prohibited in production.
-- **Destructive Database Resets:** Prohibited in production. Historical migrations must never be rewritten.
-- **Bootstrap vs Seed Separation:**
-  - `npm run platform:sync`: Controlled idempotent deployment bootstrap for Platform Owner.
-  - `npm run seed`: Manual development/staging seed pack with realistic bilingual copy (runs only when `APP_ENV` is `development` or `staging`).
-
----
-
-## 5. Code Quality & Standards (§5.5)
-- **TypeScript Strict:** No `any`, no unexplained type assertions. BigInt and date values serialized safely.
-- **No Console Debugging in Production:** Application code uses structured JSON logging via `src/core/logging/index.ts`. CLI scripts may use deliberate console output.
-- **Zero AI Slop:** No fake success messages, placeholder responses, or unvalidated forms.
-- **Mechanical Quality Checks:**
-  - `npm run check`: Executes TypeScript strict check, ESLint, and unit test suites.
-  - `npm run platform:sync`: Synchronizes Platform Owner account.
-  - `npm run test`: Vitest unit tests.
-  - `npm run test:e2e`: Playwright end-to-end suite.
-
----
-
-## 6. AI Agent Task Protocol (§5.6)
-Every AI agent working on this codebase MUST follow the 7-step execution protocol:
-1. **Inspect:** Read relevant source files, dependencies, schema, and current state.
-2. **Understand:** Identify actual requirements and existing behavior.
-3. **Plan:** Formulate a minimal, right-sized plan before making modifications.
-4. **Implement:** Write surgical, pristine code without breaking existing working features.
-5. **Test:** Execute relevant test suites (`npm run check`, `npm run test:e2e`).
-6. **Review Diff:** Check for unintended changes, regressions, or stray files.
-7. **Report:** Report actual executed commands and literal outputs (Charter §26). Never claim tests passed without running them.
+Before completing any task:
+1. Run `npm run typecheck` (strict TypeScript, zero errors).
+2. Run `npm run lint` (ESLint, zero errors).
+3. Run `npm run test` (Vitest unit & integration tests).
+4. Run `npm run build` (Next.js production build).
+5. Report exact commands run and literal observed results—never claim unexecuted tests passed.

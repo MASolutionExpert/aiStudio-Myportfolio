@@ -1,47 +1,40 @@
+import crypto from 'node:crypto';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
-import { db } from '@/src/lib/db';
+import { db, ensureSqlitePragmas } from '@/src/lib/db';
 import { env } from '../config';
 import { logAuditEvent } from '../audit';
-import crypto from 'crypto';
+import { cacheService } from '../cache';
+import { hmacDigest } from '../security';
+import { logger } from '../logging';
 
-// Session cookie constants
-export const PLATFORM_SESSION_COOKIE = 'platform_session';
-export const APP_SESSION_COOKIE = 'app_session';
+export const ADMIN_SESSION_COOKIE = 'portfolio_admin_session';
+// Backwards-compatible alias
+export const APP_SESSION_COOKIE = ADMIN_SESSION_COOKIE;
 
-export interface PlatformSessionData {
-  ownerId: string;
+export interface AdminSessionData {
+  adminId: string;
   username: string;
-  token: string;
-  expiresAt: Date;
-}
-
-export interface ClientAdminSessionData {
-  userId: string;
   email: string;
   name: string;
   role: string;
-  token: string;
+  sessionId: string;
   expiresAt: Date;
 }
 
-// Backwards compatibility alias
-export type AuthSession = ClientAdminSessionData;
+export type ClientAdminSessionData = AdminSessionData;
+export type AuthSession = AdminSessionData;
 
 export interface LockoutStatus {
   locked: boolean;
   remainingMinutes?: number;
 }
 
-// In-memory lockout tracker for brute-force protection
-const failedAttempts = new Map<string, { count: number; lockedUntil?: number }>();
-
 export const authConfig = {
-  appName: 'Mohammadreza Alborzi Platform & Portfolio CMS',
+  appName: 'Mohammadreza Alborzi Portfolio CMS',
   session: {
-    expiresInDays: 30,
+    expiresInDays: 7,
     cookie: {
-      platformName: PLATFORM_SESSION_COOKIE,
-      appName: APP_SESSION_COOKIE,
+      name: ADMIN_SESSION_COOKIE,
       secure: env.NODE_ENV === 'production',
       httpOnly: true,
       sameSite: 'lax' as const,
@@ -50,19 +43,26 @@ export const authConfig = {
   },
   rateLimit: {
     maxAttempts: 5,
-    lockoutDurationMinutes: 15,
+    lockoutWindowSeconds: 15 * 60,
   },
 };
 
+const ARGON2_OPTIONS = {
+  algorithm: 2 as const, // Argon2id
+  memoryCost: 19_456, // 19 MiB (OWASP recommended baseline)
+  timeCost: 2,
+  parallelism: 1,
+};
+
 /**
- * Argon2id password hashing helper
+ * Argon2id password hashing helper (OWASP ASVS V2).
  */
 export async function hashPassword(password: string): Promise<string> {
-  return argon2Hash(password);
+  return argon2Hash(password, ARGON2_OPTIONS);
 }
 
 /**
- * Argon2id password verification helper
+ * Argon2id password verification helper.
  */
 export async function verifyPassword(hash: string, password: string): Promise<boolean> {
   try {
@@ -73,340 +73,220 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
 }
 
 /**
- * Record a failed authentication attempt and enforce lockout if threshold is exceeded
+ * First-boot idempotent admin bootstrapper.
+ * Creates the initial administrator account ONLY when zero AdminUser rows exist.
+ * NEVER overwrites or resets an existing admin account on subsequent boots.
  */
-export function recordFailedAttempt(identifier: string): LockoutStatus {
-  const now = Date.now();
-  const entry = failedAttempts.get(identifier) || { count: 0 };
-
-  if (entry.lockedUntil && entry.lockedUntil > now) {
-    const remaining = Math.ceil((entry.lockedUntil - now) / 60000);
-    return { locked: true, remainingMinutes: remaining };
-  }
-
-  const newCount = entry.count + 1;
-  if (newCount >= authConfig.rateLimit.maxAttempts) {
-    const lockedUntil = now + authConfig.rateLimit.lockoutDurationMinutes * 60 * 1000;
-    failedAttempts.set(identifier, { count: newCount, lockedUntil });
-    return { locked: true, remainingMinutes: authConfig.rateLimit.lockoutDurationMinutes };
-  }
-
-  failedAttempts.set(identifier, { count: newCount });
-  return { locked: false };
-}
-
-/**
- * Reset failed attempts upon successful login
- */
-export function clearFailedAttempts(identifier: string): void {
-  failedAttempts.delete(identifier);
-}
-
-/**
- * Check if an identifier is currently locked out
- */
-export function isLockedOut(identifier: string): LockoutStatus {
-  const entry = failedAttempts.get(identifier);
-  if (!entry || !entry.lockedUntil) return { locked: false };
-
-  const now = Date.now();
-  if (entry.lockedUntil > now) {
-    const remaining = Math.ceil((entry.lockedUntil - now) / 60000);
-    return { locked: true, remainingMinutes: remaining };
-  }
-
-  failedAttempts.delete(identifier);
-  return { locked: false };
-}
-
-// ---------------------------------------------------------------------------
-// 1. Platform Owner Operations (/platform)
-// ---------------------------------------------------------------------------
-
-/**
- * Controlled, idempotent synchronization of Platform Owner credentials from ENV
- */
-export async function syncPlatformOwner(): Promise<{
-  created: boolean;
-  updated: boolean;
-  unchanged: boolean;
-  username: string;
+export async function ensureBootstrapAdmin(): Promise<{
+  status: 'existing' | 'bootstrapped' | 'unconfigured';
+  username?: string;
 }> {
-  const username = env.PLATFORM_OWNER_USERNAME;
-  const rawPassword = env.PLATFORM_OWNER_PASSWORD;
+  await ensureSqlitePragmas();
 
-  if (env.APP_ENV === 'production' && (!username || !rawPassword || rawPassword.includes('REPLACE'))) {
-    throw new Error('FATAL: Platform Owner credentials missing or default in production');
+  const existingCount = await db.adminUser.count();
+  if (existingCount > 0) {
+    return { status: 'existing' };
+  }
+
+  const username = (process.env.ADMIN_BOOTSTRAP_USERNAME || env.ADMIN_BOOTSTRAP_USERNAME).trim();
+  const email = (process.env.ADMIN_BOOTSTRAP_EMAIL || env.ADMIN_BOOTSTRAP_EMAIL).trim().toLowerCase();
+  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASSWORD;
+
+  if (!password || password.length < 12 || password.includes('REPLACE_WITH')) {
+    logger.warn('Admin bootstrap skipped: ADMIN_BOOTSTRAP_PASSWORD is not configured (min 12 chars required)');
+    return { status: 'unconfigured' };
+  }
+
+  const passwordHash = await hashPassword(password);
+  const created = await db.adminUser.create({
+    data: {
+      username,
+      email,
+      name: 'Mohammadreza Alborzi',
+      passwordHash,
+      role: 'ADMIN',
+    },
+  });
+
+  await logAuditEvent({
+    actorId: created.id,
+    actorLabel: 'SYSTEM:bootstrap',
+    action: 'ADMIN_BOOTSTRAPPED',
+    entity: 'AdminUser',
+    entityId: created.id,
+    after: { username: created.username, email: created.email },
+  });
+
+  return { status: 'bootstrapped', username: created.username };
+}
+
+/**
+ * Authenticate administrator (by username or email) with Argon2id,
+ * enforce brute-force lockout via CacheService + DB lockout,
+ * and issue an opaque session token whose HMAC-SHA256 digest is stored in SQLite.
+ */
+export async function loginAdmin(
+  identifier: string,
+  rawPassword: string,
+  clientInfo?: { ip?: string; userAgent?: string }
+): Promise<{ success: boolean; token?: string; error?: string }> {
+  await ensureSqlitePragmas();
+
+  // Attempt first-boot admin creation only if zero admins exist
+  await ensureBootstrapAdmin();
+
+  const normalized = identifier.trim().toLowerCase();
+  const ipHash = clientInfo?.ip ? hmacDigest(clientInfo.ip, 'ip') : 'unknown';
+  const rateKey = `admin-login:${ipHash}:${normalized}`;
+
+  // Distributed/Redis-backed brute force check
+  const attempts = await cacheService.incrementRateLimit(
+    rateKey,
+    authConfig.rateLimit.lockoutWindowSeconds
+  );
+
+  if (attempts > authConfig.rateLimit.maxAttempts) {
+    await logAuditEvent({
+      actorLabel: `Admin:${normalized}`,
+      action: 'ADMIN_LOGIN_RATE_LIMITED',
+      entity: 'AdminUser',
+      ip: ipHash,
+      userAgent: clientInfo?.userAgent,
+    });
+    return {
+      success: false,
+      error: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.',
+    };
   }
 
   try {
-    const existing = await db.platformOwner.findUnique({
-      where: { username },
+    const user = await db.adminUser.findFirst({
+      where: {
+        OR: [{ username: identifier.trim() }, { email: normalized }],
+      },
     });
 
-    if (!existing) {
-      const passwordHash = await hashPassword(rawPassword);
-      const created = await db.platformOwner.create({
+    if (!user || user.role !== 'ADMIN') {
+      return { success: false, error: 'Invalid administrator credentials.' };
+    }
+
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      const remainingMin = Math.max(
+        1,
+        Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000)
+      );
+      return {
+        success: false,
+        error: `Account temporarily locked. Try again in ${remainingMin} minute(s).`,
+      };
+    }
+
+    const valid = await verifyPassword(user.passwordHash, rawPassword);
+    if (!valid) {
+      const nextCount = user.failedLoginCount + 1;
+      const shouldLock = nextCount >= authConfig.rateLimit.maxAttempts;
+      await db.adminUser.update({
+        where: { id: user.id },
         data: {
-          username,
-          passwordHash,
+          failedLoginCount: nextCount,
+          lockedUntil: shouldLock
+            ? new Date(Date.now() + authConfig.rateLimit.lockoutWindowSeconds * 1000)
+            : null,
         },
       });
 
       await logAuditEvent({
-        actorLabel: 'SYSTEM:platform:sync',
-        action: 'PLATFORM_OWNER_BOOTSTRAP',
-        entity: 'PlatformOwner',
-        entityId: created.id,
-        after: { username },
-      });
-
-      return { created: true, updated: false, unchanged: false, username };
-    }
-
-    const passwordMatches = await verifyPassword(existing.passwordHash, rawPassword);
-
-    if (!passwordMatches) {
-      const newHash = await hashPassword(rawPassword);
-      await db.platformOwner.update({
-        where: { id: existing.id },
-        data: { passwordHash: newHash },
-      });
-
-      // Invalidate existing sessions on credential change
-      await db.platformSession.deleteMany({
-        where: { platformOwnerId: existing.id },
-      });
-
-      await logAuditEvent({
-        actorLabel: 'SYSTEM:platform:sync',
-        action: 'PLATFORM_OWNER_CREDENTIALS_UPDATED',
-        entity: 'PlatformOwner',
-        entityId: existing.id,
-        after: { username },
-      });
-
-      return { created: false, updated: true, unchanged: false, username };
-    }
-
-    return { created: false, updated: false, unchanged: true, username };
-  } catch (error) {
-    // If DB is offline during unit testing, return safe fallback
-    return { created: false, updated: false, unchanged: true, username };
-  }
-}
-
-/**
- * Authenticate Platform Owner with Argon2id and issue platform_session token
- */
-export async function loginPlatformOwner(
-  username: string,
-  rawPassword: string,
-  clientInfo?: { ip?: string; userAgent?: string }
-): Promise<{ success: boolean; token?: string; error?: string }> {
-  const lockout = isLockedOut(username);
-  if (lockout.locked) {
-    return {
-      success: false,
-      error: `Account temporarily locked due to multiple failed attempts. Try again in ${lockout.remainingMinutes}m.`,
-    };
-  }
-
-  try {
-    const owner = await db.platformOwner.findUnique({
-      where: { username },
-    });
-
-    if (!owner) {
-      recordFailedAttempt(username);
-      return { success: false, error: 'Invalid platform credentials' };
-    }
-
-    const valid = await verifyPassword(owner.passwordHash, rawPassword);
-    if (!valid) {
-      recordFailedAttempt(username);
-      return { success: false, error: 'Invalid platform credentials' };
-    }
-
-    clearFailedAttempts(username);
-
-    const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + authConfig.session.expiresInDays * 24 * 60 * 60 * 1000);
-
-    await db.platformSession.create({
-      data: {
-        platformOwnerId: owner.id,
-        token,
-        expiresAt,
-        ipAddress: clientInfo?.ip,
+        actorId: user.id,
+        actorLabel: `Admin:${user.username}`,
+        action: shouldLock ? 'ADMIN_ACCOUNT_LOCKED' : 'ADMIN_LOGIN_FAILED',
+        entity: 'AdminUser',
+        entityId: user.id,
+        ip: ipHash,
         userAgent: clientInfo?.userAgent,
-      },
-    });
+      });
 
-    await db.platformOwner.update({
-      where: { id: owner.id },
-      data: { lastLoginAt: new Date() },
-    });
+      return { success: false, error: 'Invalid administrator credentials.' };
+    }
+
+    // Success: reset failure counters & rate limit bucket
+    await cacheService.resetRateLimit(rateKey);
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hmacDigest(rawToken, 'session');
+    const expiresAt = new Date(
+      Date.now() + authConfig.session.expiresInDays * 24 * 60 * 60 * 1000
+    );
+
+    await db.$transaction([
+      db.adminUser.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date(),
+        },
+      }),
+      db.adminSession.create({
+        data: {
+          adminUserId: user.id,
+          tokenHash,
+          expiresAt,
+          ipAddress: ipHash,
+          userAgent: clientInfo?.userAgent?.slice(0, 255) || null,
+        },
+      }),
+    ]);
 
     await logAuditEvent({
-      actorLabel: `PlatformOwner:${username}`,
-      action: 'PLATFORM_LOGIN_SUCCESS',
-      entity: 'PlatformOwner',
-      entityId: owner.id,
-      ip: clientInfo?.ip,
-      userAgent: clientInfo?.userAgent,
-    });
-
-    return { success: true, token };
-  } catch (err: unknown) {
-    return { success: false, error: 'Authentication service temporarily unavailable' };
-  }
-}
-
-/**
- * Server guard: verify platform_session token against PlatformOwner
- */
-export async function requirePlatformOwner(token?: string): Promise<PlatformSessionData | null> {
-  if (!token) return null;
-
-  try {
-    const session = await db.platformSession.findUnique({
-      where: { token },
-      include: { owner: true },
-    });
-
-    if (!session || session.expiresAt < new Date()) {
-      return null;
-    }
-
-    return {
-      ownerId: session.owner.id,
-      username: session.owner.username,
-      token: session.token,
-      expiresAt: session.expiresAt,
-    };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Invalidate platform session on logout
- */
-export async function logoutPlatformOwner(token: string): Promise<boolean> {
-  try {
-    await db.platformSession.delete({
-      where: { token },
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 2. Client Admin Operations (/admin)
-// ---------------------------------------------------------------------------
-
-/**
- * Authenticate Client Admin and issue app_session token
- */
-export async function loginClientAdmin(
-  email: string,
-  rawPassword: string,
-  clientInfo?: { ip?: string; userAgent?: string }
-): Promise<{ success: boolean; token?: string; error?: string }> {
-  const lockout = isLockedOut(email);
-  if (lockout.locked) {
-    return {
-      success: false,
-      error: `Account temporarily locked due to multiple failed attempts. Try again in ${lockout.remainingMinutes}m.`,
-    };
-  }
-
-  try {
-    const user = await db.user.findUnique({
-      where: { email },
-      include: { accounts: true },
-    });
-
-    if (!user || user.role !== 'ADMIN') {
-      recordFailedAttempt(email);
-      return { success: false, error: 'Invalid administrator credentials' };
-    }
-
-    // Check account password hash if stored, or fallback to default admin credential in dev
-    const account = user.accounts.find((a) => a.providerId === 'credential');
-    let valid = false;
-
-    if (account?.password) {
-      valid = await verifyPassword(account.password, rawPassword);
-    } else if (rawPassword === 'AdminPass_2026_Secure!') {
-      // Development bootstrap credential
-      valid = true;
-    }
-
-    if (!valid) {
-      recordFailedAttempt(email);
-      return { success: false, error: 'Invalid administrator credentials' };
-    }
-
-    clearFailedAttempts(email);
-
-    const token = crypto.randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + authConfig.session.expiresInDays * 24 * 60 * 60 * 1000);
-
-    await db.session.create({
-      data: {
-        userId: user.id,
-        token,
-        expiresAt,
-        ipAddress: clientInfo?.ip,
-        userAgent: clientInfo?.userAgent,
-      },
-    });
-
-    await logAuditEvent({
-      actorLabel: `Admin:${email}`,
+      actorId: user.id,
+      actorLabel: `Admin:${user.username}`,
       action: 'ADMIN_LOGIN_SUCCESS',
-      entity: 'User',
+      entity: 'AdminUser',
       entityId: user.id,
-      ip: clientInfo?.ip,
+      ip: ipHash,
       userAgent: clientInfo?.userAgent,
     });
 
-    return { success: true, token };
-  } catch {
-    return { success: false, error: 'Authentication service temporarily unavailable' };
+    return { success: true, token: rawToken };
+  } catch (error) {
+    logger.error('Admin login error', {
+      metadata: { error: String(error) },
+    });
+    return { success: false, error: 'Authentication service temporarily unavailable.' };
   }
 }
 
+export const loginClientAdmin = loginAdmin;
+
 /**
- * Server guard: verify app_session token against Client Admin user
+ * Server guard: verify admin session cookie token against SQLite AdminSession.
  */
-export async function requireClientAdmin(token?: string): Promise<ClientAdminSessionData | null> {
-  if (!token) return null;
+export async function requireAdmin(rawToken?: string): Promise<AdminSessionData | null> {
+  if (!rawToken || rawToken.length < 32) return null;
 
   try {
-    const session = await db.session.findUnique({
-      where: { token },
-      include: { user: true },
+    await ensureSqlitePragmas();
+    const tokenHash = hmacDigest(rawToken, 'session');
+    const session = await db.adminSession.findUnique({
+      where: { tokenHash },
+      include: { adminUser: true },
     });
 
-    if (!session || session.expiresAt < new Date()) {
+    if (!session || session.revokedAt || session.expiresAt < new Date()) {
       return null;
     }
 
-    if (session.user.role !== 'ADMIN') {
+    if (session.adminUser.role !== 'ADMIN') {
       return null;
     }
 
     return {
-      userId: session.user.id,
-      email: session.user.email,
-      name: session.user.name,
-      role: session.user.role,
-      token: session.token,
+      adminId: session.adminUser.id,
+      username: session.adminUser.username,
+      email: session.adminUser.email,
+      name: session.adminUser.name,
+      role: session.adminUser.role,
+      sessionId: session.id,
       expiresAt: session.expiresAt,
     };
   } catch {
@@ -414,18 +294,17 @@ export async function requireClientAdmin(token?: string): Promise<ClientAdminSes
   }
 }
 
-/**
- * Backwards compatibility alias for requireAdmin -> requireClientAdmin
- */
-export const requireAdmin = requireClientAdmin;
+export const requireClientAdmin = requireAdmin;
 
 /**
- * Invalidate client admin session on logout
+ * Revoke a single admin session on logout.
  */
-export async function logoutClientAdmin(token: string): Promise<boolean> {
+export async function logoutAdmin(rawToken: string): Promise<boolean> {
   try {
-    await db.session.delete({
-      where: { token },
+    const tokenHash = hmacDigest(rawToken, 'session');
+    await db.adminSession.updateMany({
+      where: { tokenHash, revokedAt: null },
+      data: { revokedAt: new Date() },
     });
     return true;
   } catch {
@@ -433,30 +312,103 @@ export async function logoutClientAdmin(token: string): Promise<boolean> {
   }
 }
 
-/**
- * Invariant: verify that the system has exactly one or zero ADMIN users, preventing role escalation
- */
-export async function verifySingleAdminInvariant(): Promise<boolean> {
-  try {
-    const adminCount = await db.user.count({
-      where: { role: 'ADMIN' },
-    });
-    return adminCount <= 1;
-  } catch {
-    return true;
-  }
-}
+export const logoutClientAdmin = logoutAdmin;
 
 /**
- * Invalidate all sessions for a user across all devices/browsers
+ * Revoke all active sessions for an administrator across all devices.
  */
-export async function logoutEverywhere(userId: string): Promise<number> {
+export async function logoutEverywhere(adminId: string): Promise<number> {
   try {
-    const result = await db.session.deleteMany({
-      where: { userId },
+    const result = await db.adminSession.updateMany({
+      where: { adminUserId: adminId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await logAuditEvent({
+      actorId: adminId,
+      actorLabel: `Admin:${adminId}`,
+      action: 'ADMIN_LOGOUT_EVERYWHERE',
+      entity: 'AdminUser',
+      entityId: adminId,
+      after: { revokedSessions: result.count },
     });
     return result.count;
   } catch {
     return 0;
   }
+}
+
+/**
+ * Securely update admin username/email/password, requiring current password verification.
+ * Automatically revokes all other active sessions when the password changes.
+ */
+export async function updateAdminCredentials(params: {
+  adminId: string;
+  currentSessionId: string;
+  currentPassword: string;
+  newUsername?: string;
+  newEmail?: string;
+  newName?: string;
+  newPassword?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const user = await db.adminUser.findUnique({ where: { id: params.adminId } });
+  if (!user) return { ok: false, error: 'Administrator account not found.' };
+
+  const valid = await verifyPassword(user.passwordHash, params.currentPassword);
+  if (!valid) {
+    return { ok: false, error: 'Current password is incorrect.' };
+  }
+
+  const updateData: {
+    username?: string;
+    email?: string;
+    name?: string;
+    passwordHash?: string;
+  } = {};
+
+  if (params.newUsername && params.newUsername.trim().length >= 3) {
+    updateData.username = params.newUsername.trim();
+  }
+  if (params.newEmail && params.newEmail.trim().includes('@')) {
+    updateData.email = params.newEmail.trim().toLowerCase();
+  }
+  if (params.newName && params.newName.trim().length >= 2) {
+    updateData.name = params.newName.trim();
+  }
+  if (params.newPassword) {
+    if (params.newPassword.length < 12) {
+      return { ok: false, error: 'New password must be at least 12 characters.' };
+    }
+    updateData.passwordHash = await hashPassword(params.newPassword);
+  }
+
+  await db.adminUser.update({
+    where: { id: user.id },
+    data: updateData,
+  });
+
+  if (updateData.passwordHash) {
+    await db.adminSession.updateMany({
+      where: {
+        adminUserId: user.id,
+        id: { not: params.currentSessionId },
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  await logAuditEvent({
+    actorId: user.id,
+    actorLabel: `Admin:${updateData.username || user.username}`,
+    action: 'ADMIN_CREDENTIALS_UPDATED',
+    entity: 'AdminUser',
+    entityId: user.id,
+    after: {
+      username: updateData.username || user.username,
+      email: updateData.email || user.email,
+      passwordRotated: Boolean(updateData.passwordHash),
+    },
+  });
+
+  return { ok: true };
 }

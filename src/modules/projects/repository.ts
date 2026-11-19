@@ -1,11 +1,23 @@
-import { prisma } from '@/src/core/db';
+import { prisma, ensureSqlitePragmas } from '@/src/core/db';
+import { cacheService } from '@/src/core/cache';
+import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { ProjectDTO } from './types';
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export const DEFAULT_PROJECTS: ProjectDTO[] = [
   {
     id: 'proj-1',
     slug: 'fintech-ledger-api',
     title: 'Fintech Ledger API',
+    category: 'FINTECH',
     tagline: 'Double-entry distributed accounting ledger processing 40M daily journal entries.',
     summary:
       'Engineered an immutable, multi-currency double-entry ledger platform with strict ACID guarantees, Kafka transaction streaming, and p99 sub-10ms response times.',
@@ -31,7 +43,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
       'Achieved 99.999% ledger uptime under simulated high-contention chaos engineering tests.',
     ],
     tags: ['Fintech', 'Distributed Systems', 'Event-Driven', 'Kafka'],
-    stack: ['Node.js', 'TypeScript', 'PostgreSQL', 'Kafka', 'Redis', 'Docker'],
+    stack: ['Node.js', 'TypeScript', 'SQLite / SQL', 'Kafka', 'Redis', 'Docker'],
     featured: true,
     order: 1,
     status: 'PUBLISHED',
@@ -40,6 +52,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
     id: 'proj-2',
     slug: 'saas-analytics-dashboard',
     title: 'SaaS Analytics Dashboard',
+    category: 'ANALYTICS',
     tagline: 'Real-time telemetry and user cohort visualizer processing billion-row aggregations.',
     summary:
       'Architected a sub-second analytical portal powered by ClickHouse columnar storage and Next.js App Router, boasting a 98% Lighthouse performance profile across all viewports.',
@@ -71,6 +84,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
     id: 'proj-3',
     slug: 'ecommerce-checkout-orchestrator',
     title: 'E-Commerce Checkout Orchestrator',
+    category: 'COMMERCE',
     tagline: 'Headless high-concurrency payment engine built for 12,000 peak requests per second.',
     summary:
       'Spearheaded checkout reliability engineering handling flash sales and Black Friday traffic spikes up to 12k rps with distributed two-phase inventory locks and zero duplicate charges.',
@@ -93,7 +107,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
       'Maintained zero transaction failures across a 72-hour Black Friday continuous campaign.',
     ],
     tags: ['E-Commerce', 'Fintech', 'Concurrency', 'Redis'],
-    stack: ['Node.js', 'PostgreSQL', 'Redis', 'Stripe API', 'Docker', 'AWS'],
+    stack: ['Node.js', 'Prisma', 'Redis', 'Stripe API', 'Docker', 'AWS'],
     featured: true,
     order: 3,
     status: 'PUBLISHED',
@@ -102,6 +116,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
     id: 'proj-4',
     slug: 'realtime-collaboration-engine',
     title: 'Realtime Collaboration Engine',
+    category: 'REALTIME',
     tagline: 'Conflict-free replicated document canvas supporting 50,000 simultaneous sockets.',
     summary:
       'Created a decentralized collaborative editing framework leveraging state-based CRDT algorithms, clustered WebSocket servers, and sub-15ms sync latency across continental regions.',
@@ -133,6 +148,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
     id: 'proj-5',
     slug: 'healthcare-booking-platform',
     title: 'Healthcare Booking Platform',
+    category: 'HEALTHCARE',
     tagline: 'Audit-hardened medical scheduling system with seamless Jalali calendar support.',
     summary:
       'Delivered an enterprise clinic booking suite featuring strict HIPAA-aligned cryptographic audit logging, automated double-booking prevention, and dual Gregorian/Jalali date calculations.',
@@ -155,7 +171,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
       'Engineered optimistic concurrency control (OCC) eliminating slot overbooking.',
     ],
     tags: ['Healthcare', 'Jalali Calendar', 'Security', 'Compliance'],
-    stack: ['React', 'Next.js', 'Node.js', 'PostgreSQL', 'Prisma', 'Tailwind CSS'],
+    stack: ['React', 'Next.js', 'Node.js', 'Prisma', 'Redis', 'Tailwind CSS'],
     featured: true,
     order: 5,
     status: 'PUBLISHED',
@@ -164,6 +180,7 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
     id: 'proj-6',
     slug: 'cloud-cost-optimizer',
     title: 'Cloud Cost Optimizer',
+    category: 'CLOUD',
     tagline: 'Automated infrastructure right-sizing bot reducing monthly cloud expenditure by 37%.',
     summary:
       'Developed an intelligent multi-account AWS cost analysis daemon that identifies underutilized compute, right-sizes database instances, and automates spot instance scheduling.',
@@ -186,88 +203,103 @@ export const DEFAULT_PROJECTS: ProjectDTO[] = [
       'Designed multi-tenant Slack webhook digest alerts with actionable one-click recommendations.',
     ],
     tags: ['Cloud', 'DevOps', 'Cost Optimization', 'AWS'],
-    stack: ['TypeScript', 'Node.js', 'AWS SDK', 'Docker', 'PostgreSQL'],
+    stack: ['TypeScript', 'Node.js', 'AWS SDK', 'Docker', 'SQLite'],
     featured: true,
     order: 6,
     status: 'PUBLISHED',
   },
 ];
 
-export async function getPublishedFeaturedProjects(): Promise<ProjectDTO[]> {
-  try {
-    const rawList = await prisma.project.findMany({
-      where: {
-        status: 'PUBLISHED',
-        featured: true,
-      },
-      orderBy: { order: 'asc' },
-    });
+function mapProjectRow(p: {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  tagline: string;
+  summary: string;
+  summaryFa: string | null;
+  role: string;
+  year: number;
+  coverKey: string;
+  videoKey: string | null;
+  galleryJson: string;
+  repoUrl: string | null;
+  liveUrl: string | null;
+  metricsJson: string;
+  bulletsJson: string;
+  tagsJson: string;
+  stackJson: string;
+  featured: boolean;
+  order: number;
+  status: string;
+}): ProjectDTO {
+  const gallery = safeJsonParse<string[]>(p.galleryJson, []).map((g) => getPublicMediaUrl(g));
+  return {
+    id: p.id,
+    slug: p.slug,
+    title: p.title,
+    category: p.category,
+    tagline: p.tagline,
+    summary: p.summary,
+    summaryFa: p.summaryFa,
+    role: p.role,
+    year: p.year,
+    coverKey: getPublicMediaUrl(p.coverKey),
+    videoKey: p.videoKey ? getPublicMediaUrl(p.videoKey) : null,
+    gallery,
+    repoUrl: p.repoUrl,
+    liveUrl: p.liveUrl,
+    metrics: safeJsonParse(p.metricsJson, []),
+    bullets: safeJsonParse(p.bulletsJson, []),
+    tags: safeJsonParse(p.tagsJson, []),
+    stack: safeJsonParse(p.stackJson, []),
+    featured: p.featured,
+    order: p.order,
+    status: p.status as ProjectDTO['status'],
+  };
+}
 
-    if (!rawList || rawList.length === 0) {
+export async function getPublishedFeaturedProjects(): Promise<ProjectDTO[]> {
+  return cacheService.getOrSet('projects', 'published-featured', async () => {
+    try {
+      await ensureSqlitePragmas();
+      const rawList = await prisma.project.findMany({
+        where: {
+          status: 'PUBLISHED',
+          featured: true,
+        },
+        orderBy: { order: 'asc' },
+      });
+
+      if (!rawList || rawList.length === 0) {
+        return DEFAULT_PROJECTS;
+      }
+
+      return rawList.map(mapProjectRow);
+    } catch {
       return DEFAULT_PROJECTS;
     }
-
-    return rawList.map((p) => ({
-      id: p.id,
-      slug: p.slug,
-      title: p.title,
-      tagline: p.tagline,
-      summary: p.summary,
-      summaryFa: p.summaryFa,
-      role: p.role,
-      year: p.year,
-      coverKey: p.coverKey,
-      gallery: (p.gallery as string[]) || [],
-      repoUrl: p.repoUrl,
-      liveUrl: p.liveUrl,
-      metrics: (p.metrics as unknown as ProjectDTO['metrics']) || [],
-      bullets: (p.bullets as string[]) || [],
-      tags: (p.tags as string[]) || [],
-      stack: (p.stack as string[]) || [],
-      featured: p.featured,
-      order: p.order,
-    }));
-  } catch (error) {
-    return DEFAULT_PROJECTS;
-  }
+  });
 }
 
 export async function getProjectBySlug(slug: string): Promise<ProjectDTO | null> {
-  try {
-    const p = await prisma.project.findFirst({
-      where: {
-        slug,
-        status: 'PUBLISHED',
-      },
-    });
+  return cacheService.getOrSet('projects', `slug:${slug}`, async () => {
+    try {
+      await ensureSqlitePragmas();
+      const p = await prisma.project.findFirst({
+        where: {
+          slug,
+          status: 'PUBLISHED',
+        },
+      });
 
-    if (!p) {
-      const fallback = DEFAULT_PROJECTS.find((item) => item.slug === slug);
-      return fallback || null;
+      if (!p) {
+        return DEFAULT_PROJECTS.find((item) => item.slug === slug) || null;
+      }
+
+      return mapProjectRow(p);
+    } catch {
+      return DEFAULT_PROJECTS.find((item) => item.slug === slug) || null;
     }
-
-    return {
-      id: p.id,
-      slug: p.slug,
-      title: p.title,
-      tagline: p.tagline,
-      summary: p.summary,
-      summaryFa: p.summaryFa,
-      role: p.role,
-      year: p.year,
-      coverKey: p.coverKey,
-      gallery: (p.gallery as string[]) || [],
-      repoUrl: p.repoUrl,
-      liveUrl: p.liveUrl,
-      metrics: (p.metrics as unknown as ProjectDTO['metrics']) || [],
-      bullets: (p.bullets as string[]) || [],
-      tags: (p.tags as string[]) || [],
-      stack: (p.stack as string[]) || [],
-      featured: p.featured,
-      order: p.order,
-    };
-  } catch (error) {
-    const fallback = DEFAULT_PROJECTS.find((item) => item.slug === slug);
-    return fallback || null;
-  }
+  });
 }

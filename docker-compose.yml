@@ -1,107 +1,79 @@
-version: '3.8'
-
-# ==============================================================================
-# Production Docker Compose Topology for Mohammadreza Alborzi Portfolio & CMS
-# Architecture: Caddy (TLS/Proxy) -> App (Next.js) -> PostgreSQL 16 (Volume)
-# One-shot migration runner executes automatically before app boot.
-# ==============================================================================
+# =============================================================================
+# Coolify-Ready Docker Compose Stack — Portfolio & Lightweight CMS (V2)
+# Services:
+#   - app   : Next.js 15 + Prisma ORM (SQLite WAL) + Media Storage + CMS
+#   - redis : Internal-only ephemeral cache & rate-limiter (NO public port)
+# =============================================================================
 
 services:
-  db:
-    image: postgres:16-alpine
-    container_name: portfolio_db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-portfolio}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-portfolio}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks:
-      - portfolio_internal
-
-  migrate:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: portfolio_migrate
-    restart: "no"
-    command: npx prisma migrate deploy
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-portfolio}?schema=public
-    depends_on:
-      db:
-        condition: service_healthy
-    networks:
-      - portfolio_internal
-
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: portfolio_app
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     environment:
       NODE_ENV: production
-      APP_ENV: production
-      APP_URL: https://${DOMAIN:-alborzi.dev}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-portfolio}?schema=public
-      AUTH_SECRET: ${AUTH_SECRET}
-      STORAGE_ROOT: /app/uploads
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-    volumes:
-      - uploads_data:/app/uploads
-      - backups_data:/app/backups
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    networks:
-      - portfolio_internal
-      - portfolio_public
-
-  caddy:
-    image: caddy:2-alpine
-    container_name: portfolio_caddy
-    restart: unless-stopped
+      PORT: ${PORT:-3000}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: ${DATABASE_URL:-file:/data/database/portfolio.sqlite}
+      STORAGE_ROOT: ${STORAGE_ROOT:-/data/storage}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379
+      CACHE_TTL: ${CACHE_TTL:-300}
+      ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-admin}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@example.com}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
+      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
+      UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
     ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      DOMAIN: ${DOMAIN:-alborzi.dev}
+      - "${PORT:-3000}:3000"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-      - uploads_data:/srv/uploads:ro
-    depends_on:
-      - app
+      - portfolio_database:/data/database
+      - portfolio_storage:/data/storage
     networks:
-      - portfolio_public
+      - internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    # Intentionally NO published ports — accessible only on private internal network
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
 
 volumes:
-  postgres_data:
-    name: portfolio_postgres_data
-  uploads_data:
-    name: portfolio_uploads_data
-  backups_data:
-    name: portfolio_backups_data
-  caddy_data:
-    name: portfolio_caddy_data
-  caddy_config:
-    name: portfolio_caddy_config
+  portfolio_database:
+    driver: local
+  portfolio_storage:
+    driver: local
 
 networks:
-  portfolio_internal:
-    internal: true
-  portfolio_public:
+  internal:
     driver: bridge

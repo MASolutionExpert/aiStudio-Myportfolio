@@ -33,7 +33,7 @@ export default function ErrorBoundary({
       <div className="mx-auto flex max-w-xl flex-col items-center gap-6 z-10">
         <SectionLabel text="SYSTEM EXCEPTION" color="crimson" />
 
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-crimson-500/30 bg-crimson-950/40 text-crimson-500 shadow-[0_0_35px_rgba(226,55,43,0.25)]">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-crimson-500/30 bg-crimson-950/40 text-crimson-500 shadow-[0_0_35px_rgba(179,38,74,0.25)]">
           <AlertTriangle className="h-8 w-8" />
         </div>
 
@@ -63,7 +63,7 @@ export default function ErrorBoundary({
             <button
               onClick={() => reset()}
               data-cursor="link"
-              className="inline-flex items-center gap-2 rounded-full border border-crimson-500/50 bg-gradient-to-r from-crimson-600 to-crimson-500 px-6 py-3 font-display text-xs font-semibold text-white transition-all hover:bg-crimson-500 hover:shadow-[0_0_25px_rgba(226,55,43,0.4)] active:scale-[0.97]"
+              className="inline-flex items-center gap-2 rounded-full border border-crimson-500/50 bg-gradient-to-r from-crimson-600 to-crimson-500 px-6 py-3 font-display text-xs font-semibold text-white transition-all hover:bg-crimson-500 hover:shadow-[0_0_25px_rgba(179,38,74,0.4)] active:scale-[0.97]"
             >
               <RefreshCw className="h-4 w-4" />
               <span>Retry Pipeline</span>

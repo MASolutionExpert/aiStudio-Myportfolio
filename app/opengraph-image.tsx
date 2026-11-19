@@ -25,7 +25,7 @@ export default async function Image() {
           fontFamily: 'sans-serif',
         }}
       >
-        {/* Ambient crimson glow circle */}
+        {/* Ambient cherry glow circle */}
         <div
           style={{
             position: 'absolute',
@@ -34,7 +34,7 @@ export default async function Image() {
             width: '600px',
             height: '600px',
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(226,55,43,0.35) 0%, rgba(10,10,10,0) 70%)',
+            background: 'radial-gradient(circle, rgba(179,38,74,0.38) 0%, rgba(10,10,10,0) 70%)',
           }}
         />
 
@@ -57,7 +57,7 @@ export default async function Image() {
                 height: '64px',
                 borderRadius: '16px',
                 backgroundColor: '#141414',
-                border: '1px solid rgba(226,55,43,0.5)',
+                border: '1px solid rgba(179,38,74,0.55)',
                 color: '#EDEAE6',
                 fontSize: '24px',
                 fontWeight: 900,
@@ -71,7 +71,7 @@ export default async function Image() {
                 style={{
                   fontSize: '14px',
                   fontWeight: 700,
-                  color: '#FF6A55',
+                  color: '#D85A78',
                   letterSpacing: '3px',
                   textTransform: 'uppercase',
                 }}
@@ -120,7 +120,7 @@ export default async function Image() {
               style={{
                 fontSize: '22px',
                 fontWeight: 700,
-                color: '#FF6A55',
+                color: '#D85A78',
                 letterSpacing: '3px',
                 textTransform: 'uppercase',
               }}
@@ -161,7 +161,7 @@ export default async function Image() {
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: '24px', fontWeight: 800, color: '#FF6A55' }}>99.99%</span>
+              <span style={{ fontSize: '24px', fontWeight: 800, color: '#D85A78' }}>99.99%</span>
               <span style={{ fontSize: '11px', color: '#9A938E', letterSpacing: '1px' }}>
                 AVAILABILITY SLA
               </span>

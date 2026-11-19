@@ -43,7 +43,7 @@ export function FaqAccordion({ faqs, faNote }: FaqAccordionProps) {
               key={faq.id || index}
               className={`rounded-2xl border transition-all duration-300 overflow-hidden ${
                 isOpen
-                  ? 'border-crimson-500/40 bg-ink-950/90 shadow-[0_0_30px_rgba(226,55,43,0.12)]'
+                  ? 'border-crimson-500/40 bg-ink-950/90 shadow-[0_0_30px_rgba(179,38,74,0.12)]'
                   : 'border-hairline bg-ink-950/40 hover:border-hairline/80'
               }`}
             >

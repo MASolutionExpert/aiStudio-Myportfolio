@@ -13,6 +13,15 @@ export interface AuditParams {
   userAgent?: string;
 }
 
+function safeJsonStringify(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
 export async function logAuditEvent(params: AuditParams): Promise<void> {
   try {
     await prisma.auditEvent.create({
@@ -22,14 +31,13 @@ export async function logAuditEvent(params: AuditParams): Promise<void> {
         action: params.action,
         entity: params.entity,
         entityId: params.entityId || null,
-        before: (params.before as object) || undefined,
-        after: (params.after as object) || undefined,
+        beforeJson: safeJsonStringify(params.before),
+        afterJson: safeJsonStringify(params.after),
         ip: params.ip || null,
         userAgent: params.userAgent || null,
       },
     });
   } catch (error) {
-    // Audit logging should never bring down a transactional mutation
     logger.warn('Failed to persist audit event to database', {
       metadata: { action: params.action, entity: params.entity, error: String(error) },
     });

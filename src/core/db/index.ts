@@ -1,1 +1,8 @@
-export { db, prisma, withTransaction, type DbTx } from '@/src/lib/db';
+export {
+  db,
+  prisma,
+  withTransaction,
+  ensureSqlitePragmas,
+  checkDatabaseHealth,
+  type DbTx,
+} from '@/src/lib/db';

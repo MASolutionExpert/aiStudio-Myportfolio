@@ -309,7 +309,7 @@ export function CaseStudyDialog({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-cursor="link"
-                    className="inline-flex items-center gap-2 rounded-full bg-crimson-600 px-5 py-2 font-display text-xs font-bold text-white hover:bg-crimson-500 shadow-[0_0_20px_rgba(226,55,43,0.3)]"
+                    className="inline-flex items-center gap-2 rounded-full bg-crimson-600 px-5 py-2 font-display text-xs font-bold text-white hover:bg-crimson-500 shadow-[0_0_20px_rgba(179,38,74,0.3)]"
                   >
                     <span>Inspect Live</span>
                     <ArrowUpRight className="h-4 w-4" />

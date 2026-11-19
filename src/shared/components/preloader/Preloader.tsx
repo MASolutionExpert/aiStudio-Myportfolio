@@ -118,7 +118,7 @@ export function Preloader({ forceReplay = false, onComplete }: PreloaderProps) {
           </div>
 
           <div className="flex flex-col items-center gap-6">
-            <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-hairline bg-ink-900/90 shadow-[0_0_50px_rgba(226,55,43,0.15)]">
+            <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-hairline bg-ink-900/90 shadow-[0_0_50px_rgba(179,38,74,0.15)]">
               <span className="font-display text-3xl font-extrabold tracking-wider text-bone">
                 MA
               </span>

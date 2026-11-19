@@ -1,35 +1,77 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { PrismaClient, Prisma } from '@prisma/client';
-import { env } from '@/src/core/config';
+import { env, getSqliteFilePath } from '@/src/core/config';
+import { logger } from '@/src/core/logging';
 
-// Ensure DATABASE_URL is populated in process.env
-if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL =
-    env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/portfolio?schema=public';
+function ensureSqliteDirectory(databaseUrl: string): void {
+  const filePath = getSqliteFilePath(databaseUrl);
+  if (!filePath) return;
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
 }
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+const resolvedDatabaseUrl = env.DATABASE_URL;
+ensureSqliteDirectory(resolvedDatabaseUrl);
+
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+  sqlitePragmasApplied?: boolean;
+};
 
 export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
-    datasourceUrl:
-      process.env.DATABASE_URL ||
-      env.DATABASE_URL ||
-      'postgresql://postgres:postgres@localhost:5432/portfolio?schema=public',
-    log: [], // Handled gracefully via try/catch in repositories without polluting stdout
+    datasourceUrl: resolvedDatabaseUrl,
+    log: [],
   });
 
 if (env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = db;
 }
 
-// Canonical transaction client type
+let pragmaInitPromise: Promise<void> | null = null;
+
+/**
+ * Configure SQLite runtime durability and concurrency pragmas:
+ * - WAL journal mode for concurrent readers + safe single writer
+ * - Foreign key constraints enforced
+ * - Busy timeout to prevent SQLITE_BUSY under burst traffic
+ * - Synchronous=NORMAL for safe WAL throughput
+ */
+export async function ensureSqlitePragmas(): Promise<void> {
+  if (globalForPrisma.sqlitePragmasApplied) return;
+  if (pragmaInitPromise) return pragmaInitPromise;
+
+  pragmaInitPromise = (async () => {
+    try {
+      await db.$queryRawUnsafe('PRAGMA journal_mode = WAL;');
+      await db.$queryRawUnsafe('PRAGMA foreign_keys = ON;');
+      await db.$queryRawUnsafe('PRAGMA busy_timeout = 5000;');
+      await db.$queryRawUnsafe('PRAGMA synchronous = NORMAL;');
+      globalForPrisma.sqlitePragmasApplied = true;
+    } catch (error) {
+      logger.warn('SQLite PRAGMA initialization deferred', {
+        metadata: { error: String(error) },
+      });
+    } finally {
+      pragmaInitPromise = null;
+    }
+  })();
+
+  return pragmaInitPromise;
+}
+
+// Kick off pragma setup opportunistically on module load
+void ensureSqlitePragmas();
+
 export type DbTx = Prisma.TransactionClient;
 
 /**
- * Reusable transaction orchestration helper.
- * If an existing transaction client (tx) is provided, reuses it to avoid nested transactions.
- * Otherwise, opens an atomic database transaction.
+ * Reusable atomic transaction orchestrator.
+ * Participates in an existing transaction when `existingTx` is supplied.
  */
 export async function withTransaction<T>(
   action: (tx: DbTx) => Promise<T>,
@@ -37,9 +79,9 @@ export async function withTransaction<T>(
   options?: {
     maxWait?: number;
     timeout?: number;
-    isolationLevel?: Prisma.TransactionIsolationLevel;
   }
 ): Promise<T> {
+  await ensureSqlitePragmas();
   if (existingTx) {
     return action(existingTx);
   }
@@ -51,10 +93,35 @@ export async function withTransaction<T>(
     {
       maxWait: options?.maxWait ?? 5000,
       timeout: options?.timeout ?? 10000,
-      isolationLevel: options?.isolationLevel,
     }
   );
 }
 
-// Backwards-compatible alias for existing modules referencing prisma
+/**
+ * Lightweight DB health probe for readiness checks.
+ */
+export async function checkDatabaseHealth(): Promise<{
+  ok: boolean;
+  journalMode?: string;
+  latencyMs: number;
+}> {
+  const start = Date.now();
+  try {
+    await ensureSqlitePragmas();
+    const rows = await db.$queryRawUnsafe<Array<{ journal_mode: string }>>(
+      'PRAGMA journal_mode;'
+    );
+    return {
+      ok: true,
+      journalMode: rows[0]?.journal_mode ?? 'unknown',
+      latencyMs: Date.now() - start,
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+    };
+  }
+}
+
 export const prisma = db;

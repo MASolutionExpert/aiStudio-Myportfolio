@@ -1,75 +1,32 @@
-# Production Deployment & Containerization Guide
+# Deployment Guide (Coolify & Docker Compose)
 
-This document defines the containerized deploy contract, multi-stage Docker build, and Docker Compose orchestration for the portfolio and headless CMS.
+## Prerequisites
+- Coolify instance (or Docker Engine 24+ with Compose v2)
+- Custom domain pointed to Coolify (TLS managed automatically by Coolify proxy)
+- Optional CDN (Cloudflare, BunnyCDN, etc.) pointing to your origin for `/api/media/*` and `/assets/*`
 
----
+## Environment Variables
+Configure the following secrets in Coolify (see `.env.example`):
 
-## 1. Container Topology
+| Variable | Required | Notes |
+| :--- | :--- | :--- |
+| `APP_URL` | Yes | Public HTTPS origin (e.g. `https://alborzi.dev`) |
+| `DATABASE_URL` | Yes | `file:/data/database/portfolio.sqlite` |
+| `STORAGE_ROOT` | Yes | `/data/storage` |
+| `REDIS_PASSWORD` | Yes | Strong random password shared by `app` and `redis` |
+| `SESSION_SECRET` | Yes | Minimum 32-char random hex (`openssl rand -hex 32`) |
+| `ADMIN_BOOTSTRAP_USERNAME` | First boot | Initial admin username (default `admin`) |
+| `ADMIN_BOOTSTRAP_EMAIL` | First boot | Initial admin email |
+| `ADMIN_BOOTSTRAP_PASSWORD` | First boot | Minimum 12-char strong password (never overwrites existing admin) |
+| `MEDIA_PUBLIC_URL` | Optional | CDN origin (e.g. `https://cdn.alborzi.dev`) |
+| `CACHE_TTL` | Optional | Default `300` seconds |
+| `UPLOAD_MAX_SIZE` | Optional | Default `26214400` bytes (25MB) |
 
-The architecture consists of four orchestrated Docker containers:
+## Persistent Volumes
+Ensure Coolify persists the two volumes defined in `docker-compose.yml`:
+- `portfolio_database` → `/data/database`
+- `portfolio_storage` → `/data/storage`
 
-```
-[ Internet / HTTPS (443) ]
-           │
-           ▼
-┌──────────────────────────────────────┐
-│  caddy (TLS, HTTP/2, Zstd, Cache)   │
-└──────────────────┬───────────────────┘
-                   │ Reverse Proxy :3000
-                   ▼
-┌──────────────────────────────────────┐
-│  app (Next.js 15, Node 22, Non-Root) │
-└──────────────────┬───────────────────┘
-                   │
-    ┌──────────────┴──────────────┐
-    ▼                             ▼
-┌─────────────────────────┐  ┌─────────────────────────┐
-│  migrate (One-Shot CLI) │  │  db (PostgreSQL 16)      │
-│  prisma migrate deploy  │  │  Persistent Volume       │
-└─────────────────────────┘  └─────────────────────────┘
-```
-
----
-
-## 2. Multi-Stage Dockerfile Highlights
-
-- **Base Image:** Pinned `node:22-bookworm-slim`.
-- **Security:** Non-root execution user `nextjs:nodejs` (UID/GID 1001).
-- **Healthcheck:** Automated 30s interval querying `http://127.0.0.1:3000/api/healthz`.
-- **Telemetry:** `NEXT_TELEMETRY_DISABLED=1` strictly enforced.
-
----
-
-## 3. Production Deployment Step-by-Step
-
-### 3.1 Server Preparation
-```bash
-# 1. Clone repository
-git clone https://github.com/mohammadreza-alborzi/portfolio.git /opt/portfolio
-cd /opt/portfolio
-
-# 2. Configure production environment
-cp .env.example .env.production
-nano .env.production
-# Ensure DOMAIN, POSTGRES_PASSWORD, and AUTH_SECRET are set securely.
-```
-
-### 3.2 Launch Stack
-```bash
-# Launch with Docker Compose
-docker compose up -d --build
-
-# Verify container health
-docker compose ps
-curl -I https://alborzi.dev/api/healthz
-```
-
----
-
-## 4. Coolify & Dokploy Self-Hosting
-
-The project is natively compliant with modern PaaS orchestrators (Coolify, Dokploy, Portainer):
-- **Build Pack:** Select **Docker Compose** or **Dockerfile**.
-- **Port:** Expose `3000` (or `80/443` if utilizing the bundled Caddy container).
-- **Volumes:** Mount persistent volumes for `/app/uploads` and `/app/backups`.
-- **Healthcheck:** Set URL to `/api/healthz`.
+## Health Checks
+- Liveness: `GET /api/healthz` → `200 OK`
+- Readiness: `GET /api/readyz` → verifies SQLite WAL connectivity, storage write probe, and cache backend status.

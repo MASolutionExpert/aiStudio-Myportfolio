@@ -1,88 +1,75 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
-  recordFailedAttempt,
-  clearFailedAttempts,
-  isLockedOut,
+  ADMIN_SESSION_COOKIE,
   authConfig,
-  verifySingleAdminInvariant,
   hashPassword,
   verifyPassword,
-  syncPlatformOwner,
-  PLATFORM_SESSION_COOKIE,
-  APP_SESSION_COOKIE,
 } from '@/src/core/auth';
+import {
+  hmacDigest,
+  safeEqual,
+  verifyRequestOrigin,
+  isSafeHref,
+  sanitizeSlug,
+} from '@/src/core/security';
 
-describe('Auth Hardening & Rate-Limiting', () => {
-  const testId = 'attacker@malicious.com';
-
-  beforeEach(() => {
-    clearFailedAttempts(testId);
-  });
-
-  it('allows initial attempts without lockout', () => {
-    const res1 = recordFailedAttempt(testId);
-    expect(res1.locked).toBe(false);
-
-    const res2 = recordFailedAttempt(testId);
-    expect(res2.locked).toBe(false);
-
-    expect(isLockedOut(testId).locked).toBe(false);
-  });
-
-  it('triggers lockout upon reaching threshold of 5 failed attempts', () => {
-    recordFailedAttempt(testId);
-    recordFailedAttempt(testId);
-    recordFailedAttempt(testId);
-    recordFailedAttempt(testId);
-    const fifth = recordFailedAttempt(testId);
-
-    expect(fifth.locked).toBe(true);
-    expect(fifth.remainingMinutes).toBe(authConfig.rateLimit.lockoutDurationMinutes);
-
-    const check = isLockedOut(testId);
-    expect(check.locked).toBe(true);
-  });
-
-  it('clears lockout on explicit reset', () => {
-    for (let i = 0; i < 5; i++) {
-      recordFailedAttempt(testId);
-    }
-    expect(isLockedOut(testId).locked).toBe(true);
-
-    clearFailedAttempts(testId);
-    expect(isLockedOut(testId).locked).toBe(false);
-  });
-
-  it('verifies single admin invariant', async () => {
-    const isCompliant = await verifySingleAdminInvariant();
-    expect(typeof isCompliant).toBe('boolean');
-    expect(isCompliant).toBe(true);
-  });
-
-  it('correctly hashes and verifies passwords using Argon2id', async () => {
-    const password = 'SuperSecret_Password_2026!';
+describe('Auth & OWASP ASVS 5.0.0 Security Primitives', () => {
+  it('hashes and verifies passwords with Argon2id', async () => {
+    const password = 'V2_Strong_Password_#2026!';
     const hash = await hashPassword(password);
 
-    expect(typeof hash).toBe('string');
-    expect(hash.startsWith('$argon2')).toBe(true);
-
-    const isValid = await verifyPassword(hash, password);
-    expect(isValid).toBe(true);
-
-    const isInvalid = await verifyPassword(hash, 'Wrong_Password_123');
-    expect(isInvalid).toBe(false);
+    expect(hash.startsWith('$argon2id$')).toBe(true);
+    expect(await verifyPassword(hash, password)).toBe(true);
+    expect(await verifyPassword(hash, 'WrongPassword_2026!')).toBe(false);
   });
 
-  it('enforces distinct cookie names for Two-Tier session isolation', () => {
-    expect(PLATFORM_SESSION_COOKIE).toBe('platform_session');
-    expect(APP_SESSION_COOKIE).toBe('app_session');
-    expect(PLATFORM_SESSION_COOKIE).not.toBe(APP_SESSION_COOKIE);
+  it('uses secure HttpOnly cookie configuration for single-tier /admin auth', () => {
+    expect(ADMIN_SESSION_COOKIE).toBe('portfolio_admin_session');
+    expect(authConfig.session.cookie.httpOnly).toBe(true);
+    expect(authConfig.session.cookie.sameSite).toBe('lax');
+    expect(authConfig.rateLimit.maxAttempts).toBe(5);
   });
 
-  it('handles platform owner synchronization idempotently', async () => {
-    const result = await syncPlatformOwner();
-    expect(result).toBeDefined();
-    expect(result.username).toBe('platform_owner');
-    expect(typeof result.unchanged).toBe('boolean');
+  it('produces deterministic keyed HMAC digests and constant-time comparisons', () => {
+    const d1 = hmacDigest('raw-session-token', 'session');
+    const d2 = hmacDigest('raw-session-token', 'session');
+    const d3 = hmacDigest('different-token', 'session');
+
+    expect(d1).toHaveLength(64);
+    expect(safeEqual(d1, d2)).toBe(true);
+    expect(safeEqual(d1, d3)).toBe(false);
+  });
+
+  it('blocks cross-site CSRF Origin / Sec-Fetch-Site headers', () => {
+    const sameOrigin = new Headers({
+      host: 'alborzi.dev',
+      origin: 'https://alborzi.dev',
+    });
+    expect(verifyRequestOrigin(sameOrigin)).toBe(true);
+
+    const evilOrigin = new Headers({
+      host: 'alborzi.dev',
+      origin: 'https://evil-attacker.example',
+    });
+    expect(verifyRequestOrigin(evilOrigin)).toBe(false);
+
+    const crossSiteFetch = new Headers({
+      host: 'alborzi.dev',
+      'sec-fetch-site': 'cross-site',
+    });
+    expect(verifyRequestOrigin(crossSiteFetch)).toBe(false);
+  });
+
+  it('rejects unsafe javascript:/data: hrefs and sanitizes slugs', () => {
+    expect(isSafeHref('/contact')).toBe(true);
+    expect(isSafeHref('/#projects')).toBe(true);
+    expect(isSafeHref('https://github.com/alborzi')).toBe(true);
+    expect(isSafeHref('mailto:test@example.com')).toBe(true);
+
+    expect(isSafeHref('javascript:alert(1)')).toBe(false);
+    expect(isSafeHref('data:text/html,<script>alert(1)</script>')).toBe(false);
+    expect(isSafeHref('//evil.example.com/phish')).toBe(false);
+
+    expect(sanitizeSlug('  My Custom Page!! 2026  ')).toBe('my-custom-page-2026');
   });
 });

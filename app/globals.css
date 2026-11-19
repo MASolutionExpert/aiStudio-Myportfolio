@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  /* Ink & Bone Surface Palette (Preserved) */
   --color-ink-950: #050505;
   --color-ink-900: #0A0A0A;
   --color-ink-800: #141414;
@@ -11,10 +12,20 @@
   --color-bone: #EDEAE6;
   --color-bone-pure: #FBF9F7;
   --color-muted: #9A938E;
-  --color-crimson-400: #FF6A55;
-  --color-crimson-500: #E2372B;
-  --color-crimson-600: #B92B20;
-  --color-crimson-950: #2A0B09;
+
+  /* Cherry Color System (Master Directive V2 — Primary Brand Accent) */
+  --color-cherry: #B3264A;
+  --color-cherry-dark: #8F1D3A;
+  --color-cherry-accent: #D85A78;
+  --color-cherry-light: #F8E9ED;
+  --color-cherry-950: #290913;
+
+  /* Mapped Accent Scale (Zero Visual Drift Across Existing Components) */
+  --color-crimson-300: #F8E9ED;
+  --color-crimson-400: #D85A78;
+  --color-crimson-500: #B3264A;
+  --color-crimson-600: #8F1D3A;
+  --color-crimson-950: #290913;
 
   --font-display: 'Inter Tight', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -24,6 +35,11 @@
 
 :root {
   color-scheme: dark;
+  --brand-primary: #B3264A;
+  --brand-primary-rgb: 179, 38, 74;
+  --brand-dark: #8F1D3A;
+  --brand-accent: #D85A78;
+  --brand-light: #F8E9ED;
 }
 
 html {
@@ -51,7 +67,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid #E2372B;
+  outline: 2px solid var(--brand-primary);
   outline-offset: 3px;
 }
 
@@ -71,13 +87,13 @@ section[id] {
 
 .bg-red-grid {
   background-size: 72px 72px;
-  background-image: 
-    linear-gradient(to right, rgba(226, 55, 43, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(226, 55, 43, 0.08) 1px, transparent 1px);
+  background-image:
+    linear-gradient(to right, rgba(179, 38, 74, 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(179, 38, 74, 0.1) 1px, transparent 1px);
 }
 
 .inner-glow-crimson {
-  box-shadow: inset 0 0 40px rgba(226, 55, 43, 0.06);
+  box-shadow: inset 0 0 40px rgba(179, 38, 74, 0.08);
 }
 
 .hairline-card {
@@ -88,8 +104,8 @@ section[id] {
 }
 
 .hairline-card:hover {
-  border-color: rgba(226, 55, 43, 0.4);
-  box-shadow: inset 0 0 35px rgba(226, 55, 43, 0.08), 0 10px 30px rgba(0, 0, 0, 0.5);
+  border-color: rgba(179, 38, 74, 0.45);
+  box-shadow: inset 0 0 35px rgba(179, 38, 74, 0.1), 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
 @keyframes marquee-left {
@@ -129,7 +145,7 @@ section[id] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  
+
   body.custom-cursor-active,
   body.custom-cursor-active * {
     cursor: auto !important;

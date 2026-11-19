@@ -25,15 +25,28 @@ export interface SectionNotesFa {
   [key: string]: string | undefined;
 }
 
+export interface HomepageSectionConfig {
+  key: 'hero' | 'work' | 'stack' | 'capabilities' | 'experience' | 'film' | 'impact' | 'cta';
+  label: string;
+  visible: boolean;
+  order: number;
+}
+
 export interface SiteSettingsDTO {
   id: string;
+  siteTitle: string;
   ownerName: string;
   ownerTitle: string;
+  logoKey?: string | null;
+  faviconKey?: string | null;
   heroLabel: string;
   headlineStrong: string;
   headlineLight: string;
   heroSub: string;
   heroSubFa: string;
+  heroCtaLabel: string;
+  heroCtaHref: string;
+  heroPortraitKey?: string | null;
   available: boolean;
   availabilityLabel: string;
   email: string;
@@ -46,7 +59,9 @@ export interface SiteSettingsDTO {
   socials: SocialLink[];
   counters: MetricCounter[];
   sectionNotesFa: SectionNotesFa;
+  sectionConfig: HomepageSectionConfig[];
   seoTitle: string;
   seoDescription: string;
+  ogImageKey?: string | null;
   footerNote: string;
 }

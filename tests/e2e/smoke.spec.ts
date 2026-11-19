@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Healthz & Smoke Suite', () => {
+test.describe('Healthz & Smoke Suite (V2)', () => {
   test('GET /api/healthz returns 200 with ok status', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/api/healthz');
     expect(response.status()).toBe(200);
@@ -10,15 +10,17 @@ test.describe('Healthz & Smoke Suite', () => {
     expect(typeof body.timestamp).toBe('string');
   });
 
-  test('GET /api/readyz returns 200 with ready status', async ({ request }) => {
+  test('GET /api/readyz returns 200 with ready status and SQLite/storage checks', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/api/readyz');
     expect(response.status()).toBe(200);
 
     const body = await response.json();
     expect(body.status).toBe('ready');
+    expect(body.checks.database).toBe('ok');
+    expect(body.checks.storage).toBe('ok');
   });
 
-  test('GET /styleguide returns 200 in development', async ({ request }) => {
+  test('GET /styleguide returns 200', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/styleguide');
     expect(response.status()).toBe(200);
   });
@@ -28,17 +30,12 @@ test.describe('Healthz & Smoke Suite', () => {
     expect(response.status()).toBe(200);
     const html = await response.text();
     expect(html).toContain('Mohammadreza Alborzi');
-    expect(html).toContain('projects');
-
-    // Phase 6 Invariant: All 6 high-scrutiny projects rendered
     expect(html).toContain('Fintech Ledger API');
     expect(html).toContain('SaaS Analytics Dashboard');
     expect(html).toContain('E-Commerce Checkout Orchestrator');
     expect(html).toContain('Realtime Collaboration Engine');
     expect(html).toContain('Healthcare Booking Platform');
     expect(html).toContain('Cloud Cost Optimizer');
-
-    // Phase 7 Invariant: JSON-LD Structured Data
     expect(html).toContain('application/ld+json');
     expect(html).toContain('https://schema.org');
     expect(html).toContain('ProfilePage');
@@ -61,15 +58,18 @@ test.describe('Healthz & Smoke Suite', () => {
     expect(text).toContain('sitemap.xml');
   });
 
-  test('GET /sitemap.xml returns 200 and lists public routes', async ({ request }) => {
+  test('GET /sitemap.xml returns 200 and lists public routes including CMS pages', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/sitemap.xml');
     expect(response.status()).toBe(200);
     const xml = await response.text();
     expect(xml).toContain('/contact');
+    expect(xml).toContain('/about');
   });
 
-  test('GET /api/media/resume-mohammadreza-alborzi.pdf returns 200, immutable cache header, and download attachment', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/api/media/resume-mohammadreza-alborzi.pdf?download=true');
+  test('GET /api/media/documents/resume-mohammadreza-alborzi.pdf streams PDF with immutable cache and attachment header', async ({ request }) => {
+    const response = await request.get(
+      'http://127.0.0.1:3000/api/media/documents/resume-mohammadreza-alborzi.pdf?download=true'
+    );
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toContain('application/pdf');
     expect(response.headers()['content-disposition']).toContain('attachment');
@@ -77,38 +77,21 @@ test.describe('Healthz & Smoke Suite', () => {
   });
 
   test('GET /api/media/... with Range header returns 206 Partial Content', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/api/media/resume-mohammadreza-alborzi.pdf', {
-      headers: {
-        Range: 'bytes=0-100',
-      },
-    });
-    // In our route, fallback returns 200 or 206 with immutable caching
-    expect([200, 206]).toContain(response.status());
+    const response = await request.get(
+      'http://127.0.0.1:3000/api/media/documents/resume-mohammadreza-alborzi.pdf',
+      { headers: { Range: 'bytes=0-100' } }
+    );
+    expect(response.status()).toBe(206);
+    expect(response.headers()['content-range']).toMatch(/^bytes 0-100\/\d+$/);
     expect(response.headers()['cache-control']).toContain('immutable');
   });
 
-  test('GET /platform/login returns 200 and renders Platform Owner portal', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/platform/login');
-    expect(response.status()).toBe(200);
-    const html = await response.text();
-    expect(html).toContain('Platform Operations');
-    expect(html).toContain('TIER 1 • PLATFORM OWNER');
-  });
-
-  test('GET /admin/login returns 200 and renders Client Admin portal', async ({ request }) => {
+  test('GET /admin/login returns 200 and renders Portfolio Admin CMS login', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/admin/login');
     expect(response.status()).toBe(200);
     const html = await response.text();
-    expect(html).toContain('Client Admin Portal');
-    expect(html).toContain('Sign In as Admin');
-  });
-
-  test('GET /platform without session redirects to /platform/login', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/platform', {
-      maxRedirects: 0,
-    });
-    expect([302, 307]).toContain(response.status());
-    expect(response.headers()['location']).toContain('/platform/login');
+    expect(html).toContain('Portfolio Admin CMS');
+    expect(html).toContain('Sign In to CMS');
   });
 
   test('GET /admin without session redirects to /admin/login', async ({ request }) => {

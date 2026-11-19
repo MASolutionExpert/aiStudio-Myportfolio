@@ -7,49 +7,70 @@ import { Grain } from '@/src/shared/components/atmosphere/Grain';
 import { SkipLink } from '@/src/shared/components/shell/SkipLink';
 import { SiteNav } from '@/src/shared/components/shell/SiteNav';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
+import { getSiteSettings } from '@/src/modules/settings/repository';
+import { getNavigationItems } from '@/src/modules/navigation/repository';
 
-export const metadata: Metadata = {
-  metadataBase: new URL(process.env.APP_URL || 'https://alborzi.dev'),
-  title: {
-    default: 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
-    template: '%s | Mohammadreza Alborzi',
-  },
-  description:
-    'Award-tier portfolio and architectural showcases by senior full-stack engineer Mohammadreza Alborzi (محمدرضا البرزی). Distributed systems, scalable Node.js backends, and award-grade frontend engineering.',
-  openGraph: {
-    title: 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings();
+  return {
+    metadataBase: new URL(process.env.APP_URL || 'https://alborzi.dev'),
+    title: {
+      default: settings.seoTitle || 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
+      template: `%s | ${settings.ownerName || 'Mohammadreza Alborzi'}`,
+    },
     description:
-      'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
-    type: 'website',
-    locale: 'en_US',
-    siteName: 'Mohammadreza Alborzi Portfolio',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
-    description:
-      'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
-  },
-};
+      settings.seoDescription ||
+      'Award-tier portfolio and architectural showcases by senior full-stack engineer Mohammadreza Alborzi (محمدرضا البرزی). Distributed systems, scalable Node.js backends, and award-grade frontend engineering.',
+    icons: settings.faviconKey ? { icon: settings.faviconKey } : undefined,
+    openGraph: {
+      title: settings.seoTitle || 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
+      description:
+        settings.seoDescription ||
+        'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
+      type: 'website',
+      locale: 'en_US',
+      siteName: settings.siteTitle || 'Mohammadreza Alborzi Portfolio',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: settings.seoTitle || 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
+      description:
+        settings.seoDescription ||
+        'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
+    },
+  };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const [settings, headerNav, footerNav] = await Promise.all([
+    getSiteSettings(),
+    getNavigationItems('HEADER'),
+    getNavigationItems('FOOTER'),
+  ]);
+
   return (
     <html lang="en" className="scroll-smooth" suppressHydrationWarning>
-      <body className="bg-ink-900 text-bone selection:bg-crimson-500 selection:text-white" suppressHydrationWarning>
+      <body className="bg-ink-900 text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
         <SkipLink />
         <Grain />
         <Preloader />
         <CursorProvider>
           <LenisProvider>
-            <SiteNav />
+            <SiteNav
+              navItems={headerNav}
+              ownerName={settings.ownerName}
+              ownerTitle={settings.ownerTitle}
+              location={settings.location}
+              email={settings.email}
+            />
             <div id="main-content" className="min-h-screen">
               {children}
             </div>
-            <SiteFooter />
+            <SiteFooter settings={settings} footerNav={footerNav} />
           </LenisProvider>
         </CursorProvider>
       </body>

@@ -98,11 +98,11 @@ export function HeroSection({ settings }: HeroSectionProps) {
             <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-2">
               <Magnetic strength={12}>
                 <Link
-                  href="/contact"
+                  href={settings.heroCtaHref || '/contact'}
                   data-cursor="link"
-                  className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(226,55,43,0.35)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(226,55,43,0.6)] hover:border-crimson-400"
+                  className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(179,38,74,0.62)] hover:border-crimson-400"
                 >
-                  <span>Let&apos;s Talk</span>
+                  <span>{settings.heroCtaLabel || "Let's Talk"}</span>
                   <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
                 </Link>
               </Magnetic>
@@ -129,8 +129,8 @@ export function HeroSection({ settings }: HeroSectionProps) {
 
               {/* Owner Portrait Image */}
               <Image
-                src="/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg"
-                alt="Mohammadreza Alborzi — Senior Full-Stack Engineer"
+                src={settings.heroPortraitKey || '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg'}
+                alt={`${settings.ownerName || 'Mohammadreza Alborzi'} — ${settings.ownerTitle || 'Senior Full-Stack Engineer'}`}
                 fill
                 priority
                 referrerPolicy="no-referrer"

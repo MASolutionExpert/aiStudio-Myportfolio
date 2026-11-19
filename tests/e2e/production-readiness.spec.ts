@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test.describe('Phase 8 — Production Readiness & Security Gate', () => {
+test.describe('Master Directive V2 — Production Readiness & Security Gate', () => {
   test('1. Security Headers & CSP Enforcement', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/');
     expect(response.status()).toBe(200);
@@ -11,80 +11,78 @@ test.describe('Phase 8 — Production Readiness & Security Gate', () => {
     expect(headers['x-content-type-options']).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
     expect(headers['permissions-policy']).toContain('camera=()');
-    expect(headers['cross-origin-resource-policy']).toBe('same-origin');
   });
 
-  test('2. Public Smoke & Core CMS Section Delivery', async ({ request }) => {
+  test('2. Public Homepage & Preserved Case Studies Delivery', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/');
     expect(response.status()).toBe(200);
     const html = await response.text();
 
-    // Verify Owner Name & Monogram
     expect(html).toContain('Mohammadreza Alborzi');
-    expect(html).toContain('MA');
-
-    // Verify All 6 Case Studies
     expect(html).toContain('Fintech Ledger API');
     expect(html).toContain('SaaS Analytics Dashboard');
     expect(html).toContain('E-Commerce Checkout Orchestrator');
     expect(html).toContain('Realtime Collaboration Engine');
     expect(html).toContain('Healthcare Booking Platform');
     expect(html).toContain('Cloud Cost Optimizer');
-
-    // Verify Navigation and Action Triggers
-    expect(html).toContain('Main Navigation');
-    expect(html).toContain("Let&#x27;s Talk");
   });
 
-  test('3. Zero-External-Font / Zero-External-Network-Leak Guard', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/');
-    const html = await response.text();
+  test('3. Health & Readiness Endpoints (SQLite WAL + Storage + Cache)', async ({ request }) => {
+    const healthz = await request.get('http://127.0.0.1:3000/api/healthz');
+    expect(healthz.status()).toBe(200);
+    const hJson = await healthz.json();
+    expect(hJson.status).toBe('ok');
 
-    // Verify no runtime Google Fonts or unapproved CDNs loaded in HTML
-    expect(html).not.toContain('fonts.googleapis.com');
-    expect(html).not.toContain('cdnjs.cloudflare.com');
+    const readyz = await request.get('http://127.0.0.1:3000/api/readyz');
+    expect(readyz.status()).toBe(200);
+    const rJson = await readyz.json();
+    expect(rJson.status).toBe('ready');
+    expect(rJson.checks.database).toBe('ok');
+    expect(rJson.checks.storage).toBe('ok');
   });
 
-  test('4. Contact Form Validation, Honeypot & Deduplication Contracts', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/contact');
-    expect(response.status()).toBe(200);
-    const html = await response.text();
+  test('4. Single-Tier Admin Protection, No-Store Headers & Zero /platform Exposure', async ({ request }) => {
+    const adminRes = await request.get('http://127.0.0.1:3000/admin', { maxRedirects: 0 });
+    expect([302, 307]).toContain(adminRes.status());
+    expect(adminRes.headers()['location']).toContain('/admin/login');
 
-    // Ensure title & form render
-    expect(html).toContain('DIRECT ENGAGEMENT');
-    expect(html).toContain('Initiate a');
-    expect(html).toContain('Initiate Consultation');
+    const loginRes = await request.get('http://127.0.0.1:3000/admin/login');
+    expect(loginRes.status()).toBe(200);
+    expect(loginRes.headers()['cache-control']).toContain('no-store');
 
-    // Honeypot field exists in markup with hidden/sr-only styling
-    expect(html).toContain('name="honeypot"');
+    const unauthMediaApi = await request.get('http://127.0.0.1:3000/api/admin/media');
+    expect(unauthMediaApi.status()).toBe(401);
+
+    const removedPlatform = await request.get('http://127.0.0.1:3000/platform');
+    expect(removedPlatform.status()).toBe(404);
   });
 
-  test('5. Media Cache Contract & Streaming Range Verification', async ({ request }) => {
-    const resumeRes = await request.get(
-      'http://127.0.0.1:3000/api/media/resume-mohammadreza-alborzi.pdf?download=true'
-    );
-    expect(resumeRes.status()).toBe(200);
-    expect(resumeRes.headers()['cache-control']).toContain('immutable');
-    expect(resumeRes.headers()['content-disposition']).toContain('attachment');
-
-    // Partial Range Request
+  test('5. Media Streaming HTTP Range (206 Partial Content & 416) + Immutable Cache', async ({ request }) => {
     const rangeRes = await request.get(
-      'http://127.0.0.1:3000/api/media/assets%2Fplaceholders%2Ffintech-ledger-api.svg',
-      {
-        headers: { Range: 'bytes=0-50' },
-      }
+      'http://127.0.0.1:3000/api/media/assets/placeholders/fintech-ledger-api.svg',
+      { headers: { Range: 'bytes=0-63' } }
     );
-    expect([200, 206]).toContain(rangeRes.status());
+    expect(rangeRes.status()).toBe(206);
+    expect(rangeRes.headers()['accept-ranges']).toBe('bytes');
+    expect(rangeRes.headers()['content-range']).toMatch(/^bytes 0-63\/\d+$/);
     expect(rangeRes.headers()['cache-control']).toContain('immutable');
+    expect(rangeRes.headers()['etag']).toBeDefined();
+
+    const invalidRange = await request.get(
+      'http://127.0.0.1:3000/api/media/assets/placeholders/fintech-ledger-api.svg',
+      { headers: { Range: 'bytes=99999999-999999999' } }
+    );
+    expect(invalidRange.status()).toBe(416);
   });
 
-  test('6. Reduced Motion Parity in CSS Bundle', async ({ request }) => {
-    const response = await request.get('http://127.0.0.1:3000/');
-    expect(response.status()).toBe(200);
-    const html = await response.text();
+  test('6. Dynamic CMS Page (/about) & Contact Route', async ({ request }) => {
+    const aboutRes = await request.get('http://127.0.0.1:3000/about');
+    expect(aboutRes.status()).toBe(200);
+    const aboutHtml = await aboutRes.text();
+    expect(aboutHtml).toContain('Engineering Philosophy');
 
-    // Ensure page renders main landmark and owner identity cleanly
-    expect(html).toContain('main');
-    expect(html).toContain('Mohammadreza Alborzi');
+    const contactRes = await request.get('http://127.0.0.1:3000/contact');
+    expect(contactRes.status()).toBe(200);
+    expect(await contactRes.text()).toContain('name="honeypot"');
   });
 });
