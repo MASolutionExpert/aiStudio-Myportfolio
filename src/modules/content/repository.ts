@@ -14,19 +14,21 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 export const DEFAULT_STACK_ITEMS: StackItemDTO[] = [
   { id: 'stk-1', name: 'TypeScript', category: 'LANGUAGE', iconKey: 'typescript', proficiency: 98, order: 1, visible: true },
-  { id: 'stk-2', name: 'Node.js', category: 'BACKEND', iconKey: 'nodejs', proficiency: 95, order: 2, visible: true },
+  { id: 'stk-2', name: 'Next.js', category: 'FRONTEND', iconKey: 'nextjs', proficiency: 96, order: 2, visible: true },
   { id: 'stk-3', name: 'React 19', category: 'FRONTEND', iconKey: 'react', proficiency: 96, order: 3, visible: true },
-  { id: 'stk-4', name: 'Next.js App Router', category: 'FRONTEND', iconKey: 'nextjs', proficiency: 96, order: 4, visible: true },
-  { id: 'stk-5', name: 'SQLite WAL', category: 'DATA', iconKey: 'sqlite', proficiency: 95, order: 5, visible: true },
-  { id: 'stk-6', name: 'Docker', category: 'DEVOPS', iconKey: 'docker', proficiency: 92, order: 6, visible: true },
-  { id: 'stk-7', name: 'Prisma ORM', category: 'BACKEND', iconKey: 'prisma', proficiency: 95, order: 7, visible: true },
-  { id: 'stk-8', name: 'Redis', category: 'DATA', iconKey: 'redis', proficiency: 92, order: 8, visible: true },
-  { id: 'stk-9', name: 'Tailwind CSS', category: 'FRONTEND', iconKey: 'tailwindcss', proficiency: 95, order: 9, visible: true },
-  { id: 'stk-10', name: 'GraphQL', category: 'BACKEND', iconKey: 'graphql', proficiency: 88, order: 10, visible: true },
-  { id: 'stk-11', name: 'Motion', category: 'FRONTEND', iconKey: 'motion', proficiency: 92, order: 11, visible: true },
-  { id: 'stk-12', name: 'Kafka', category: 'BACKEND', iconKey: 'kafka', proficiency: 86, order: 12, visible: true },
-  { id: 'stk-13', name: 'Kubernetes', category: 'CLOUD', iconKey: 'kubernetes', proficiency: 85, order: 13, visible: true },
-  { id: 'stk-14', name: 'AWS / Cloud Run', category: 'CLOUD', iconKey: 'aws', proficiency: 90, order: 14, visible: true },
+  { id: 'stk-4', name: 'Node.js', category: 'BACKEND', iconKey: 'nodejs', proficiency: 95, order: 4, visible: true },
+  { id: 'stk-5', name: 'Go', category: 'LANGUAGE', iconKey: 'go', proficiency: 90, order: 5, visible: true },
+  { id: 'stk-6', name: 'Rust', category: 'LANGUAGE', iconKey: 'rust', proficiency: 85, order: 6, visible: true },
+  { id: 'stk-7', name: 'Python', category: 'LANGUAGE', iconKey: 'python', proficiency: 91, order: 7, visible: true },
+  { id: 'stk-8', name: 'Tailwind CSS', category: 'FRONTEND', iconKey: 'tailwindcss', proficiency: 95, order: 8, visible: true },
+  { id: 'stk-9', name: 'PostgreSQL', category: 'DATA', iconKey: 'postgresql', proficiency: 95, order: 9, visible: true },
+  { id: 'stk-10', name: 'Redis', category: 'DATA', iconKey: 'redis', proficiency: 93, order: 10, visible: true },
+  { id: 'stk-11', name: 'GraphQL', category: 'BACKEND', iconKey: 'graphql', proficiency: 89, order: 11, visible: true },
+  { id: 'stk-12', name: 'tRPC', category: 'BACKEND', iconKey: 'trpc', proficiency: 92, order: 12, visible: true },
+  { id: 'stk-13', name: 'NestJS', category: 'BACKEND', iconKey: 'nestjs', proficiency: 90, order: 13, visible: true },
+  { id: 'stk-14', name: 'Apache Kafka', category: 'BACKEND', iconKey: 'kafka', proficiency: 88, order: 14, visible: true },
+  { id: 'stk-15', name: 'Docker', category: 'DEVOPS', iconKey: 'docker', proficiency: 94, order: 15, visible: true },
+  { id: 'stk-16', name: 'Kubernetes', category: 'CLOUD', iconKey: 'kubernetes', proficiency: 87, order: 16, visible: true },
 ];
 
 export const DEFAULT_CAPABILITIES: CapabilityDTO[] = [

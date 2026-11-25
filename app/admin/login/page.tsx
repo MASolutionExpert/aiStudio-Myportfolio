@@ -14,7 +14,7 @@ export default async function AdminLoginPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const params = await searchParams;
-  const errorMessage = params.error ? decodeURIComponent(params.error) : null;
+  const errorMessage = params.error ? params.error.slice(0, 300) : null;
 
   return (
     <div className="min-h-screen bg-[#050505] text-[#FAFAFA] flex flex-col items-center justify-center p-4 selection:bg-[#B3264A]/35 relative overflow-hidden">

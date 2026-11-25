@@ -2,20 +2,12 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
-import dynamic from 'next/dynamic';
 import { ProjectDTO } from '@/src/modules/projects/types';
 import { SectionHeader } from '@/src/shared/components/bilingual/SectionHeader';
 import { HairlineCard } from '@/src/shared/motion/HairlineCard';
 import { ClipReveal } from '@/src/shared/motion/ClipReveal';
+import { CaseStudyDialog } from '@/src/shared/components/dialogs/CaseStudyDialog';
 import { ArrowUpRight } from 'lucide-react';
-
-const CaseStudyDialog = dynamic(
-  () =>
-    import('@/src/shared/components/dialogs/CaseStudyDialog').then(
-      (mod) => mod.CaseStudyDialog
-    ),
-  { ssr: false }
-);
 
 interface FeaturedProjectsSectionProps {
   projects: ProjectDTO[];
@@ -29,7 +21,7 @@ export function FeaturedProjectsSection({
   const [selectedProject, setSelectedProject] = useState<ProjectDTO | null>(null);
 
   return (
-    <section id="projects" className="relative py-24 sm:py-32">
+    <section id="projects" className="relative scroll-mt-24 py-24 sm:py-32">
       <div className="mx-auto max-w-7xl px-6 sm:px-8 flex flex-col gap-16">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-hairline pb-12">
           <SectionHeader

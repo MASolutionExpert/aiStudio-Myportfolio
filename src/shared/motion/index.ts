@@ -7,6 +7,7 @@ export * from './CountUp';
 export * from './SectionLabel';
 export * from './HairlineCard';
 export * from './useInViewOnce';
+export * from './useSafeReducedMotion';
 export * from './presets';
 
 export { useReducedMotion } from 'motion/react';

@@ -17,7 +17,7 @@ export function ExperienceTimelineSection({
   faNote,
 }: ExperienceTimelineSectionProps) {
   return (
-    <section id="experience" className="relative py-24 sm:py-32 border-t border-hairline">
+    <section id="experience" className="relative scroll-mt-24 py-24 sm:py-32 border-t border-hairline">
       <div className="mx-auto max-w-7xl px-6 sm:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
           {/* Left Column: Sticky Summary Panel */}

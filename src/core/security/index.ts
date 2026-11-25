@@ -28,7 +28,8 @@ export function safeEqual(a: string, b: string): boolean {
  */
 export function verifyRequestOrigin(headers: Headers): boolean {
   const origin = headers.get('origin');
-  const host = headers.get('x-forwarded-host') || headers.get('host');
+  const rawForwardedHost = headers.get('x-forwarded-host');
+  const rawHost = headers.get('host');
 
   // Non-browser or same-origin server action calls without Origin fall back to Referer or Sec-Fetch-Site
   const secFetchSite = headers.get('sec-fetch-site');
@@ -37,7 +38,15 @@ export function verifyRequestOrigin(headers: Headers): boolean {
   }
 
   const allowedHosts = new Set<string>();
-  if (host) allowedHosts.add(host.toLowerCase());
+  if (rawForwardedHost) {
+    for (const part of rawForwardedHost.split(',')) {
+      const cleaned = part.trim().toLowerCase();
+      if (cleaned) allowedHosts.add(cleaned);
+    }
+  }
+  if (rawHost) {
+    allowedHosts.add(rawHost.trim().toLowerCase());
+  }
   try {
     const appHost = new URL(env.APP_URL).host.toLowerCase();
     allowedHosts.add(appHost);

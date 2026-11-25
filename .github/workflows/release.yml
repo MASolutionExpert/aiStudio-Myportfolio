@@ -1,0 +1,195 @@
+name: Stable Release — Production Main Build, GHCR & Coolify Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional SemVer version override (e.g. 1.0.0; defaults to package.json version)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: production-release-main
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Production Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: file:/tmp/ci-prod.sqlite
+      STORAGE_ROOT: /tmp/ci-prod-storage
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard — Stable releases must run from main
+        run: |
+          if [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "Error: Stable production releases may only run from the 'main' branch."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate shell scripts & migrations
+        run: |
+          sh -n scripts/docker-entrypoint.sh
+          sh -n scripts/backup.sh
+          sh -n scripts/restore-test.sh
+          mkdir -p /tmp/ci-prod-storage
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: Run typecheck, lint, tests & production build
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test
+          NODE_ENV=production DATABASE_URL=file:/tmp/build-placeholder.sqlite npm run build
+
+  release-and-deploy:
+    name: Publish Stable Release & Deploy Production
+    runs-on: ubuntu-latest
+    needs: verify
+    environment: production
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve stable SemVer tag
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.release_version }}
+        run: |
+          RAW_VER="$INPUT_VERSION"
+          if [ -z "$RAW_VER" ]; then
+            RAW_VER=$(node -p "require('./package.json').version")
+          fi
+          CLEAN_VER="${RAW_VER#v}"
+          if ! printf '%s' "$CLEAN_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Error: Stable release version must match SemVer X.Y.Z (got: $CLEAN_VER)"
+            exit 1
+          fi
+          TAG="v${CLEAN_VER}"
+          REPO_LOWER=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          TAG_EXISTS="false"
+          if git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_EXISTS="true"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "tag_exists=${TAG_EXISTS}" >> "$GITHUB_OUTPUT"
+          echo "repo_lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push stable production Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:latest
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:sha-${{ steps.version.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Publish Stable GitHub Release
+        if: steps.version.outputs.tag_exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          REPO_LOWER: ${{ steps.version.outputs.repo_lower }}
+          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          printf '%s\n' \
+            "## Stable Production Release ${RELEASE_TAG}" \
+            "" \
+            "- **Branch:** \`main\`" \
+            "- **Commit:** \`${GITHUB_SHA}\`" \
+            "- **Docker Image:** \`${IMAGE_REF}\`" \
+            "- **Latest Tag:** \`ghcr.io/${REPO_LOWER}:latest\`" \
+            > "$NOTES_FILE"
+          gh release create "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Release ${RELEASE_TAG}" \
+            --notes-file "$NOTES_FILE" \
+            --generate-notes \
+            --latest
+          rm -f "$NOTES_FILE"
+
+      - name: Skip duplicate release tag notice
+        if: steps.version.outputs.tag_exists == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          echo "Tag ${RELEASE_TAG} already exists. Bump package.json version before merging to main to create a new GitHub Release tag."
+
+      - name: Trigger Coolify Production Deploy Webhook (optional)
+        env:
+          WEBHOOK_URL: ${{ secrets.COOLIFY_PROD_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "COOLIFY_PROD_WEBHOOK_URL not configured — Coolify auto-deploy via GitHub App or manual deploy remains active."
+            exit 0
+          fi
+          if [ -n "$COOLIFY_TOKEN" ]; then
+            curl -fsS -X POST "$WEBHOOK_URL" -H "Authorization: Bearer ${COOLIFY_TOKEN}"
+          else
+            curl -fsS -X POST "$WEBHOOK_URL"
+          fi
+          echo "Triggered Coolify production deployment successfully."
+
+      - name: Post-deploy production readiness check (optional)
+        env:
+          PROD_APP_URL: ${{ vars.PROD_APP_URL }}
+        run: |
+          if [ -z "$PROD_APP_URL" ]; then
+            echo "PROD_APP_URL variable not set — skipping external readiness probe."
+            exit 0
+          fi
+          CLEAN_URL="${PROD_APP_URL%/}"
+          echo "Waiting for production readiness at ${CLEAN_URL}/api/readyz ..."
+          for i in $(seq 1 12); do
+            if curl -fsS "${CLEAN_URL}/api/readyz" | grep -q '"status":"ready"'; then
+              echo "Production readiness probe PASSED."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Warning: Production readiness probe did not return ready within 120s."
+          exit 1

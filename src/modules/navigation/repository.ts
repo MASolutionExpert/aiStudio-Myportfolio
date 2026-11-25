@@ -2,21 +2,58 @@ import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
 import { NavigationItemDTO, NavigationLocation } from './types';
 
+export const HOMEPAGE_SECTION_IDS = [
+  'projects',
+  'stack',
+  'solutions',
+  'experience',
+  'philosophy',
+  'impact',
+  'consultation',
+] as const;
+
+const LEGACY_ANCHOR_MAP: Record<string, string> = {
+  '#work': '/#projects',
+  '/#work': '/#projects',
+  '#projects': '/#projects',
+  '#stack': '/#stack',
+  '#capabilities': '/#solutions',
+  '/#capabilities': '/#solutions',
+  '#solutions': '/#solutions',
+  '#experience': '/#experience',
+  '#philosophy': '/#philosophy',
+  '#film': '/#philosophy',
+  '/#film': '/#philosophy',
+  '#impact': '/#impact',
+  '#consultation': '/#consultation',
+};
+
+export function normalizeNavigationHref(rawHref: string): string {
+  const trimmed = rawHref.trim();
+  if (!trimmed) return '/';
+  const lower = trimmed.toLowerCase();
+  if (LEGACY_ANCHOR_MAP[lower]) {
+    return LEGACY_ANCHOR_MAP[lower];
+  }
+  return trimmed;
+}
+
 export const DEFAULT_HEADER_NAV: NavigationItemDTO[] = [
-  { id: 'nav-h-1', location: 'HEADER', label: 'Work', href: '/#work', order: 1, visible: true, isExternal: false },
+  { id: 'nav-h-1', location: 'HEADER', label: 'Work', href: '/#projects', order: 1, visible: true, isExternal: false },
   { id: 'nav-h-2', location: 'HEADER', label: 'Stack', href: '/#stack', order: 2, visible: true, isExternal: false },
-  { id: 'nav-h-3', location: 'HEADER', label: 'Capabilities', href: '/#capabilities', order: 3, visible: true, isExternal: false },
+  { id: 'nav-h-3', location: 'HEADER', label: 'Capabilities', href: '/#solutions', order: 3, visible: true, isExternal: false },
   { id: 'nav-h-4', location: 'HEADER', label: 'Experience', href: '/#experience', order: 4, visible: true, isExternal: false },
-  { id: 'nav-h-5', location: 'HEADER', label: 'Film', href: '/#film', order: 5, visible: true, isExternal: false },
+  { id: 'nav-h-5', location: 'HEADER', label: 'Impact', href: '/#impact', order: 5, visible: true, isExternal: false },
   { id: 'nav-h-6', location: 'HEADER', label: 'Contact', href: '/contact', order: 6, visible: true, isExternal: false },
 ];
 
 export const DEFAULT_FOOTER_NAV: NavigationItemDTO[] = [
-  { id: 'nav-f-1', location: 'FOOTER', label: 'Selected Work', href: '/#work', order: 1, visible: true, isExternal: false },
+  { id: 'nav-f-1', location: 'FOOTER', label: 'Selected Work', href: '/#projects', order: 1, visible: true, isExternal: false },
   { id: 'nav-f-2', location: 'FOOTER', label: 'Tech Stack', href: '/#stack', order: 2, visible: true, isExternal: false },
-  { id: 'nav-f-3', location: 'FOOTER', label: 'Capabilities', href: '/#capabilities', order: 3, visible: true, isExternal: false },
+  { id: 'nav-f-3', location: 'FOOTER', label: 'Capabilities', href: '/#solutions', order: 3, visible: true, isExternal: false },
   { id: 'nav-f-4', location: 'FOOTER', label: 'Experience', href: '/#experience', order: 4, visible: true, isExternal: false },
-  { id: 'nav-f-5', location: 'FOOTER', label: 'Book Consultation', href: '/contact', order: 5, visible: true, isExternal: false },
+  { id: 'nav-f-5', location: 'FOOTER', label: 'Impact', href: '/#impact', order: 5, visible: true, isExternal: false },
+  { id: 'nav-f-6', location: 'FOOTER', label: 'Book Consultation', href: '/contact', order: 6, visible: true, isExternal: false },
 ];
 
 export async function getNavigationItems(
@@ -43,7 +80,7 @@ export async function getNavigationItems(
           location: r.location === 'FOOTER' ? 'FOOTER' : 'HEADER',
           parentId: r.parentId,
           label: r.label,
-          href: r.href,
+          href: normalizeNavigationHref(r.href),
           order: r.order,
           visible: r.visible,
           isExternal: r.isExternal,

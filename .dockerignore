@@ -1,0 +1,37 @@
+# Dependencies & build artifacts
+node_modules
+.next
+out
+*.tsbuildinfo
+
+# Version control
+.git
+.gitignore
+
+# Secrets & local environment overrides (never bake secrets into Docker images)
+.env
+.env.*
+!.env.example
+
+# Persistent runtime data & local backups
+data
+uploads
+backups
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+
+# Test artifacts, coverage, and local caches
+test-results
+playwright-report
+coverage
+.cache
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*

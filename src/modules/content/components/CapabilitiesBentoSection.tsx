@@ -40,7 +40,7 @@ export function CapabilitiesBentoSection({
   };
 
   return (
-    <section id="solutions" className="relative py-24 sm:py-32">
+    <section id="solutions" className="relative scroll-mt-24 py-24 sm:py-32">
       <div className="mx-auto max-w-7xl px-6 sm:px-8 flex flex-col gap-16">
         <SectionHeader
           label="WHY PARTNER WITH ME"

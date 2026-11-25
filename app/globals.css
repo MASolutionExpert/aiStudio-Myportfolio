@@ -118,6 +118,11 @@ section[id] {
   100% { transform: translateX(0%); }
 }
 
+@keyframes waveform-bounce {
+  0% { transform: scaleY(0.3); opacity: 0.6; }
+  100% { transform: scaleY(1); opacity: 1; }
+}
+
 .animate-marquee-left {
   animation: marquee-left var(--marquee-duration, 30s) linear infinite;
 }

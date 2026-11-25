@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useRef, useState, useEffect } from 'react';
-import { motion, useSpring, useReducedMotion } from 'motion/react';
+import { motion, useSpring } from 'motion/react';
+import { useSafeReducedMotion } from './useSafeReducedMotion';
 
 export interface MagneticProps {
   children: React.ReactNode;
@@ -17,7 +18,7 @@ export function Magnetic({
   disabled = false,
 }: MagneticProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = useSafeReducedMotion();
   const [isTouchDevice, setIsTouchDevice] = useState(false);
 
   useEffect(() => {

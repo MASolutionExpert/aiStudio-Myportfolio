@@ -85,6 +85,7 @@ export default async function CmsDynamicPage({
                   year: 'numeric',
                   month: 'long',
                   day: 'numeric',
+                  timeZone: 'UTC',
                 })}
               </span>
             )}

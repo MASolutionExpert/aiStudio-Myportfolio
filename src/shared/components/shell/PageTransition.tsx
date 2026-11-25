@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useSafeReducedMotion } from '@/src/shared/motion/useSafeReducedMotion';
 
 interface PageTransitionProps {
   children: React.ReactNode;
@@ -9,7 +10,7 @@ interface PageTransitionProps {
 }
 
 export function PageTransition({ children, className = '' }: PageTransitionProps) {
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = useSafeReducedMotion();
   const easeExpo = [0.16, 1, 0.3, 1] as const;
 
   return (

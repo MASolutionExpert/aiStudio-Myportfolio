@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useInViewOnce } from './useInViewOnce';
+import { useSafeReducedMotion } from './useSafeReducedMotion';
 
 export interface ClipRevealProps {
   children: React.ReactNode;
@@ -22,7 +23,7 @@ export function ClipReveal({
   direction = 'bottom-to-top',
 }: ClipRevealProps) {
   const { ref, isInView } = useInViewOnce();
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = useSafeReducedMotion();
   const easeExpo = [0.16, 1, 0.3, 1] as const;
 
   const clipInitial = {

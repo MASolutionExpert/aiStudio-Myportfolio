@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
-import { Magnetic } from '@/src/shared/motion/Magnetic';
-import { Menu, X, ArrowUpRight } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
+import { useLenis } from '@/src/shared/components/scroll/LenisProvider';
 import { OWNER } from '@/src/core/config/owner';
 import type { NavigationItemDTO } from '@/src/modules/navigation/types';
 
@@ -13,15 +14,17 @@ interface NavLink {
   label: string;
   href: string;
   id: string;
+  isHashLink: boolean;
   isExternal?: boolean;
 }
 
 const FALLBACK_NAV_ITEMS: NavLink[] = [
-  { label: 'Work', href: '/#projects', id: 'projects' },
-  { label: 'Solutions', href: '/#solutions', id: 'solutions' },
-  { label: 'Stack', href: '/#stack', id: 'stack' },
-  { label: 'Experience', href: '/#experience', id: 'experience' },
-  { label: 'Impact', href: '/#impact', id: 'impact' },
+  { label: 'Work', href: '/#projects', id: 'projects', isHashLink: true },
+  { label: 'Stack', href: '/#stack', id: 'stack', isHashLink: true },
+  { label: 'Capabilities', href: '/#solutions', id: 'solutions', isHashLink: true },
+  { label: 'Experience', href: '/#experience', id: 'experience', isHashLink: true },
+  { label: 'Impact', href: '/#impact', id: 'impact', isHashLink: true },
+  { label: 'Contact', href: '/contact', id: '/contact', isHashLink: false },
 ];
 
 interface SiteNavProps {
@@ -39,18 +42,25 @@ export function SiteNav({
   location = `${OWNER.location} / Remote`,
   email = OWNER.email,
 }: SiteNavProps) {
+  const pathname = usePathname();
+  const { scrollTo } = useLenis();
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('');
 
   const items: NavLink[] = useMemo(() => {
     if (!navItems || navItems.length === 0) return FALLBACK_NAV_ITEMS;
-    return navItems.map((n) => ({
-      label: n.label,
-      href: n.href,
-      id: n.href.includes('#') ? n.href.split('#')[1] || n.id : n.id,
-      isExternal: n.isExternal,
-    }));
+    return navItems.map((n) => {
+      const hashIdx = n.href.indexOf('#');
+      const isHashLink = hashIdx !== -1 && !n.isExternal;
+      return {
+        label: n.label,
+        href: n.href,
+        id: isHashLink ? n.href.slice(hashIdx + 1) : n.href,
+        isHashLink,
+        isExternal: n.isExternal,
+      };
+    });
   }, [navItems]);
 
   // Top scroll progress hairline
@@ -70,9 +80,14 @@ export function SiteNav({
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // IntersectionObserver for active section highlight
+  // IntersectionObserver for active homepage section highlight
   useEffect(() => {
-    const sectionIds = items.map((item) => item.id);
+    if (pathname !== '/') {
+      queueMicrotask(() => setActiveSection(''));
+      return;
+    }
+
+    const sectionIds = items.filter((item) => item.isHashLink).map((item) => item.id);
     const elements = sectionIds
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => Boolean(el));
@@ -95,7 +110,7 @@ export function SiteNav({
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [items]);
+  }, [items, pathname]);
 
   useEffect(() => {
     if (isOpen) {
@@ -110,6 +125,34 @@ export function SiteNav({
 
   const toggleMenu = () => setIsOpen((prev) => !prev);
   const closeMenu = () => setIsOpen(false);
+
+  const handleNavClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    item: NavLink,
+    shouldCloseMobile = false
+  ) => {
+    if (shouldCloseMobile) {
+      closeMenu();
+    }
+
+    if (item.isHashLink && pathname === '/') {
+      const targetEl = document.getElementById(item.id);
+      if (targetEl) {
+        e.preventDefault();
+        setActiveSection(item.id);
+        scrollTo(targetEl, { offset: -88 });
+        window.history.pushState(null, '', `/#${item.id}`);
+      }
+    }
+  };
+
+  const isItemActive = (item: NavLink): boolean => {
+    if (item.isExternal) return false;
+    if (item.isHashLink) {
+      return pathname === '/' && activeSection === item.id;
+    }
+    return pathname === item.href;
+  };
 
   return (
     <>
@@ -156,11 +199,12 @@ export function SiteNav({
             className="hidden md:flex items-center gap-8 rounded-full border border-hairline bg-ink-900/60 px-6 py-2 backdrop-blur-md"
           >
             {items.map((item) => {
-              const isActive = activeSection === item.id;
+              const isActive = isItemActive(item);
               return (
                 <Link
                   key={`${item.label}-${item.href}`}
                   href={item.href}
+                  onClick={(e) => handleNavClick(e, item)}
                   target={item.isExternal ? '_blank' : undefined}
                   rel={item.isExternal ? 'noopener noreferrer' : undefined}
                   data-cursor="link"
@@ -181,28 +225,15 @@ export function SiteNav({
             })}
           </nav>
 
-          <div className="flex items-center gap-4">
-            <Magnetic strength={10}>
-              <Link
-                href="/contact"
-                data-cursor="link"
-                className="group relative hidden sm:inline-flex items-center gap-2 overflow-hidden rounded-full border border-crimson-500/30 bg-gradient-to-r from-crimson-600 to-crimson-500 px-5 py-2 font-display text-xs font-semibold text-white shadow-[0_0_25px_rgba(179,38,74,0.35)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(179,38,74,0.55)] hover:border-crimson-400 active:scale-[0.97]"
-              >
-                <span>Let&apos;s Talk</span>
-                <ArrowUpRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </Link>
-            </Magnetic>
-
-            <button
-              onClick={toggleMenu}
-              data-cursor="link"
-              aria-label={isOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={isOpen}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 text-bone transition-colors hover:border-crimson-500 active:scale-[0.97] md:hidden"
-            >
-              {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
-          </div>
+          <button
+            onClick={toggleMenu}
+            data-cursor="link"
+            aria-label={isOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={isOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 text-bone transition-colors hover:border-crimson-500 active:scale-[0.97] md:hidden"
+          >
+            {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </header>
 
@@ -221,7 +252,7 @@ export function SiteNav({
               <SectionLabel text="NAVIGATION DIRECTORY" color="crimson" />
               <nav className="flex flex-col gap-4">
                 {items.map((item, idx) => {
-                  const isActive = activeSection === item.id;
+                  const isActive = isItemActive(item);
                   return (
                     <motion.div
                       key={`${item.label}-${item.href}`}
@@ -231,7 +262,9 @@ export function SiteNav({
                     >
                       <Link
                         href={item.href}
-                        onClick={closeMenu}
+                        onClick={(e) => handleNavClick(e, item, true)}
+                        target={item.isExternal ? '_blank' : undefined}
+                        rel={item.isExternal ? 'noopener noreferrer' : undefined}
                         className={`font-display text-2xl font-bold tracking-tight transition-colors flex items-center justify-between ${
                           isActive ? 'text-crimson-400' : 'text-bone hover:text-crimson-400'
                         }`}
@@ -246,21 +279,6 @@ export function SiteNav({
                     </motion.div>
                   );
                 })}
-                <motion.div
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.3, duration: 0.3 }}
-                  className="pt-4"
-                >
-                  <Link
-                    href="/contact"
-                    onClick={closeMenu}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-crimson-500 px-6 py-3.5 font-display text-sm font-bold text-white shadow-[0_0_25px_rgba(179,38,74,0.42)] active:scale-[0.97]"
-                  >
-                    <span>Let&apos;s Talk</span>
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Link>
-                </motion.div>
               </nav>
             </div>
 

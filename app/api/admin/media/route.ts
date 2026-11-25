@@ -216,6 +216,11 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Asset ID required.' }, { status: 400 });
   }
 
+  const existing = await db.mediaAsset.findUnique({ where: { id: body.id } });
+  if (!existing) {
+    return NextResponse.json({ error: 'Media asset not found.' }, { status: 404 });
+  }
+
   const updated = await db.mediaAsset.update({
     where: { id: body.id },
     data: { alt: String(body.alt || '').trim().slice(0, 240) },

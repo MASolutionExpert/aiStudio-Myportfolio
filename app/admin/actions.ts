@@ -23,6 +23,7 @@ import {
   isSafeHref,
   sanitizeSlug,
 } from '@/src/core/security';
+import { normalizeNavigationHref } from '@/src/modules/navigation/repository';
 
 export interface ActionResult {
   ok: boolean;
@@ -67,10 +68,16 @@ export async function loginAdminAction(formData: FormData) {
     redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
   }
 
+  const proto = (hdrs.get('x-forwarded-proto') || '').split(',')[0]?.trim().toLowerCase();
+  const isHttps =
+    proto === 'https' ||
+    (process.env.APP_URL?.trim().toLowerCase().startsWith('https://') ?? false) ||
+    (authConfig.session.cookie.secure && proto !== 'http');
+
   const cookieStore = await cookies();
   cookieStore.set(ADMIN_SESSION_COOKIE, result.token, {
     httpOnly: true,
-    secure: authConfig.session.cookie.secure,
+    secure: isHttps,
     sameSite: 'lax',
     path: '/',
     maxAge: authConfig.session.expiresInDays * 24 * 60 * 60,
@@ -492,7 +499,7 @@ export async function upsertNavigationItemAction(raw: unknown): Promise<ActionRe
   const payload = {
     location: d.location,
     label: d.label,
-    href: d.href,
+    href: normalizeNavigationHref(d.href),
     order: d.order,
     visible: d.visible,
     isExternal: d.isExternal,
@@ -519,6 +526,7 @@ export async function upsertNavigationItemAction(raw: unknown): Promise<ActionRe
 
   await cacheService.invalidateNamespace('navigation');
   revalidatePath('/');
+  revalidatePath('/contact');
   revalidatePath('/admin');
   return { ok: true, message: 'Navigation item saved.' };
 }
@@ -541,6 +549,7 @@ export async function deleteNavigationItemAction(id: string): Promise<ActionResu
 
   await cacheService.invalidateNamespace('navigation');
   revalidatePath('/');
+  revalidatePath('/contact');
   revalidatePath('/admin');
   return { ok: true, message: 'Navigation item removed.' };
 }
@@ -593,4 +602,91 @@ export async function flushPublicCacheAction(): Promise<ActionResult> {
   });
 
   return { ok: true, message: 'Public cache flushed and routes revalidated.' };
+}
+
+// =============================================================================
+// 7. Tech Stack CMS CRUD
+// =============================================================================
+
+const stackItemSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1, 'Technology name is required.').max(60),
+  category: z.enum(['LANGUAGE', 'FRONTEND', 'BACKEND', 'DATA', 'CLOUD', 'DEVOPS']),
+  iconKey: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, 'Icon key is required.')
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, 'Icon key may only contain lowercase letters, numbers, and hyphens.'),
+  proficiency: z.coerce.number().int().min(1).max(100).optional().nullable(),
+  order: z.coerce.number().int().min(0).max(9999).default(0),
+  visible: z.boolean().default(true),
+});
+
+export async function upsertStackItemAction(raw: unknown): Promise<ActionResult> {
+  const { session, ipHash } = await assertAdminMutation();
+  const parsed = stackItemSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid stack item payload.' };
+  }
+
+  const d = parsed.data;
+  const payload = {
+    name: d.name,
+    category: d.category,
+    iconKey: d.iconKey,
+    proficiency: d.proficiency ?? null,
+    order: d.order,
+    visible: d.visible,
+  };
+
+  let savedId: string;
+  if (d.id) {
+    const existing = await db.stackItem.findUnique({ where: { id: d.id } });
+    if (!existing) return { ok: false, error: 'Technology item not found.' };
+    const updated = await db.stackItem.update({ where: { id: d.id }, data: payload });
+    savedId = updated.id;
+  } else {
+    const created = await db.stackItem.create({ data: payload });
+    savedId = created.id;
+  }
+
+  await logAuditEvent({
+    actorId: session.adminId,
+    actorLabel: `Admin:${session.username}`,
+    action: d.id ? 'STACK_ITEM_UPDATED' : 'STACK_ITEM_CREATED',
+    entity: 'StackItem',
+    entityId: savedId,
+    after: payload,
+    ip: ipHash,
+  });
+
+  await cacheService.invalidateNamespace('content');
+  revalidatePath('/');
+  revalidatePath('/admin');
+  return { ok: true, message: d.id ? 'Technology updated.' : 'Technology added to stack.' };
+}
+
+export async function deleteStackItemAction(id: string): Promise<ActionResult> {
+  const { session, ipHash } = await assertAdminMutation();
+  const existing = await db.stackItem.findUnique({ where: { id } });
+  if (!existing) return { ok: false, error: 'Technology item not found.' };
+
+  await db.stackItem.delete({ where: { id } });
+
+  await logAuditEvent({
+    actorId: session.adminId,
+    actorLabel: `Admin:${session.username}`,
+    action: 'STACK_ITEM_DELETED',
+    entity: 'StackItem',
+    entityId: id,
+    before: { name: existing.name, category: existing.category, iconKey: existing.iconKey },
+    ip: ipHash,
+  });
+
+  await cacheService.invalidateNamespace('content');
+  revalidatePath('/');
+  revalidatePath('/admin');
+  return { ok: true, message: 'Technology removed from stack.' };
 }

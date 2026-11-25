@@ -30,6 +30,7 @@ export default async function AdminDashboardPage() {
   const [
     settings,
     projects,
+    stackItems,
     pages,
     navItems,
     consultations,
@@ -40,6 +41,7 @@ export default async function AdminDashboardPage() {
   ] = await Promise.all([
     getSiteSettings(),
     db.project.findMany({ orderBy: { order: 'asc' } }),
+    db.stackItem.findMany({ orderBy: { order: 'asc' } }),
     db.page.findMany({ orderBy: [{ order: 'asc' }, { updatedAt: 'desc' }] }),
     db.navigationItem.findMany({ orderBy: [{ location: 'asc' }, { order: 'asc' }] }),
     db.consultationRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
@@ -99,6 +101,15 @@ export default async function AdminDashboardPage() {
         featured: p.featured,
         order: p.order,
         status: (p.status as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED') || 'PUBLISHED',
+      }))}
+      stackItems={stackItems.map((s) => ({
+        id: s.id,
+        name: s.name,
+        category: s.category as 'LANGUAGE' | 'FRONTEND' | 'BACKEND' | 'DATA' | 'CLOUD' | 'DEVOPS',
+        iconKey: s.iconKey,
+        proficiency: s.proficiency,
+        order: s.order,
+        visible: s.visible,
       }))}
       pages={pages.map((pg) => ({
         id: pg.id,

@@ -129,7 +129,7 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-8 text-xs text-muted">
-          <p>© {new Date().getFullYear()} {ownerName} (محمدرضا البرزی). All rights reserved.</p>
+          <p suppressHydrationWarning>© {new Date().getFullYear()} {ownerName} (محمدرضا البرزی). All rights reserved.</p>
           <p className="font-mono text-[10px] uppercase tracking-wider">
             {footerNote}
           </p>

@@ -1,5 +1,15 @@
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
+
+const globalForSecret = globalThis as unknown as { __ephemeralSessionSecret?: string };
+
+function getEphemeralSessionSecret(): string {
+  if (!globalForSecret.__ephemeralSessionSecret) {
+    globalForSecret.__ephemeralSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForSecret.__ephemeralSessionSecret;
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,27 +22,38 @@ const envSchema = z.object({
   ADMIN_BOOTSTRAP_USERNAME: z.string().min(3).default('admin'),
   ADMIN_BOOTSTRAP_EMAIL: z.string().email().default('miladalefbusiness@gmail.com'),
   ADMIN_BOOTSTRAP_PASSWORD: z.string().default(''),
-  SESSION_SECRET: z.string().min(16).default('local_dev_session_secret_change_in_production_32ch'),
+  SESSION_SECRET: z.string().min(16).optional(),
   MEDIA_PUBLIC_URL: z.string().optional().default(''),
   UPLOAD_MAX_SIZE: z.coerce.number().int().positive().default(26_214_400), // 25MB
 });
 
-export type Config = z.infer<typeof envSchema>;
+export type Config = Omit<z.infer<typeof envSchema>, 'SESSION_SECRET'> & {
+  SESSION_SECRET: string;
+};
 
 function normalizeSqliteUrl(rawUrl: string): string {
+  const defaultAbs = `file:${path.resolve(process.cwd(), 'data/database/portfolio.sqlite')}`;
   if (!rawUrl.startsWith('file:')) {
-    return 'file:./data/database/portfolio.sqlite';
+    return defaultAbs;
   }
-  const filePart = rawUrl.slice('file:'.length);
+  const withoutScheme = rawUrl.slice('file:'.length);
+  const queryIdx = withoutScheme.indexOf('?');
+  const filePart = queryIdx >= 0 ? withoutScheme.slice(0, queryIdx) : withoutScheme;
+  const queryPart = queryIdx >= 0 ? withoutScheme.slice(queryIdx) : '';
+
+  if (!filePart) {
+    return defaultAbs;
+  }
   if (filePart === ':memory:' || path.isAbsolute(filePart)) {
     return rawUrl;
   }
   // Resolve relative SQLite paths cleanly against workspace root so Prisma CLI and Next.js runtime share the exact same DB file
   const absPath = path.resolve(process.cwd(), filePart);
-  return `file:${absPath}`;
+  return `file:${absPath}${queryPart}`;
 }
 
 function loadConfig(): Config {
+  const rawSecret = process.env.SESSION_SECRET?.trim();
   const parsed = envSchema.safeParse({
     NODE_ENV: process.env.NODE_ENV,
     PORT: process.env.PORT,
@@ -44,20 +65,16 @@ function loadConfig(): Config {
     ADMIN_BOOTSTRAP_USERNAME: process.env.ADMIN_BOOTSTRAP_USERNAME,
     ADMIN_BOOTSTRAP_EMAIL: process.env.ADMIN_BOOTSTRAP_EMAIL,
     ADMIN_BOOTSTRAP_PASSWORD: process.env.ADMIN_BOOTSTRAP_PASSWORD,
-    SESSION_SECRET:
-      process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-        ? process.env.SESSION_SECRET
-        : undefined,
+    SESSION_SECRET: rawSecret && rawSecret.length >= 16 ? rawSecret : undefined,
     MEDIA_PUBLIC_URL: process.env.MEDIA_PUBLIC_URL,
     UPLOAD_MAX_SIZE: process.env.UPLOAD_MAX_SIZE,
   });
 
-  const data = parsed.success
-    ? parsed.data
-    : envSchema.parse({});
+  const data = parsed.success ? parsed.data : envSchema.parse({});
 
   return {
     ...data,
+    SESSION_SECRET: data.SESSION_SECRET ?? getEphemeralSessionSecret(),
     DATABASE_URL: normalizeSqliteUrl(data.DATABASE_URL),
     MEDIA_PUBLIC_URL: data.MEDIA_PUBLIC_URL.replace(/\/+$/, ''),
   };

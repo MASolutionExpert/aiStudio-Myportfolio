@@ -34,7 +34,7 @@ export function ImpactSection({
   const current = testimonials[activeIdx] || testimonials[0];
 
   return (
-    <section id="impact" className="relative py-24 sm:py-32 border-t border-hairline bg-ink-950/50">
+    <section id="impact" className="relative scroll-mt-24 py-24 sm:py-32 border-t border-hairline bg-ink-950/50">
       <div className="mx-auto max-w-7xl px-6 sm:px-8 flex flex-col gap-20">
         <SectionHeader
           label="IMPACT"

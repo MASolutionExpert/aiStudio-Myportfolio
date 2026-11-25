@@ -75,34 +75,36 @@ async function main() {
     },
   });
 
-  // 2. Portfolio Projects
-  for (const p of DEFAULT_PROJECTS) {
-    await prisma.project.upsert({
-      where: { slug: p.slug },
-      update: {},
-      create: {
-        slug: p.slug,
-        title: p.title,
-        category: p.category || 'ARCHITECTURE',
-        tagline: p.tagline,
-        summary: p.summary,
-        summaryFa: p.summaryFa || null,
-        role: p.role,
-        year: p.year,
-        coverKey: p.coverKey,
-        videoKey: p.videoKey || null,
-        galleryJson: JSON.stringify(p.gallery),
-        repoUrl: p.repoUrl || null,
-        liveUrl: p.liveUrl || null,
-        metricsJson: JSON.stringify(p.metrics),
-        bulletsJson: JSON.stringify(p.bullets),
-        tagsJson: JSON.stringify(p.tags),
-        stackJson: JSON.stringify(p.stack),
-        featured: p.featured,
-        order: p.order,
-        status: p.status || 'PUBLISHED',
-      },
-    });
+  // 2. Portfolio Projects (only seed on fresh empty table so admin deletions/edits persist across restarts)
+  if ((await prisma.project.count()) === 0) {
+    for (const p of DEFAULT_PROJECTS) {
+      await prisma.project.upsert({
+        where: { slug: p.slug },
+        update: {},
+        create: {
+          slug: p.slug,
+          title: p.title,
+          category: p.category || 'ARCHITECTURE',
+          tagline: p.tagline,
+          summary: p.summary,
+          summaryFa: p.summaryFa || null,
+          role: p.role,
+          year: p.year,
+          coverKey: p.coverKey,
+          videoKey: p.videoKey || null,
+          galleryJson: JSON.stringify(p.gallery),
+          repoUrl: p.repoUrl || null,
+          liveUrl: p.liveUrl || null,
+          metricsJson: JSON.stringify(p.metrics),
+          bulletsJson: JSON.stringify(p.bullets),
+          tagsJson: JSON.stringify(p.tags),
+          stackJson: JSON.stringify(p.stack),
+          featured: p.featured,
+          order: p.order,
+          status: p.status || 'PUBLISHED',
+        },
+      });
+    }
   }
 
   // 3. Stack Items
@@ -116,6 +118,12 @@ async function main() {
         order: item.order,
         visible: item.visible,
       })),
+    });
+  } else {
+    // Idempotently replace legacy site-specific SQLite WAL entry if still present from initial seed
+    await prisma.stackItem.updateMany({
+      where: { iconKey: 'sqlite', name: 'SQLite WAL' },
+      data: { name: 'PostgreSQL', category: 'DATA', iconKey: 'postgresql' },
     });
   }
 
@@ -190,29 +198,41 @@ async function main() {
         isExternal: n.isExternal,
       })),
     });
+  } else {
+    // Idempotent self-heal for legacy broken section anchors without touching custom admin links
+    await prisma.navigationItem.updateMany({
+      where: { href: { in: ['/#work', '#work'] } },
+      data: { href: '/#projects' },
+    });
+    await prisma.navigationItem.updateMany({
+      where: { href: { in: ['/#capabilities', '#capabilities'] } },
+      data: { href: '/#solutions' },
+    });
   }
 
-  // 9. Sample Published CMS Page (/about)
-  await prisma.page.upsert({
-    where: { slug: 'about' },
-    update: {},
-    create: {
-      slug: 'about',
-      title: 'Engineering Philosophy & Approach',
-      subtitle: 'Deterministic architecture, observable performance, and durable systems design.',
-      excerpt: 'How Mohammadreza Alborzi approaches distributed software systems and frontend craft.',
-      content:
-        'Modern software systems fail far more often from accidental complexity than from raw traffic volume. My engineering practice centers on clear domain boundaries, relational data integrity, and fast feedback loops.\n\nEvery production platform starts with predictable storage, strict runtime validation at trust boundaries, low-latency caching layers, and interfaces engineered to feel effortless at 60 frames per second.',
-      contentFa:
-        'معماری نرم‌افزار پایدار بر پایه سادگی آگاهانه، یکپارچگی داده‌ها، کشینگ سریع و تجربه کاربری دقیق بنا می‌شود.',
-      status: 'PUBLISHED',
-      visible: true,
-      order: 1,
-      publishedAt: new Date(),
-      seoTitle: 'Engineering Philosophy | Mohammadreza Alborzi',
-      seoDescription: 'Architecture principles and systems engineering methodology.',
-    },
-  });
+  // 9. Sample Published CMS Page (/about) — only seed when no CMS pages exist yet
+  if ((await prisma.page.count()) === 0) {
+    await prisma.page.upsert({
+      where: { slug: 'about' },
+      update: {},
+      create: {
+        slug: 'about',
+        title: 'Engineering Philosophy & Approach',
+        subtitle: 'Deterministic architecture, observable performance, and durable systems design.',
+        excerpt: 'How Mohammadreza Alborzi approaches distributed software systems and frontend craft.',
+        content:
+          'Modern software systems fail far more often from accidental complexity than from raw traffic volume. My engineering practice centers on clear domain boundaries, relational data integrity, and fast feedback loops.\n\nEvery production platform starts with predictable storage, strict runtime validation at trust boundaries, low-latency caching layers, and interfaces engineered to feel effortless at 60 frames per second.',
+        contentFa:
+          'معماری نرم‌افزار پایدار بر پایه سادگی آگاهانه، یکپارچگی داده‌ها، کشینگ سریع و تجربه کاربری دقیق بنا می‌شود.',
+        status: 'PUBLISHED',
+        visible: true,
+        order: 1,
+        publishedAt: new Date(),
+        seoTitle: 'Engineering Philosophy | Mohammadreza Alborzi',
+        seoDescription: 'Architecture principles and systems engineering methodology.',
+      },
+    });
+  }
 
   // 10. Optional Env-Driven Initial Admin Bootstrap (never overwrites existing admin)
   const bootstrapResult = await ensureBootstrapAdmin();

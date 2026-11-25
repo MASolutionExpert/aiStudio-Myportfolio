@@ -8,7 +8,7 @@ import { Marquee } from '@/src/shared/motion/Marquee';
 
 export function FinalCtaSection() {
   return (
-    <section className="relative py-24 sm:py-32 overflow-hidden bg-gradient-to-b from-ink-900 via-crimson-950/20 to-ink-950 border-t border-hairline">
+    <section id="consultation" className="relative scroll-mt-24 py-24 sm:py-32 overflow-hidden bg-gradient-to-b from-ink-900 via-crimson-950/20 to-ink-950 border-t border-hairline">
       {/* Radial crimson backdrop */}
       <div
         aria-hidden="true"

@@ -19,7 +19,7 @@ export function PhilosophyFilmSection({
   const [isPlaying, setIsPlaying] = useState(false);
 
   return (
-    <section className="relative py-24 sm:py-32 border-t border-hairline overflow-hidden">
+    <section id="philosophy" className="relative scroll-mt-24 py-24 sm:py-32 border-t border-hairline overflow-hidden">
       <div className="mx-auto max-w-7xl px-6 sm:px-8 flex flex-col gap-12 items-center text-center">
         <SectionHeader
           align="center"

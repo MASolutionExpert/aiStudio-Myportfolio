@@ -20,7 +20,12 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 function resolveMediaFilePath(segments: string[]): string | null {
-  const joinedKey = segments.map((s) => decodeURIComponent(s)).join('/');
+  let joinedKey: string;
+  try {
+    joinedKey = segments.map((s) => decodeURIComponent(s)).join('/');
+  } catch {
+    return null;
+  }
   if (!joinedKey || joinedKey.includes('..') || joinedKey.includes('\0')) {
     return null;
   }
@@ -51,16 +56,40 @@ function resolveMediaFilePath(segments: string[]): string | null {
 }
 
 function nodeStreamToWeb(stream: fs.ReadStream): ReadableStream<Uint8Array> {
+  let closed = false;
   return new ReadableStream<Uint8Array>({
     start(controller) {
       stream.on('data', (chunk) => {
+        if (closed) return;
         const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-        controller.enqueue(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        try {
+          controller.enqueue(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        } catch {
+          closed = true;
+          stream.destroy();
+        }
       });
-      stream.on('end', () => controller.close());
-      stream.on('error', (err) => controller.error(err));
+      stream.on('end', () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          // Ignore if already cancelled by client
+        }
+      });
+      stream.on('error', (err) => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.error(err);
+        } catch {
+          // Ignore if already cancelled by client
+        }
+      });
     },
     cancel() {
+      closed = true;
       stream.destroy();
     },
   });

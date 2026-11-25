@@ -52,22 +52,42 @@ export function LenisProvider({ children }: { children: React.ReactNode }) {
     }
     rafId = requestAnimationFrame(raf);
 
+    const scrollToHashTarget = (hashId: string) => {
+      if (!hashId) return false;
+      const element = document.getElementById(hashId);
+      if (!element) return false;
+      lenis.scrollTo(element, { offset: -88 });
+      return true;
+    };
+
     const handleAnchorClick = (e: MouseEvent) => {
       const target = (e.target as HTMLElement).closest('a');
       if (!target) return;
 
       const href = target.getAttribute('href');
-      if (href && href.startsWith('#') && href.length > 1) {
-        const element = document.querySelector(href);
-        if (element) {
-          e.preventDefault();
-          lenis.scrollTo(element as HTMLElement, { offset: -80 });
-          history.pushState(null, '', href);
-        }
+      if (!href) return;
+
+      let hashId: string | null = null;
+      if (href.startsWith('#') && href.length > 1) {
+        hashId = href.slice(1);
+      } else if (href.startsWith('/#') && href.length > 2 && window.location.pathname === '/') {
+        hashId = href.slice(2);
+      }
+
+      if (hashId && scrollToHashTarget(hashId)) {
+        e.preventDefault();
+        history.pushState(null, '', `/#${hashId}`);
       }
     };
 
     document.addEventListener('click', handleAnchorClick);
+
+    if (window.location.pathname === '/' && window.location.hash.length > 1) {
+      const initialHash = window.location.hash.slice(1);
+      requestAnimationFrame(() => {
+        scrollToHashTarget(initialHash);
+      });
+    }
 
     return () => {
       document.removeEventListener('click', handleAnchorClick);

@@ -25,6 +25,7 @@ import {
   File as FileIcon,
   AlertCircle,
   CheckCircle2,
+  Layers,
 } from 'lucide-react';
 import {
   logoutAdminAction,
@@ -33,6 +34,8 @@ import {
   updateSiteSettingsAction,
   upsertProjectAction,
   deleteProjectAction,
+  upsertStackItemAction,
+  deleteStackItemAction,
   upsertPageAction,
   deletePageAction,
   upsertNavigationItemAction,
@@ -41,6 +44,9 @@ import {
   flushPublicCacheAction,
 } from '../actions';
 import type { SiteSettingsDTO, HomepageSectionConfig } from '@/src/modules/settings/types';
+import type { StackCategory } from '@/src/modules/content/types';
+import { STACK_ICON_OPTIONS } from '@/src/modules/content/stack-icons';
+import { TechLogo } from '@/src/modules/content/components/TechLogo';
 
 export interface AdminProjectRow {
   id: string;
@@ -127,6 +133,16 @@ export interface AdminAuditRow {
   createdAt: string;
 }
 
+export interface AdminStackRow {
+  id: string;
+  name: string;
+  category: StackCategory;
+  iconKey: string;
+  proficiency: number | null;
+  order: number;
+  visible: boolean;
+}
+
 export interface AdminWorkspaceProps {
   admin: {
     adminId: string;
@@ -136,6 +152,7 @@ export interface AdminWorkspaceProps {
   };
   settings: SiteSettingsDTO;
   projects: AdminProjectRow[];
+  stackItems: AdminStackRow[];
   pages: AdminPageRow[];
   navItems: AdminNavRow[];
   consultations: AdminConsultationRow[];
@@ -153,6 +170,7 @@ type TabKey =
   | 'overview'
   | 'settings'
   | 'projects'
+  | 'stack'
   | 'pages'
   | 'navigation'
   | 'media'
@@ -262,6 +280,22 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     isExternal: false,
   });
 
+  // Tech Stack Form State
+  const [stackForm, setStackForm] = useState<{
+    id?: string;
+    name: string;
+    category: StackCategory;
+    iconKey: string;
+    order: number;
+    visible: boolean;
+  }>({
+    name: '',
+    category: 'BACKEND',
+    iconKey: 'typescript',
+    order: props.stackItems.length + 1,
+    visible: true,
+  });
+
   // Media Library State
   const [mediaItems, setMediaItems] = useState<AdminMediaRow[]>(props.initialMedia);
   const [mediaCategory, setMediaCategory] = useState<string>('ALL');
@@ -347,6 +381,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     { key: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { key: 'settings', label: 'Homepage & Settings', icon: <Sliders className="w-4 h-4" /> },
     { key: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" />, badge: props.projects.length },
+    { key: 'stack', label: 'Tech Stack', icon: <Layers className="w-4 h-4" />, badge: props.stackItems.length },
     { key: 'pages', label: 'Pages', icon: <FileText className="w-4 h-4" />, badge: props.pages.length },
     { key: 'navigation', label: 'Navigation', icon: <Compass className="w-4 h-4" />, badge: props.navItems.length },
     { key: 'media', label: 'Media Library', icon: <ImageIcon className="w-4 h-4" />, badge: mediaItems.length },
@@ -1073,6 +1108,189 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
             </div>
           )}
 
+          {/* TAB 3B: TECH STACK */}
+          {activeTab === 'stack' && (
+            <div className="space-y-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  startTransition(async () => {
+                    const res = await upsertStackItemAction(stackForm);
+                    notify(res);
+                    if (res.ok) {
+                      setStackForm({
+                        name: '',
+                        category: 'BACKEND',
+                        iconKey: 'typescript',
+                        order: props.stackItems.length + 2,
+                        visible: true,
+                      });
+                    }
+                  });
+                }}
+                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold">
+                      {stackForm.id ? 'Edit Technology' : 'Add Full-Stack Technology'}
+                    </h2>
+                    <p className="text-xs text-zinc-400">
+                      Each entry renders in the homepage marquee with its official vector brand logo.
+                    </p>
+                  </div>
+                  {stackForm.id && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStackForm({
+                          name: '',
+                          category: 'BACKEND',
+                          iconKey: 'typescript',
+                          order: props.stackItems.length + 1,
+                          visible: true,
+                        })
+                      }
+                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className={labelClass}>Technology Name</label>
+                    <input
+                      required
+                      placeholder="PostgreSQL"
+                      className={inputClass}
+                      value={stackForm.name}
+                      onChange={(e) => setStackForm({ ...stackForm, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Category</label>
+                    <select
+                      className={inputClass}
+                      value={stackForm.category}
+                      onChange={(e) =>
+                        setStackForm({ ...stackForm, category: e.target.value as StackCategory })
+                      }
+                    >
+                      <option value="LANGUAGE">LANGUAGE</option>
+                      <option value="FRONTEND">FRONTEND</option>
+                      <option value="BACKEND">BACKEND</option>
+                      <option value="DATA">DATA</option>
+                      <option value="CLOUD">CLOUD</option>
+                      <option value="DEVOPS">DEVOPS</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Official Brand Logo</label>
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#111111]">
+                        <TechLogo iconKey={stackForm.iconKey} name={stackForm.name || stackForm.iconKey} size={16} />
+                      </span>
+                      <select
+                        className={inputClass}
+                        value={stackForm.iconKey}
+                        onChange={(e) => setStackForm({ ...stackForm, iconKey: e.target.value })}
+                      >
+                        {STACK_ICON_OPTIONS.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label} ({opt.key})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Order</label>
+                    <input
+                      type="number"
+                      className={inputClass}
+                      value={stackForm.order}
+                      onChange={(e) => setStackForm({ ...stackForm, order: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-xs font-mono text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={stackForm.visible}
+                      onChange={(e) => setStackForm({ ...stackForm, visible: e.target.checked })}
+                      className="accent-[#B3264A]"
+                    />
+                    <span>Visible on homepage</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{stackForm.id ? 'Update Technology' : 'Add Technology'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+                {props.stackItems.map((item) => (
+                  <div key={item.id} className="p-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 font-mono text-xs">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-[#111111]">
+                        <TechLogo iconKey={item.iconKey} name={item.name} size={14} />
+                      </span>
+                      <span className="text-white font-semibold">{item.name}</span>
+                      <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                        {item.category}
+                      </span>
+                      <span className="text-zinc-500">#{item.order}</span>
+                      {!item.visible && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-500 text-[10px]">
+                          HIDDEN
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStackForm({
+                            id: item.id,
+                            name: item.name,
+                            category: item.category,
+                            iconKey: item.iconKey,
+                            order: item.order,
+                            visible: item.visible,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startTransition(async () => {
+                            notify(await deleteStackItemAction(item.id));
+                          })
+                        }
+                        className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* TAB 4: CMS PAGES */}
           {activeTab === 'pages' && (
             <div className="space-y-5">
@@ -1580,7 +1798,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       <div className="font-mono text-[10px] text-zinc-500 flex gap-4">
                         <span>TYPE: {req.projectType}</span>
                         <span>BUDGET: {req.budget}</span>
-                        <span>{new Date(req.createdAt).toLocaleString()}</span>
+                        <span>
+                          {new Intl.DateTimeFormat('en-US', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                            timeZone: 'UTC',
+                          }).format(new Date(req.createdAt))}{' '}
+                          UTC
+                        </span>
                       </div>
                     </div>
                   ))
@@ -1694,7 +1919,12 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                         <span className="text-zinc-500">by {ev.actorLabel}</span>
                       </div>
                       <span className="text-zinc-500 text-[11px]">
-                        {new Date(ev.createdAt).toLocaleString()}
+                        {new Intl.DateTimeFormat('en-US', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                          timeZone: 'UTC',
+                        }).format(new Date(ev.createdAt))}{' '}
+                        UTC
                       </span>
                     </div>
                   ))}

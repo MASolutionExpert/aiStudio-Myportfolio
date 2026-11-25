@@ -61,17 +61,10 @@ export function WaveformVisual() {
           style={{
             height: `${height}%`,
             animation: `waveform-bounce 1.${(i % 5) + 2}s ease-in-out infinite alternate`,
-            animationDelay: `${i * 0.08}s`,
+            animationDelay: `${(i * 0.08).toFixed(2)}s`,
           }}
         />
       ))}
-
-      <style jsx>{`
-        @keyframes waveform-bounce {
-          0% { transform: scaleY(0.3); opacity: 0.6; }
-          100% { transform: scaleY(1); opacity: 1; }
-        }
-      `}</style>
     </div>
   );
 }

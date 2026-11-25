@@ -1,0 +1,184 @@
+name: Pre-Release — Staging Build, GHCR Image & QA Release
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      prerelease_label:
+        description: 'Optional pre-release label (e.g. rc, beta, pre)'
+        required: false
+        default: 'pre'
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: prerelease-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Pre-Release Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: file:/tmp/ci-prerelease.sqlite
+      STORAGE_ROOT: /tmp/ci-prerelease-storage
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard — Pre-releases must run from develop or non-main branches
+        run: |
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            echo "Error: Pre-releases must run from 'develop' or a feature/fix branch, not 'main'."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate shell scripts & migrations
+        run: |
+          sh -n scripts/docker-entrypoint.sh
+          sh -n scripts/backup.sh
+          sh -n scripts/restore-test.sh
+          mkdir -p /tmp/ci-prerelease-storage
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: Run typecheck, lint, tests & production build
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test
+          NODE_ENV=production DATABASE_URL=file:/tmp/build-placeholder.sqlite npm run build
+
+  publish-prerelease:
+    name: Build Pre-Release Image & Publish GitHub Pre-Release
+    runs-on: ubuntu-latest
+    needs: verify
+    environment: staging
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute semantic pre-release tag
+        id: version
+        env:
+          RAW_LABEL: ${{ github.event.inputs.prerelease_label || 'pre' }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          BASE_VERSION=$(node -p "require('./package.json').version")
+          SAFE_LABEL=$(printf '%s' "$RAW_LABEL" | tr -cd 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$SAFE_LABEL" ]; then SAFE_LABEL="pre"; fi
+          TAG="v${BASE_VERSION}-${SAFE_LABEL}.${RUN_NUM}"
+          REPO_LOWER=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "repo_lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push pre-release Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:prerelease
+            ghcr.io/${{ steps.version.outputs.repo_lower }}:sha-${{ steps.version.outputs.short_sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create GitHub Pre-Release for QA Verification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          printf '%s\n' \
+            "## Pre-Release Build (${RELEASE_TAG}) — Awaiting QA Approval" \
+            "" \
+            "- **Branch:** \`${GITHUB_REF_NAME}\`" \
+            "- **Commit:** \`${GITHUB_SHA}\`" \
+            "- **Docker Image:** \`${IMAGE_REF}\`" \
+            "" \
+            "### QA Verification Checklist" \
+            "- [ ] Public homepage (\`/\`) and \`/contact\` verified with zero visual or console errors" \
+            "- [ ] \`/api/healthz\` and \`/api/readyz\` return \`200 OK\`" \
+            "- [ ] Admin CMS (\`/admin\`) login, edits, and media streaming tested" \
+            "- [ ] Owner approval granted to merge \`develop\` -> \`main\` for stable release" \
+            > "$NOTES_FILE"
+          gh release create "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Pre-Release ${RELEASE_TAG}" \
+            --notes-file "$NOTES_FILE" \
+            --generate-notes \
+            --prerelease
+          rm -f "$NOTES_FILE"
+
+      - name: Trigger Coolify Staging Deploy Webhook (optional)
+        env:
+          WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "COOLIFY_STAGING_WEBHOOK_URL not configured — skipping automatic staging webhook."
+            exit 0
+          fi
+          if [ -n "$COOLIFY_TOKEN" ]; then
+            curl -fsS -X POST "$WEBHOOK_URL" -H "Authorization: Bearer ${COOLIFY_TOKEN}"
+          else
+            curl -fsS -X POST "$WEBHOOK_URL"
+          fi
+          echo "Triggered Coolify staging deployment successfully."
+
+      - name: Post-deploy staging readiness check (optional)
+        env:
+          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
+        run: |
+          if [ -z "$STAGING_APP_URL" ]; then
+            echo "STAGING_APP_URL variable not set — skipping external staging readiness probe."
+            exit 0
+          fi
+          CLEAN_URL="${STAGING_APP_URL%/}"
+          echo "Waiting for staging readiness at ${CLEAN_URL}/api/readyz ..."
+          for i in $(seq 1 12); do
+            if curl -fsS "${CLEAN_URL}/api/readyz" | grep -q '"status":"ready"'; then
+              echo "Staging readiness probe PASSED."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Warning: Staging readiness probe did not return ready within 120s."
+          exit 1
