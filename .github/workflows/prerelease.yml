@@ -49,11 +49,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Validate shell scripts & migrations
+      - name: Validate scripts, Compose manifests & migrations
+        env:
+          SESSION_SECRET: ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD: ci-placeholder-redis-password
         run: |
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
+          bash -n scripts/ubuntu.sh
+          docker compose -f docker-compose.yml config --quiet
           mkdir -p /tmp/ci-prerelease-storage
           npx prisma generate
           npx prisma migrate deploy
@@ -112,6 +117,10 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
             ghcr.io/${{ steps.version.outputs.repo_lower }}:prerelease

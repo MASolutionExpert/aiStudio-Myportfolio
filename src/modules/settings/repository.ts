@@ -2,6 +2,7 @@ import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { HomepageSectionConfig, SiteSettingsDTO } from './types';
+import { normalizeSocialLinks } from './social-channels';
 
 export const DEFAULT_SECTION_CONFIG: HomepageSectionConfig[] = [
   { key: 'hero', label: 'Hero Showcase', visible: true, order: 1 },
@@ -41,10 +42,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   videoUrl: '/assets/video/philosophy.mp4',
   videoPosterKey: '/assets/aistudio/660481239_1793976995439673_6b3644f6.jpg',
   socials: [
-    { label: 'GitHub', href: 'https://github.com' },
-    { label: 'LinkedIn', href: 'https://linkedin.com' },
-    { label: 'Twitter', href: 'https://x.com' },
-    { label: 'Email', href: 'mailto:miladalefbusiness@gmail.com' },
+    { label: 'GitHub', href: 'https://github.com/MASolutionExpert', iconKey: 'github' },
+    { label: 'LinkedIn', href: 'https://linkedin.com', iconKey: 'linkedin' },
+    { label: 'X / Twitter', href: 'https://x.com', iconKey: 'x' },
+    { label: 'Email', href: 'mailto:miladalefbusiness@gmail.com', iconKey: 'email' },
   ],
   counters: [
     { label: 'Daily Events Processed', value: 40, suffix: 'M+', sublabel: 'sub-10ms latency' },
@@ -121,7 +122,10 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         videoPosterKey: raw.videoPosterKey
           ? getPublicMediaUrl(raw.videoPosterKey)
           : DEFAULT_SITE_SETTINGS.videoPosterKey,
-        socials: safeJsonParse(raw.socialsJson, DEFAULT_SITE_SETTINGS.socials),
+        socials: normalizeSocialLinks(
+          safeJsonParse<unknown>(raw.socialsJson, DEFAULT_SITE_SETTINGS.socials),
+          DEFAULT_SITE_SETTINGS.socials
+        ),
         counters: safeJsonParse(raw.countersJson, DEFAULT_SITE_SETTINGS.counters),
         sectionNotesFa: safeJsonParse(raw.sectionNotesFaJson, DEFAULT_SITE_SETTINGS.sectionNotesFa),
         sectionConfig:

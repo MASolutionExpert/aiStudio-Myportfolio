@@ -26,9 +26,10 @@ import {
   AlertCircle,
   CheckCircle2,
   Layers,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import {
-  logoutAdminAction,
   logoutEverywhereAction,
   changeAdminCredentialsAction,
   updateSiteSettingsAction,
@@ -44,6 +45,12 @@ import {
   flushPublicCacheAction,
 } from '../actions';
 import type { SiteSettingsDTO, HomepageSectionConfig } from '@/src/modules/settings/types';
+import {
+  SOCIAL_CHANNEL_OPTIONS,
+  inferSocialIconKey,
+  type SocialChannelType,
+} from '@/src/modules/settings/social-channel-options';
+import { SocialChannelIcon } from '@/src/shared/components/shell/SocialChannelIcon';
 import type { StackCategory } from '@/src/modules/content/types';
 import { STACK_ICON_OPTIONS } from '@/src/modules/content/stack-icons';
 import { TechLogo } from '@/src/modules/content/components/TechLogo';
@@ -217,6 +224,19 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
 
   const [sectionConfig, setSectionConfig] = useState<HomepageSectionConfig[]>(
     props.settings.sectionConfig
+  );
+
+  const [socials, setSocials] = useState<
+    Array<{ label: string; href: string; iconKey: SocialChannelType }>
+  >(() =>
+    (props.settings.socials || []).map((s) => ({
+      label: s.label,
+      href: s.href,
+      iconKey:
+        SOCIAL_CHANNEL_OPTIONS.some((o) => o.key === s.iconKey)
+          ? (s.iconKey as SocialChannelType)
+          : inferSocialIconKey(s.label, s.href),
+    }))
   );
 
   // Project Editor State
@@ -443,15 +463,20 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               <ExternalLink className="w-3 h-3" />
             </Link>
 
-            <form action={logoutAdminAction}>
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await fetch('/api/admin/auth/logout', { method: 'POST' });
+                } finally {
+                  window.location.assign('/admin/login');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
       </header>
@@ -581,6 +606,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 startTransition(async () => {
                   const res = await updateSiteSettingsAction({
                     ...settingsForm,
+                    socialsJson: JSON.stringify(socials),
                     sectionConfigJson: JSON.stringify(sectionConfig),
                   });
                   notify(res);
@@ -789,6 +815,180 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     setSettingsForm({ ...settingsForm, seoDescription: e.target.value })
                   }
                 />
+              </div>
+
+              {/* Network Channels (Footer Social & Direct Contact Links) */}
+              <div className="border-t border-white/10 pt-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300">
+                      Network Channels (Footer Social &amp; Contact Links)
+                    </h3>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Choose network or contact type, official brand logo, label, and link (`https://`, `mailto:`, `tel:`, or `/`).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={socials.length >= 20}
+                    onClick={() => {
+                      const usedKeys = new Set(socials.map((s) => s.iconKey));
+                      const nextOpt =
+                        SOCIAL_CHANNEL_OPTIONS.find((o) => !usedKeys.has(o.key)) ||
+                        SOCIAL_CHANNEL_OPTIONS[0];
+                      setSocials([
+                        ...socials,
+                        {
+                          iconKey: nextOpt.key,
+                          label: nextOpt.label,
+                          href: '',
+                        },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#B3264A]/50 bg-[#B3264A]/15 hover:bg-[#B3264A]/30 px-3 py-1.5 text-xs font-mono text-[#F8E9ED] cursor-pointer disabled:opacity-40"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Channel</span>
+                  </button>
+                </div>
+
+                {socials.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-white/10 bg-[#111111]/60 p-4 text-xs font-mono text-zinc-500">
+                    No Network Channels configured yet. Click &ldquo;Add Channel&rdquo; to add GitHub, Telegram, Email, Phone, or other channels.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {socials.map((item, idx) => {
+                      const currentOpt =
+                        SOCIAL_CHANNEL_OPTIONS.find((o) => o.key === item.iconKey) ||
+                        SOCIAL_CHANNEL_OPTIONS[0];
+                      return (
+                        <div
+                          key={`${item.iconKey}-${idx}`}
+                          className="rounded-lg border border-white/10 bg-[#111111] p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center"
+                        >
+                          <div className="md:col-span-3 flex items-center gap-2">
+                            <span
+                              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#050505]"
+                              style={{ color: currentOpt.brandColor }}
+                            >
+                              <SocialChannelIcon
+                                iconKey={item.iconKey}
+                                label={item.label}
+                                href={item.href}
+                                className="w-4 h-4"
+                              />
+                            </span>
+                            <select
+                              aria-label={`Channel ${idx + 1} type`}
+                              className={inputClass}
+                              value={item.iconKey}
+                              onChange={(e) => {
+                                const newKey = e.target.value as SocialChannelType;
+                                const prevOpt = SOCIAL_CHANNEL_OPTIONS.find(
+                                  (o) => o.key === item.iconKey
+                                );
+                                const nextOpt = SOCIAL_CHANNEL_OPTIONS.find((o) => o.key === newKey);
+                                const next = [...socials];
+                                const shouldSyncLabel =
+                                  !item.label.trim() || item.label.trim() === prevOpt?.label;
+                                next[idx] = {
+                                  ...item,
+                                  iconKey: newKey,
+                                  label:
+                                    shouldSyncLabel && nextOpt ? nextOpt.label : item.label,
+                                };
+                                setSocials(next);
+                              }}
+                            >
+                              {SOCIAL_CHANNEL_OPTIONS.map((opt) => (
+                                <option key={opt.key} value={opt.key}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="md:col-span-3">
+                            <input
+                              aria-label={`Channel ${idx + 1} label`}
+                              placeholder="Display label"
+                              required
+                              maxLength={60}
+                              className={inputClass}
+                              value={item.label}
+                              onChange={(e) => {
+                                const next = [...socials];
+                                next[idx] = { ...item, label: e.target.value };
+                                setSocials(next);
+                              }}
+                            />
+                          </div>
+
+                          <div className="md:col-span-4">
+                            <input
+                              aria-label={`Channel ${idx + 1} link`}
+                              placeholder={currentOpt.placeholderHref}
+                              required
+                              maxLength={400}
+                              className={`${inputClass} font-mono text-xs`}
+                              value={item.href}
+                              onChange={(e) => {
+                                const next = [...socials];
+                                next[idx] = { ...item, href: e.target.value };
+                                setSocials(next);
+                              }}
+                            />
+                          </div>
+
+                          <div className="md:col-span-2 flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              title="Move Up"
+                              aria-label={`Move channel ${idx + 1} up`}
+                              disabled={idx === 0}
+                              onClick={() => {
+                                if (idx === 0) return;
+                                const next = [...socials];
+                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                setSocials(next);
+                              }}
+                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:border-white/25 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Move Down"
+                              aria-label={`Move channel ${idx + 1} down`}
+                              disabled={idx === socials.length - 1}
+                              onClick={() => {
+                                if (idx >= socials.length - 1) return;
+                                const next = [...socials];
+                                [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                setSocials(next);
+                              }}
+                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:border-white/25 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Remove Channel"
+                              aria-label={`Remove channel ${idx + 1}`}
+                              onClick={() => {
+                                setSocials(socials.filter((_, i) => i !== idx));
+                              }}
+                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-red-400 hover:border-red-500/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Homepage Sections Visibility & Order */}

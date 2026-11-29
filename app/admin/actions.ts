@@ -7,12 +7,14 @@ import { z } from 'zod';
 import {
   ADMIN_SESSION_COOKIE,
   authConfig,
+  claimInitialAdmin,
   loginAdmin,
   logoutAdmin,
   logoutEverywhere,
   requireAdmin,
   updateAdminCredentials,
 } from '@/src/core/auth';
+import { resolveSessionCookieOptions } from '@/src/core/auth/cookie-options';
 import { db } from '@/src/lib/db';
 import { logAuditEvent } from '@/src/core/audit';
 import { cacheService } from '@/src/core/cache';
@@ -24,6 +26,7 @@ import {
   sanitizeSlug,
 } from '@/src/core/security';
 import { normalizeNavigationHref } from '@/src/modules/navigation/repository';
+import { socialChannelsArraySchema } from '@/src/modules/settings/social-channels';
 
 export interface ActionResult {
   ok: boolean;
@@ -68,39 +71,70 @@ export async function loginAdminAction(formData: FormData) {
     redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
   }
 
-  const proto = (hdrs.get('x-forwarded-proto') || '').split(',')[0]?.trim().toLowerCase();
-  const isHttps =
-    proto === 'https' ||
-    (process.env.APP_URL?.trim().toLowerCase().startsWith('https://') ?? false) ||
-    (authConfig.session.cookie.secure && proto !== 'http');
+  const cookieStore = await cookies();
+  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
+
+  redirect('/admin');
+}
+
+export async function claimInitialAdminAction(formData: FormData) {
+  const hdrs = await headers();
+  if (!verifyRequestOrigin(hdrs)) {
+    redirect(`/admin/login?error=${encodeURIComponent('Invalid request origin.')}`);
+  }
+
+  const name = String(formData.get('name') || '').trim();
+  const username = String(formData.get('username') || '').trim();
+  const email = String(formData.get('email') || '').trim();
+  const password = String(formData.get('password') || '');
+  const confirmPassword = String(formData.get('confirmPassword') || '');
+
+  if (password !== confirmPassword) {
+    redirect(`/admin/login?error=${encodeURIComponent('Passwords do not match.')}`);
+  }
+
+  const ip = extractClientIp(hdrs);
+  const userAgent = hdrs.get('user-agent') || undefined;
+
+  const result = await claimInitialAdmin(
+    { name, username, email, password },
+    { ip, userAgent }
+  );
+
+  if (!result.success || !result.token) {
+    const msg = result.error || 'Unable to complete administrator setup.';
+    redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
+  }
 
   const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, {
-    httpOnly: true,
-    secure: isHttps,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: authConfig.session.expiresInDays * 24 * 60 * 60,
-  });
+  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
 
   redirect('/admin');
 }
 
 export async function logoutAdminAction() {
+  const hdrs = await headers();
   const cookieStore = await cookies();
   const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
   if (token) {
     await logoutAdmin(token);
   }
-  cookieStore.delete(ADMIN_SESSION_COOKIE);
+  cookieStore.set(ADMIN_SESSION_COOKIE, '', {
+    ...resolveSessionCookieOptions(hdrs, false),
+    maxAge: 0,
+  });
   redirect('/admin/login');
 }
 
 export async function logoutEverywhereAction(): Promise<ActionResult> {
+  const hdrs = await headers();
   const { session } = await assertAdminMutation();
   const revoked = await logoutEverywhere(session.adminId);
   const cookieStore = await cookies();
-  cookieStore.delete(ADMIN_SESSION_COOKIE);
+  cookieStore.set(ADMIN_SESSION_COOKIE, '', {
+    ...resolveSessionCookieOptions(hdrs, false),
+    maxAge: 0,
+  });
   return { ok: true, message: `Revoked ${revoked} active session(s).` };
 }
 
@@ -162,6 +196,7 @@ const siteSettingsSchema = z.object({
   seoTitle: z.string().min(2).max(160),
   seoDescription: z.string().min(5).max(320),
   footerNote: z.string().min(2).max(240),
+  socialsJson: z.string().optional(),
   sectionConfigJson: z.string().optional(),
 });
 
@@ -173,6 +208,27 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
   }
 
   const d = parsed.data;
+
+  let validatedSocialsJson: string | undefined;
+  let socialsCount: number | undefined;
+  if (typeof d.socialsJson === 'string') {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(d.socialsJson);
+    } catch {
+      return { ok: false, error: 'Invalid Network Channels JSON format.' };
+    }
+    const socialsParsed = socialChannelsArraySchema.safeParse(decoded);
+    if (!socialsParsed.success) {
+      return {
+        ok: false,
+        error: socialsParsed.error.issues[0]?.message || 'Invalid Network Channel entry.',
+      };
+    }
+    validatedSocialsJson = JSON.stringify(socialsParsed.data);
+    socialsCount = socialsParsed.data.length;
+  }
+
   await db.siteSettings.upsert({
     where: { id: 'default' },
     create: {
@@ -200,6 +256,7 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      socialsJson: validatedSocialsJson ?? '[]',
       sectionConfigJson: d.sectionConfigJson || '[]',
     },
     update: {
@@ -226,6 +283,7 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      ...(validatedSocialsJson !== undefined ? { socialsJson: validatedSocialsJson } : {}),
       ...(d.sectionConfigJson ? { sectionConfigJson: d.sectionConfigJson } : {}),
     },
   });
@@ -236,7 +294,11 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
     action: 'SITE_SETTINGS_UPDATED',
     entity: 'SiteSettings',
     entityId: 'default',
-    after: { siteTitle: d.siteTitle, available: d.available },
+    after: {
+      siteTitle: d.siteTitle,
+      available: d.available,
+      ...(socialsCount !== undefined ? { socialsCount } : {}),
+    },
     ip: ipHash,
   });
 

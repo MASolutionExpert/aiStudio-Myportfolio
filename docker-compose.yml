@@ -1,10 +1,9 @@
 # =============================================================================
-# Coolify & Dokploy Ready Docker Compose Stack — Portfolio & Lightweight CMS
+# Unified Production Docker Compose Stack — Portfolio & Lightweight CMS
 #
-# Compatible with:
-#   - Coolify (GitHub -> Build Pack: Docker Compose)
-#   - Dokploy (GitHub -> Compose Service)
-#   - Local production testing (`docker compose up --build`)
+# Single unified architecture compatible with:
+#   - Ubuntu Server (`sudo bash scripts/ubuntu.sh` / `docker compose up -d --build`)
+#   - Coolify (`GitHub Repository -> Build Pack: Docker Compose`)
 #
 # Services:
 #   - app   : Next.js 15 + Prisma ORM (SQLite WAL) + Persistent Media + CMS
@@ -26,21 +25,20 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       DATABASE_URL: ${DATABASE_URL:-file:/data/database/portfolio.sqlite}
       STORAGE_ROOT: ${STORAGE_ROOT:-/data/storage}
-      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379
+      REDIS_URL: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       CACHE_TTL: ${CACHE_TTL:-300}
       AUTO_SEED: ${AUTO_SEED:-true}
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-admin}
-      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-admin@example.com}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-miladalefbusiness@gmail.com}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
       MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
       UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
-    expose:
-      - "3000"
-    # Note: In Coolify/Dokploy with Traefik reverse proxy routing to container port 3000,
-    # you may remove or override `ports` if port 3000 is already bound on the host.
     ports:
       - "${HOST_PORT:-3000}:3000"
+    expose:
+      - "3000"
     volumes:
       - portfolio_database:/data/database
       - portfolio_storage:/data/storage

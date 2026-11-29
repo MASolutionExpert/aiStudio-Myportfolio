@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
+import { z } from 'zod';
 import { db, ensureSqlitePragmas } from '@/src/lib/db';
 import { env } from '../config';
 import { logAuditEvent } from '../audit';
@@ -72,6 +73,11 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
   }
 }
 
+export function hasValidBootstrapEnvPassword(): boolean {
+  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASSWORD;
+  return Boolean(password && password.length >= 12 && !password.includes('REPLACE_WITH'));
+}
+
 /**
  * First-boot idempotent admin bootstrapper.
  * Creates the initial administrator account ONLY when zero AdminUser rows exist.
@@ -92,7 +98,7 @@ export async function ensureBootstrapAdmin(): Promise<{
   const email = (process.env.ADMIN_BOOTSTRAP_EMAIL || env.ADMIN_BOOTSTRAP_EMAIL).trim().toLowerCase();
   const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASSWORD;
 
-  if (!password || password.length < 12 || password.includes('REPLACE_WITH')) {
+  if (!hasValidBootstrapEnvPassword()) {
     logger.warn('Admin bootstrap skipped: ADMIN_BOOTSTRAP_PASSWORD is not configured (min 12 chars required)');
     return { status: 'unconfigured' };
   }
@@ -118,6 +124,159 @@ export async function ensureBootstrapAdmin(): Promise<{
   });
 
   return { status: 'bootstrapped', username: created.username };
+}
+
+/**
+ * Inspect whether an admin account exists (after attempting env bootstrap).
+ * Used by /admin/login to decide between Sign In vs First-Run Setup.
+ */
+export async function getAdminBootstrapState(): Promise<{
+  hasAdmin: boolean;
+  envConfigured: boolean;
+}> {
+  const envConfigured = hasValidBootstrapEnvPassword();
+  try {
+    await ensureBootstrapAdmin();
+    const count = await db.adminUser.count();
+    return { hasAdmin: count > 0, envConfigured };
+  } catch (error) {
+    logger.warn('Unable to inspect admin bootstrap state', {
+      metadata: { error: String(error) },
+    });
+    return { hasAdmin: false, envConfigured };
+  }
+}
+
+const claimInitialAdminSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters.')
+    .max(60, 'Username must be at most 60 characters.')
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Username may only contain letters, numbers, dots, underscores, and hyphens.'),
+  email: z.string().trim().email('Please enter a valid administrator email address.').toLowerCase(),
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(100),
+  password: z
+    .string()
+    .min(12, 'Password must be at least 12 characters.')
+    .max(128, 'Password must be at most 128 characters.'),
+});
+
+/**
+ * Atomic one-time first-run administrator setup.
+ * Only succeeds when zero AdminUser records exist AND ADMIN_BOOTSTRAP_PASSWORD is not configured.
+ * Automatically locks itself permanently once the first admin account is claimed.
+ */
+export async function claimInitialAdmin(
+  rawInput: unknown,
+  clientInfo?: { ip?: string; userAgent?: string }
+): Promise<{ success: boolean; token?: string; error?: string }> {
+  await ensureSqlitePragmas();
+
+  const ipHash = clientInfo?.ip ? hmacDigest(clientInfo.ip, 'ip') : 'unknown';
+  const claimRateKey = `admin-claim:${ipHash}`;
+  const attempts = await cacheService.incrementRateLimit(
+    claimRateKey,
+    authConfig.rateLimit.lockoutWindowSeconds
+  );
+  if (attempts > authConfig.rateLimit.maxAttempts) {
+    return {
+      success: false,
+      error: 'Too many setup attempts. Please wait 15 minutes and try again.',
+    };
+  }
+
+  if (hasValidBootstrapEnvPassword()) {
+    await ensureBootstrapAdmin();
+    return {
+      success: false,
+      error: 'Administrator bootstrap is managed by server environment configuration. Please sign in.',
+    };
+  }
+
+  const parsed = claimInitialAdminSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid administrator setup input.',
+    };
+  }
+
+  const { username, email, name, password } = parsed.data;
+  const normalizedUsername = username.toLowerCase();
+
+  try {
+    const passwordHash = await hashPassword(password);
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hmacDigest(rawToken, 'session');
+    const expiresAt = new Date(
+      Date.now() + authConfig.session.expiresInDays * 24 * 60 * 60 * 1000
+    );
+
+    const created = await db.$transaction(async (tx) => {
+      const existingCount = await tx.adminUser.count();
+      if (existingCount > 0) {
+        throw new Error('ALREADY_CLAIMED');
+      }
+
+      const user = await tx.adminUser.create({
+        data: {
+          username: normalizedUsername,
+          email,
+          name,
+          passwordHash,
+          role: 'ADMIN',
+          lastLoginAt: new Date(),
+        },
+      });
+
+      await tx.adminSession.create({
+        data: {
+          adminUserId: user.id,
+          tokenHash,
+          expiresAt,
+          ipAddress: ipHash,
+          userAgent: clientInfo?.userAgent?.slice(0, 255) || null,
+        },
+      });
+
+      return user;
+    });
+
+    await Promise.all([
+      cacheService.resetRateLimit(claimRateKey),
+      cacheService.resetRateLimit(`admin-login:${ipHash}:${normalizedUsername}`),
+      cacheService.resetRateLimit(`admin-login:${ipHash}:${email}`),
+      cacheService.resetRateLimit(`admin-login:${ipHash}:admin`),
+    ]);
+
+    await logAuditEvent({
+      actorId: created.id,
+      actorLabel: `Admin:${created.username}`,
+      action: 'ADMIN_CLAIMED_FIRST_RUN',
+      entity: 'AdminUser',
+      entityId: created.id,
+      ip: ipHash,
+      userAgent: clientInfo?.userAgent,
+      after: { username: created.username, email: created.email },
+    });
+
+    return { success: true, token: rawToken };
+  } catch (error) {
+    if (error instanceof Error && error.message === 'ALREADY_CLAIMED') {
+      return {
+        success: false,
+        error: 'An administrator account already exists. Please sign in.',
+      };
+    }
+    logger.error('Initial admin claim error', {
+      metadata: { error: String(error) },
+    });
+    return {
+      success: false,
+      error: 'Unable to complete administrator setup.',
+    };
+  }
 }
 
 /**
@@ -162,7 +321,11 @@ export async function loginAdmin(
   try {
     const user = await db.adminUser.findFirst({
       where: {
-        OR: [{ username: identifier.trim() }, { email: normalized }],
+        OR: [
+          { username: identifier.trim() },
+          { username: normalized },
+          { email: normalized },
+        ],
       },
     });
 

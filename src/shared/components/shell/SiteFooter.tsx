@@ -1,19 +1,11 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Github, Linkedin, Twitter, Mail, Globe } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { TimeClock } from './TimeClock';
+import { SocialChannelIcon } from './SocialChannelIcon';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import type { SiteSettingsDTO } from '@/src/modules/settings/types';
 import type { NavigationItemDTO } from '@/src/modules/navigation/types';
-
-function resolveSocialIcon(label: string) {
-  const lower = label.toLowerCase();
-  if (lower.includes('github')) return <Github className="h-4 w-4" />;
-  if (lower.includes('linkedin')) return <Linkedin className="h-4 w-4" />;
-  if (lower.includes('twitter') || lower.includes('x')) return <Twitter className="h-4 w-4" />;
-  if (lower.includes('mail') || lower.includes('email')) return <Mail className="h-4 w-4" />;
-  return <Globe className="h-4 w-4" />;
-}
 
 interface SiteFooterProps {
   settings?: SiteSettingsDTO;
@@ -30,10 +22,10 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
     settings?.socials && settings.socials.length > 0
       ? settings.socials
       : [
-          { label: 'GitHub', href: 'https://github.com/mohammadreza-alborzi' },
-          { label: 'LinkedIn', href: 'https://linkedin.com/in/mohammadreza-alborzi' },
-          { label: 'Twitter / X', href: 'https://x.com/mralborzi' },
-          { label: 'Email', href: `mailto:${email}` },
+          { label: 'GitHub', href: 'https://github.com/MASolutionExpert', iconKey: 'github' },
+          { label: 'LinkedIn', href: 'https://linkedin.com', iconKey: 'linkedin' },
+          { label: 'X / Twitter', href: 'https://x.com', iconKey: 'x' },
+          { label: 'Email', href: `mailto:${email}`, iconKey: 'email' },
         ];
 
   return (
@@ -67,7 +59,7 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 py-12 border-b border-hairline text-muted">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 py-12 border-b border-hairline text-muted">
           <div className="flex flex-col gap-3">
             <span className="font-mono text-[10px] tracking-[0.3em] uppercase text-bone">
               LOCATION &amp; LOCAL TIME
@@ -81,36 +73,33 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
 
           <div className="flex flex-col gap-3">
             <span className="font-mono text-[10px] tracking-[0.3em] uppercase text-bone">
-              DIRECT INQUIRIES
-            </span>
-            <a
-              href={`mailto:${email}`}
-              data-cursor="link"
-              className="font-mono text-sm text-bone hover:text-crimson-400 transition-colors"
-            >
-              {email}
-            </a>
-            <span className="text-xs text-muted/80">Standard response turnaround within 24 hours.</span>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <span className="font-mono text-[10px] tracking-[0.3em] uppercase text-bone">
               NETWORK CHANNELS
             </span>
-            <div className="flex flex-wrap gap-3">
-              {socials.map((soc) => (
-                <a
-                  key={soc.label}
-                  href={soc.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-cursor="link"
-                  aria-label={soc.label}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-ink-900 text-bone transition-all duration-200 hover:border-crimson-500 hover:text-crimson-400"
-                >
-                  {resolveSocialIcon(soc.label)}
-                </a>
-              ))}
+            <div className="flex flex-wrap gap-2.5">
+              {socials.map((soc, idx) => {
+                const isDirectProtocol =
+                  soc.href.startsWith('mailto:') || soc.href.startsWith('tel:');
+                return (
+                  <a
+                    key={`${soc.iconKey || soc.label}-${idx}`}
+                    href={soc.href}
+                    target={isDirectProtocol ? undefined : '_blank'}
+                    rel={isDirectProtocol ? undefined : 'noopener noreferrer'}
+                    data-cursor="link"
+                    aria-label={soc.label}
+                    title={soc.label}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-hairline bg-ink-900 px-3 font-mono text-xs text-bone transition-all duration-200 hover:border-crimson-500 hover:text-crimson-400"
+                  >
+                    <SocialChannelIcon
+                      iconKey={soc.iconKey}
+                      label={soc.label}
+                      href={soc.href}
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span>{soc.label}</span>
+                  </a>
+                );
+              })}
             </div>
             {footerNav && footerNav.length > 0 && (
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-2">
