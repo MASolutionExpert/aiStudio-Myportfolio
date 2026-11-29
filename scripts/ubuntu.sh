@@ -169,6 +169,33 @@ pick_loopback_port() {
   printf '%s' "$preferred"
 }
 
+run_git() {
+  local repo_owner
+  repo_owner="$(stat -c '%U' "$APP_DIR" 2>/dev/null || echo "root")"
+  if [ "$repo_owner" != "root" ] && id "$repo_owner" >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
+    runuser -u "$repo_owner" -- git -C "$APP_DIR" "$@"
+  else
+    git -c safe.directory="$APP_DIR" -C "$APP_DIR" "$@"
+  fi
+}
+
+detect_apt_mirror() {
+  if curl -4fsSI --max-time 6 "http://deb.debian.org/debian/dists/bookworm/InRelease" >/dev/null 2>&1; then
+    printf ''
+    return 0
+  fi
+  for candidate in \
+    "https://deb.debian.org/debian" \
+    "https://mirrors.edge.kernel.org/debian" \
+    "http://ftp.de.debian.org/debian"; do
+    if curl -4fsSI --max-time 6 "${candidate}/dists/bookworm/InRelease" >/dev/null 2>&1; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  printf ''
+}
+
 ask_tty() {
   local prompt="$1"
   local default_val="$2"
@@ -365,6 +392,16 @@ if [ "$MODE" = "install" ]; then
   if [ -n "$ADMIN_PASS_IN" ]; then
     upsert_env_var "ADMIN_BOOTSTRAP_PASSWORD" "$ADMIN_PASS_IN" "$ENV_FILE"
   fi
+  upsert_env_var "DOCKER_BUILD_NETWORK" "host" "$ENV_FILE"
+
+  EXISTING_MIRROR="$(read_env_var APT_MIRROR "$ENV_FILE")"
+  if [ -z "$EXISTING_MIRROR" ]; then
+    DETECTED_MIRROR="$(detect_apt_mirror)"
+    if [ -n "$DETECTED_MIRROR" ]; then
+      log "deb.debian.org HTTP slow/unreachable; using mirror ${DETECTED_MIRROR} for Docker build."
+      upsert_env_var "APT_MIRROR" "$DETECTED_MIRROR" "$ENV_FILE"
+    fi
+  fi
 
   log "Validating docker-compose.yml and starting containers (bound to 127.0.0.1:${HOST_PORT_VAL})..."
   docker compose --env-file "$ENV_FILE" config --quiet
@@ -441,11 +478,13 @@ else
   remove_env_var "COMPOSE_FILE" "$ENV_FILE"
 
   if [ -z "$TARGET_BRANCH" ]; then
-    TARGET_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")"
+    TARGET_BRANCH="$(run_git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")"
     if [ "$TARGET_BRANCH" = "HEAD" ] || [ -z "$TARGET_BRANCH" ]; then
       TARGET_BRANCH="main"
     fi
   fi
+
+  upsert_env_var "DOCKER_BUILD_NETWORK" "host" "$ENV_FILE"
 
   HOST_PORT_VAL="$(read_env_var HOST_PORT "$ENV_FILE")"
   HOST_PORT_VAL="${HOST_PORT_VAL:-3000}"
@@ -457,9 +496,9 @@ else
   fi
 
   log "Pulling latest code from origin/${TARGET_BRANCH}..."
-  git fetch origin "$TARGET_BRANCH"
-  git checkout "$TARGET_BRANCH"
-  git pull --ff-only origin "$TARGET_BRANCH"
+  run_git fetch origin "$TARGET_BRANCH"
+  run_git checkout "$TARGET_BRANCH"
+  run_git pull --ff-only origin "$TARGET_BRANCH"
 
   log "Rebuilding unified docker-compose.yml stack (keeping .env, volumes & SSL certs)..."
   docker compose --env-file "$ENV_FILE" up -d --build --remove-orphans
@@ -470,7 +509,7 @@ else
     nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
   fi
 
-  COMMIT_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
+  COMMIT_SHA="$(run_git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
   log "Updated cleanly on '${TARGET_BRANCH}' (${COMMIT_SHA}) — ${HEALTH_JSON}"
   if [ -n "$DOMAIN_VAL" ]; then
     log "Site URL: https://${DOMAIN_VAL}"
