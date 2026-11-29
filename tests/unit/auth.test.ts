@@ -2,9 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   ADMIN_SESSION_COOKIE,
   authConfig,
+  claimInitialAdmin,
+  getAdminBootstrapState,
   hashPassword,
+  requireAdmin,
   verifyPassword,
 } from '@/src/core/auth';
+import { db } from '@/src/lib/db';
 import {
   hmacDigest,
   safeEqual,
@@ -71,5 +75,61 @@ describe('Auth & OWASP ASVS 5.0.0 Security Primitives', () => {
     expect(isSafeHref('//evil.example.com/phish')).toBe(false);
 
     expect(sanitizeSlug('  My Custom Page!! 2026  ')).toBe('my-custom-page-2026');
+  });
+
+  it('supports atomic one-time first-run admin claim and locks once an admin exists', async () => {
+    const existingCount = await db.adminUser.count();
+    if (existingCount > 0) {
+      const state = await getAdminBootstrapState();
+      expect(state.hasAdmin).toBe(true);
+      const blocked = await claimInitialAdmin({
+        username: 'attacker',
+        email: 'attacker@example.com',
+        name: 'Attacker',
+        password: 'StrongPassword123!',
+      });
+      expect(blocked.success).toBe(false);
+      return;
+    }
+
+    const beforeState = await getAdminBootstrapState();
+    expect(beforeState.hasAdmin).toBe(false);
+
+    const testIp = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+    const firstAttempt = await claimInitialAdmin(
+      {
+        username: 'test_admin_claim',
+        email: 'test-claim@example.com',
+        name: 'Test Claim Admin',
+        password: 'VeryStrongPassword#2026',
+      },
+      { ip: testIp }
+    );
+    expect(firstAttempt.success).toBe(true);
+    expect(firstAttempt.token).toBeTruthy();
+
+    try {
+      const session = await requireAdmin(firstAttempt.token);
+      expect(session?.username).toBe('test_admin_claim');
+      expect(session?.role).toBe('ADMIN');
+
+      const secondAttempt = await claimInitialAdmin(
+        {
+          username: 'second_admin',
+          email: 'second@example.com',
+          name: 'Second Admin',
+          password: 'AnotherStrongPassword#2026',
+        },
+        { ip: testIp }
+      );
+      expect(secondAttempt.success).toBe(false);
+    } finally {
+      await db.auditEvent.deleteMany({
+        where: { actorLabel: 'Admin:test_admin_claim' },
+      });
+      await db.adminUser.deleteMany({
+        where: { username: 'test_admin_claim' },
+      });
+    }
   });
 });

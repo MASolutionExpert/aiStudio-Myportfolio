@@ -37,6 +37,26 @@ const mediaCdnOrigin = (() => {
   }
 })();
 
+function buildAllowedServerActionOrigins(): string[] {
+  const origins = new Set<string>(['localhost:3000', '127.0.0.1:3000']);
+
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      origins.add(new URL(appUrl).host);
+    } catch {
+      // Ignore malformed APP_URL at build time
+    }
+  }
+
+  if (process.env.NODE_ENV !== 'production' || appUrl?.includes('.run.app')) {
+    origins.add('*.run.app');
+    origins.add('*.googleusercontent.com');
+  }
+
+  return Array.from(origins);
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -45,6 +65,11 @@ const nextConfig: NextConfig = {
   },
   typescript: {
     ignoreBuildErrors: false,
+  },
+  experimental: {
+    serverActions: {
+      allowedOrigins: buildAllowedServerActionOrigins(),
+    },
   },
   images: {
     formats: ['image/avif', 'image/webp'],

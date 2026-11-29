@@ -27,19 +27,24 @@ if (!dbUrl.startsWith('file:')) {
 
 const env = { ...process.env, DATABASE_URL: dbUrl };
 
+const prismaBin = path.resolve(cwd, 'node_modules/.bin/prisma');
+const tsxBin = path.resolve(cwd, 'node_modules/.bin/tsx');
+const prismaCmd = fs.existsSync(prismaBin) ? `"${prismaBin}"` : 'npx --no-install prisma';
+const tsxCmd = fs.existsSync(tsxBin) ? `"${tsxBin}"` : 'npx --no-install tsx';
+
 const generatedSchemaPath = path.resolve(cwd, 'node_modules/.prisma/client/schema.prisma');
 const needsGenerate =
   !fs.existsSync(generatedSchemaPath) ||
   !fs.readFileSync(generatedSchemaPath, 'utf8').includes('provider = "sqlite"');
 
 if (needsGenerate) {
-  execSync('npx prisma generate', { stdio: 'inherit', env });
+  execSync(`${prismaCmd} generate`, { stdio: 'inherit', env });
 }
 
 const MAX_ATTEMPTS = 4;
 for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
   try {
-    execSync('npx prisma migrate deploy', { stdio: 'pipe', env, encoding: 'utf8' });
+    execSync(`${prismaCmd} migrate deploy`, { stdio: 'pipe', env, encoding: 'utf8' });
     break;
   } catch (err) {
     const stderr = String(err?.stderr || '');
@@ -54,4 +59,9 @@ for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     if (stderr) process.stderr.write(stderr);
     throw err;
   }
+}
+
+const resumePath = path.join(storageDir, 'documents', 'resume-mohammadreza-alborzi.pdf');
+if (!fs.existsSync(resumePath) && fs.existsSync(path.resolve(cwd, 'scripts/seed.ts'))) {
+  execSync(`${tsxCmd} scripts/seed.ts`, { stdio: 'inherit', env });
 }

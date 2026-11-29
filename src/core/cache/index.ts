@@ -104,12 +104,17 @@ export class CacheService {
   private readonly memory = new InMemoryLruCache(600);
   private readonly defaultTtl: number;
 
-  constructor(redisUrl: string = env.REDIS_URL, defaultTtl: number = env.CACHE_TTL) {
+  constructor(
+    redisUrl: string = env.REDIS_URL,
+    defaultTtl: number = env.CACHE_TTL,
+    redisPassword: string = env.REDIS_PASSWORD
+  ) {
     this.defaultTtl = defaultTtl;
 
     if (redisUrl && env.NODE_ENV !== 'test') {
       try {
         this.redis = new Redis(redisUrl, {
+          ...(redisPassword ? { password: redisPassword } : {}),
           lazyConnect: true,
           maxRetriesPerRequest: 1,
           connectTimeout: 1200,

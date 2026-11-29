@@ -4,10 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0-pre] — Staging (`develop`)
+## [0.2.0] — Unified Portfolio CMS, Network Channels & Single Docker DevOps
 ### Added
-- Automated Pre-Release staging pipeline (`prerelease.yml`) targeting `develop` with GHCR `:prerelease` tagging and QA release checklist.
-- Automated Dependabot updates (npm & GitHub Actions) targeting `develop`, plus PR template and `CODEOWNERS`.
+- **Admin CMS Network Channels Editor:** Full CRUD management for social/contact channels with official brand vector icons (`github`, `linkedin`, `telegram`, `whatsapp`, `email`, `x`, `instagram`, `youtube`, `website`), plus footer cleanup removing the legacy static `DIRECT INQUIRIES` column.
+- **Reliable JSON Admin Auth Endpoints:** Dedicated `/api/admin/auth/login`, `/setup`, and `/logout` routes for clean client auth handling under reverse proxies and iframes.
+- **Unified Single Docker Architecture & `scripts/ubuntu.sh`:** Single `docker-compose.yml` compatible identically with Ubuntu Server (`sudo bash scripts/ubuntu.sh` / `update`) and Coolify GUI deployments.
+- **CI/CD Pipelines:** Automated `ci.yml`, `prerelease.yml` (`develop`), and `release.yml` (`main`) workflows with GHCR container tagging and Coolify webhook support.
+### Removed
+- Consolidated redundant documentation and scripts into a lean, lightweight repository layout.
 
 ## [0.1.0] — Initial Stable Production Baseline (`main`)
 ### Added

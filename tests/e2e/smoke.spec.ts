@@ -86,12 +86,14 @@ test.describe('Healthz & Smoke Suite (V2)', () => {
     expect(response.headers()['cache-control']).toContain('immutable');
   });
 
-  test('GET /admin/login returns 200 and renders Portfolio Admin CMS login', async ({ request }) => {
+  test('GET /admin/login returns 200 and renders Portfolio Admin CMS login or first-run setup', async ({ request }) => {
     const response = await request.get('http://127.0.0.1:3000/admin/login');
     expect(response.status()).toBe(200);
     const html = await response.text();
     expect(html).toContain('Portfolio Admin CMS');
-    expect(html).toContain('Sign In to CMS');
+    expect(
+      html.includes('Sign In to CMS') || html.includes('Create Admin')
+    ).toBe(true);
   });
 
   test('GET /admin without session redirects to /admin/login', async ({ request }) => {
