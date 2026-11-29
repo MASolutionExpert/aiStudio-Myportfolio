@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — 2026-11-29 — Interactive `portfolio-deploy` Console & Private Repo Automation
+### Added
+- **Interactive Cherry Deploy Console (`scripts/ubuntu.sh` / `portfolio-deploy`):** Replaced plain CLI flow with a Songbird-inspired interactive menu automatically installed globally to `/usr/local/bin/portfolio-deploy`, featuring guided Install, Private GitHub Update, Service Restart, Settings Editor (`.env`), Database & Backup/Restore menu, Mirrors/Network/SSL menu, Live Logs viewer, System Health & Port Binding audit, and Safe Uninstall.
+- **Private Repository Clone & Credential Assistant:** Supports one-time SSH Deploy Key generation/verification as well as Fine-Grained PAT HTTPS cloning and owner-safe updates (`run_git`).
+- **Zero-Hang VPS Hardening:** Added IPv4-enforced host APT flags with timeouts/retries, automatic `APT_MIRROR` detection, `DOCKER_BUILD_NETWORK=host`, and low-RAM (`<2.4 GB`) 2 GB swapfile safeguard.
+- **Updated `README.md`:** Step-by-step Private Repo setup guides for both Ubuntu (`portfolio-deploy`) and Coolify (`docker-compose.yml` + Traefik).
+
 ## [0.2.2] — 2026-11-29 — Docker apt-get IPv4/Mirror Resilience & Private Repo Deployment
 ### Fixed
 - **Eliminated `apt-get` Hangs During Docker Builds (`Dockerfile`):** Removed redundant `apt-get` runs from `deps` and `builder` stages, replaced `curl` healthcheck with native Node `fetch()`, enforced `Acquire::ForceIPv4=true` with short timeouts + retries, and added `DOCKER_BUILD_NETWORK=host` + automatic `APT_MIRROR` detection in `scripts/ubuntu.sh`.

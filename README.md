@@ -3,19 +3,18 @@
 Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — packaged in **one unified Docker Compose architecture (`Dockerfile` + `docker-compose.yml`)** for **private GitHub repository** deployment on both **Ubuntu Server (Nginx + Let's Encrypt SSL)** and **Coolify (Traefik + SSL)**.
 
 Port `3000` is **never** exposed publicly to the internet in production:
-- **Method 1 (Ubuntu Server):** Container binds privately to `127.0.0.1`, while **Nginx** serves your custom domain on ports `80` / `443` with automatic **Let's Encrypt SSL**.
-- **Method 2 (Coolify):** Container exposes port `3000` internally on Docker's network (`SERVICE_URL_APP_3000`), while **Traefik** serves your custom domain on ports `80` / `443` with automatic **Let's Encrypt SSL**.
+- **Method 1 (Ubuntu Server):** Interactive **`portfolio-deploy`** console (`scripts/ubuntu.sh`) binds containers privately to `127.0.0.1`, configures **Nginx** + **Let's Encrypt SSL** (`80/443`), and gives you one-click updates, WAL-safe backups/restore, live logs, mirror selection, and health checks.
+- **Method 2 (Coolify):** Uses the exact same `docker-compose.yml` (`expose: ["3000"]` + `SERVICE_URL_APP_3000`), while **Traefik** routes your custom domain on ports `80/443` with automatic **Let's Encrypt SSL**.
 
 ---
 
-## Method 1: Ubuntu Server Deployment (Private Repo + Nginx + Auto SSL)
+## Method 1: Ubuntu Server Deployment (Interactive `portfolio-deploy` Console)
 
 Works on any fresh Ubuntu `22.04` / `24.04` VPS. Point your domain's `A` record to your server IP first.
 
-### Step 1 — Authorize Server to Clone This Private Repository
-Choose **Option A (SSH Deploy Key — Recommended)** or **Option B (Fine-Grained PAT)**.
+### Quick Start (Choose Option A or Option B for Private Repo)
 
-#### Option A: SSH Deploy Key (One-Time Setup)
+#### Option A — Clone with SSH Deploy Key *(Recommended)*
 ```bash
 ssh-keygen -t ed25519 -C "ubuntu-portfolio-deploy" -f ~/.ssh/github_portfolio -N ""
 cat <<'EOF' >> ~/.ssh/config
@@ -28,51 +27,55 @@ EOF
 chmod 600 ~/.ssh/config
 cat ~/.ssh/github_portfolio.pub
 ```
-1. Copy the printed public key.
-2. In GitHub: open `MASolutionExpert/aiStudio-Myportfolio` → **Settings → Deploy keys → Add deploy key** → paste key (Read-only access is enough) → **Add key**.
-3. Clone via SSH:
+1. Copy the printed public key and add it in GitHub: **`MASolutionExpert/aiStudio-Myportfolio` → Settings → Deploy keys → Add deploy key** *(Read-only is enough)*.
+2. Clone and open the interactive deploy console:
    ```bash
    git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git
    cd aiStudio-Myportfolio
+   sudo bash scripts/ubuntu.sh
    ```
 
-#### Option B: HTTPS with Fine-Grained Personal Access Token
-1. In GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, create a token scoped to `aiStudio-Myportfolio` with **Contents: Read-only**.
-2. Configure git credential cache and clone:
+#### Option B — One-Command Bootstrap with Fine-Grained PAT *(No manual `git clone` needed)*
+1. In GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, create a token scoped **only** to `aiStudio-Myportfolio` with **Contents: Read-only**.
+2. Run on your Ubuntu server (replace `YOUR_GITHUB_PAT`):
    ```bash
-   git config --global credential.helper store
-   git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
-   # Enter your GitHub username and paste the token as password when prompted
-   cd aiStudio-Myportfolio
+   curl -fsSL -H "Authorization: Bearer YOUR_GITHUB_PAT" \
+     https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/ubuntu.sh \
+     -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh && rm -f /tmp/portfolio-install.sh
    ```
+   Choose **`1) Install / Reconfigure Portfolio`** — the wizard asks where to install (`/opt/portfolio`), lets you authenticate via **SSH Deploy Key** *(auto-generated)* or **Fine-Grained PAT**, clones the private repo, and configures everything automatically.
 
-### Step 2 — Run Automated Installer (Docker + Nginx + SSL)
+---
+
+### What `portfolio-deploy` Does Automatically
+Once started, **`portfolio-deploy`** is installed globally to `/usr/local/bin/portfolio-deploy`, so you can reopen the interactive console anytime from **any directory** simply by running:
+
 ```bash
-sudo bash scripts/ubuntu.sh
+portfolio-deploy
 ```
 
-The installer automatically:
-1. Installs Docker Engine, Docker Compose v2, **Nginx**, and **Certbot (`python3-certbot-nginx`)**.
-2. Asks for your **Domain Name** (e.g. `portfolio.example.com`), optional `www.` alias, **Email** (SSL + Admin), and **Admin Username / Password**.
-3. Generates `SESSION_SECRET` & `REDIS_PASSWORD`, sets `DOCKER_BUILD_NETWORK=host` (and auto-detects a fast `APT_MIRROR` if `deb.debian.org` is throttled).
-4. Builds & starts containers bound strictly to `127.0.0.1`.
-5. Configures `/etc/nginx/sites-available/<domain>.conf` (`32MB` uploads, unbuffered Range streaming, forwarded headers) and obtains a **Let's Encrypt SSL certificate** on `80/443`.
+**Interactive Console Features (`0-9`):**
+1. **📥 Install / Reconfigure Portfolio:**
+   - Checks memory & offers a **2 GB swapfile** on low-RAM VPSs (`<2.4 GB`) so `next build` never stalls or OOM-freezes.
+   - Installs Docker Engine, Compose v2, Nginx, Certbot, UFW, and SQLite3 using **IPv4-forced APT with timeouts** (prevents `apt-get` IPv6 hangs).
+   - Prompts cleanly for **Domain Name** (verifies DNS A record against server IP), optional `www.`, **SSL Mode** (`Let's Encrypt`, `Custom TLS cert files`, or `HTTP only`), **Email**, and **Admin Username / Password**.
+   - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, enables `DOCKER_BUILD_NETWORK=host`, auto-detects a fast `APT_MIRROR` if `deb.debian.org` HTTP is throttled, builds containers bound strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered Range streaming), opens UFW `22/80/443`, and issues SSL.
+2. **🔄 Update from Private GitHub:** Fetches `origin/main` (or `develop`) using the repo owner's SSH key / Git credentials, takes a **WAL-safe SQLite + media backup**, pulls commits, syncs `portfolio-deploy`, rebuilds containers, and verifies `/api/readyz` with **zero data loss**.
+3. **♻️ Restart Containers & Reload Nginx:** Clean restart + readiness probe.
+4. **⚙️ Edit Settings (`.env`):** Guided setting editor or `nano`/`vi` with automatic container apply and Nginx SSL-preserving port updates.
+5. **🗃️ Database & Backups Menu:** Inspect SQLite table counts & media disk usage, create SHA-256 verified backups in `./backups/`, verify integrity, restore from an archive cleanly, or run migrations/seed.
+6. **🌐 Mirrors, Network & SSL Menu:** Re-probe fastest Debian `APT_MIRROR`, toggle `DOCKER_BUILD_NETWORK`, renew/issue Let's Encrypt SSL, or add 2 GB swap.
+7. **📋 Logs Menu:** View installer log (`/var/log/portfolio-deploy.log`), Next.js app logs, **live follow (`Ctrl+C` returns cleanly to menu)**, Redis logs, and Nginx access/error logs.
+8. **🩺 System Health & Diagnostics:** Live `/api/healthz`, `/api/readyz`, HTTPS probe, listening port audit (confirms `:3000` is NOT public), SSL expiry dates, and RAM/disk usage.
+9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before touching persistent volumes).
 
-#### Alternative: Manual `./.env` Setup (Zero Prompts)
+#### Direct CLI Mode (Optional / Automation)
 ```bash
-cp .env.example .env
-nano .env   # Set DOMAIN=yourdomain.com, APP_URL=https://yourdomain.com, ADMIN_BOOTSTRAP_USERNAME, ADMIN_BOOTSTRAP_EMAIL
-sudo bash scripts/ubuntu.sh --non-interactive
+sudo bash scripts/ubuntu.sh install                   # Direct guided install
+sudo bash scripts/ubuntu.sh install --non-interactive # Unattended install reading ./.env
+sudo bash scripts/ubuntu.sh update                    # Direct zero-downtime update
+sudo bash scripts/ubuntu.sh update --branch develop   # Update from staging pre-release branch
 ```
-
-### Verify & Update on Ubuntu Server
-- Verify live site: `curl -s https://yourdomain.com/api/readyz`
-- Update cleanly after pushing changes to GitHub (automatically uses your repo owner's SSH Deploy Key / git credentials, backs up SQLite + media, pulls commits, rebuilds while keeping `.env`, volumes, Nginx & SSL intact):
-  ```bash
-  cd aiStudio-Myportfolio
-  sudo bash scripts/ubuntu.sh update
-  ```
-  *(Use `sudo bash scripts/ubuntu.sh update --branch develop` for staging.)*
 
 ---
 
@@ -90,7 +93,7 @@ Choose either method in Coolify (`+ New Resource`):
   2. Copy Coolify's generated public SSH key → add it in GitHub repo **Settings → Deploy keys**.
   3. Paste the **SSH URL**: `git@github.com:MASolutionExpert/aiStudio-Myportfolio.git`.
 
-Then configure:
+Configure:
 - **Build Pack:** `Docker Compose` (`/docker-compose.yml`)
 - **Branch:** `main` *(Production)* or `develop` *(Staging)*
 
@@ -136,7 +139,7 @@ npm run deploy:verify           # Runs typecheck, lint, vitest, and production b
 
 ---
 
-## Local Development & Backups
+## Local Development & Verification
 
 **Prerequisites:** Node.js `22.x` LTS + `npm` `10+`.
 
