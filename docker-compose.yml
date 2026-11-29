@@ -2,12 +2,10 @@
 # Unified Production Docker Compose Stack — Portfolio & Lightweight CMS
 #
 # Single unified architecture compatible with:
-#   - Ubuntu Server (`sudo bash scripts/ubuntu.sh` / `docker compose up -d --build`)
-#   - Coolify (`GitHub Repository -> Build Pack: Docker Compose`)
-#
-# Services:
-#   - app   : Next.js 15 + Prisma ORM (SQLite WAL) + Persistent Media + CMS
-#   - redis : Internal-only ephemeral cache & rate-limiter (NO public port)
+#   - Method 1 (Ubuntu Server): `sudo bash scripts/ubuntu.sh`
+#     -> Binds app to 127.0.0.1:3000 ONLY + sets up Nginx & Let's Encrypt SSL (80/443)
+#   - Method 2 (Coolify): GitHub -> Build Pack: Docker Compose
+#     -> Traefik automatically routes your domain (80/443 SSL) to exposed port 3000
 # =============================================================================
 
 services:
@@ -22,7 +20,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: ${PORT:-3000}
-      APP_URL: ${APP_URL:-http://localhost:3000}
+      APP_URL: ${APP_URL:-${SERVICE_URL_APP_3000:-http://localhost:3000}}
       DATABASE_URL: ${DATABASE_URL:-file:/data/database/portfolio.sqlite}
       STORAGE_ROOT: ${STORAGE_ROOT:-/data/storage}
       REDIS_URL: redis://redis:6379
@@ -35,8 +33,10 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
       MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
       UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
+    # Bound ONLY to localhost loopback (never exposed publicly on 0.0.0.0:3000).
+    # Host Nginx (Ubuntu) proxies https://domain -> 127.0.0.1:3000; Coolify Traefik uses expose:3000.
     ports:
-      - "${HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${HOST_PORT:-3000}:3000"
     expose:
       - "3000"
     volumes:

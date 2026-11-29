@@ -40,16 +40,26 @@ const mediaCdnOrigin = (() => {
 function buildAllowedServerActionOrigins(): string[] {
   const origins = new Set<string>(['localhost:3000', '127.0.0.1:3000']);
 
-  const appUrl = process.env.APP_URL?.trim();
-  if (appUrl) {
+  for (const rawUrl of [
+    process.env.APP_URL,
+    process.env.SERVICE_URL_APP_3000,
+    process.env.SERVICE_URL_APP,
+  ]) {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) continue;
     try {
-      origins.add(new URL(appUrl).host);
+      origins.add(new URL(trimmed).host);
     } catch {
-      // Ignore malformed APP_URL at build time
+      // Ignore malformed URL at build time
     }
   }
 
-  if (process.env.NODE_ENV !== 'production' || appUrl?.includes('.run.app')) {
+  const fqdn = process.env.SERVICE_FQDN_APP?.trim();
+  if (fqdn) {
+    origins.add(fqdn);
+  }
+
+  if (process.env.NODE_ENV !== 'production' || process.env.APP_URL?.includes('.run.app')) {
     origins.add('*.run.app');
     origins.add('*.googleusercontent.com');
   }
@@ -68,6 +78,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     serverActions: {
+      bodySizeLimit: '30mb',
       allowedOrigins: buildAllowedServerActionOrigins(),
     },
   },
