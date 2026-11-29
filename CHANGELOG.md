@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] — 2026-11-29 — Docker apt-get IPv4/Mirror Resilience & Private Repo Deployment
+### Fixed
+- **Eliminated `apt-get` Hangs During Docker Builds (`Dockerfile`):** Removed redundant `apt-get` runs from `deps` and `builder` stages, replaced `curl` healthcheck with native Node `fetch()`, enforced `Acquire::ForceIPv4=true` with short timeouts + retries, and added `DOCKER_BUILD_NETWORK=host` + automatic `APT_MIRROR` detection in `scripts/ubuntu.sh`.
+- **Private GitHub Repository Support:** Updated `scripts/ubuntu.sh` to execute Git operations as the repository owner (`runuser`) so SSH Deploy Keys work cleanly under `sudo`, and updated `README.md` with step-by-step Private Repo setup guides for Ubuntu (SSH Deploy Key / Fine-Grained PAT) and Coolify (GitHub App / Deploy Key).
+
 ## [0.2.1] — 2026-11-29 — Domain HTTPS, Nginx + Certbot & Coolify Traefik Auto-Routing
 ### Changed
 - **Zero Public `:3000` Exposure:** Bound container host port strictly to `127.0.0.1:${HOST_PORT:-3000}:3000` in `docker-compose.yml` so port `3000` is never exposed on public interfaces.
