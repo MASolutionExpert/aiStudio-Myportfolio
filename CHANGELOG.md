@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — 2026-11-29 — Domain HTTPS, Nginx + Certbot & Coolify Traefik Auto-Routing
+### Changed
+- **Zero Public `:3000` Exposure:** Bound container host port strictly to `127.0.0.1:${HOST_PORT:-3000}:3000` in `docker-compose.yml` so port `3000` is never exposed on public interfaces.
+- **Automated Ubuntu Nginx + Let's Encrypt SSL (`scripts/ubuntu.sh`):** Installer now prompts for your custom domain, installs `nginx` and `certbot`, configures reverse-proxy headers + `32MB` uploads + unbuffered Range streaming, opens ports `80/443`, and issues HTTPS SSL certificates automatically.
+- **Coolify Traefik Auto-Routing:** Wired `${SERVICE_URL_APP_3000}` and `SERVICE_FQDN_APP` across `docker-compose.yml` and `next.config.ts` so setting a domain in Coolify UI configures Traefik TLS and Server Action origins automatically.
+
 ## [0.2.0] — Unified Portfolio CMS, Network Channels & Single Docker DevOps
 ### Added
 - **Admin CMS Network Channels Editor:** Full CRUD management for social/contact channels with official brand vector icons (`github`, `linkedin`, `telegram`, `whatsapp`, `email`, `x`, `instagram`, `youtube`, `website`), plus footer cleanup removing the legacy static `DIRECT INQUIRIES` column.

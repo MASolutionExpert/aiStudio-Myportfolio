@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Unified Ubuntu Server Installer & Zero-Data-Loss Updater
-# Runs the exact same `docker-compose.yml` architecture used by Coolify.
+# Runs the exact same `docker-compose.yml` used by Coolify, binds the app
+# strictly to 127.0.0.1 (no public :3000), and configures Nginx + Let's Encrypt
+# HTTPS on ports 80/443 automatically for your custom domain.
 #
 # Usage:
 #   Install (interactive):     sudo bash scripts/ubuntu.sh
@@ -43,9 +45,9 @@ while [ "$#" -gt 0 ]; do
     --help|-h)
       cat <<'EOF'
 Usage:
-  sudo bash scripts/ubuntu.sh                  Interactive install (Docker + .env + start)
-  sudo bash scripts/ubuntu.sh --non-interactive Non-interactive install using ./.env or defaults
-  sudo bash scripts/ubuntu.sh update           Backup SQLite/media, git pull, rebuild & verify
+  sudo bash scripts/ubuntu.sh                  Guided install (Docker + Nginx + Let's Encrypt SSL)
+  sudo bash scripts/ubuntu.sh --non-interactive Non-interactive install reading ./.env
+  sudo bash scripts/ubuntu.sh update           Backup DB/media, git pull, rebuild & verify HTTPS
   sudo bash scripts/ubuntu.sh update -b develop Update tracking the develop pre-release branch
 EOF
       exit 0
@@ -119,12 +121,52 @@ remove_env_var() {
   chmod 600 "$file"
 }
 
-detect_server_ip() {
+detect_public_ip() {
   local ip=""
-  if command -v hostname >/dev/null 2>&1; then
+  ip="$(curl -4fsS --max-time 4 https://api.ipify.org 2>/dev/null || true)"
+  if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then
     ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
   fi
-  printf '%s' "${ip:-127.0.0.1}"
+  printf '%s' "${ip:-YOUR_SERVER_IP}"
+}
+
+normalize_domain() {
+  local raw="$1"
+  raw="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  raw="${raw#http://}"
+  raw="${raw#https://}"
+  raw="${raw%%/*}"
+  raw="${raw%%:*}"
+  printf '%s' "$raw"
+}
+
+validate_domain() {
+  local dom="$1"
+  [ -n "$dom" ] || return 1
+  if printf '%s' "$dom" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
+    return 1
+  fi
+  if [ "$dom" = "localhost" ]; then
+    return 1
+  fi
+  printf '%s' "$dom" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+}
+
+pick_loopback_port() {
+  local preferred="${1:-3000}"
+  if ! command -v ss >/dev/null 2>&1; then
+    printf '%s' "$preferred"
+    return 0
+  fi
+  local p="$preferred"
+  while [ "$p" -le 3050 ]; do
+    if ! ss -tln 2>/dev/null | grep -qE "[:.]${p}[[:space:]]"; then
+      printf '%s' "$p"
+      return 0
+    fi
+    p=$((p + 1))
+  done
+  printf '%s' "$preferred"
 }
 
 ask_tty() {
@@ -157,11 +199,42 @@ ask_secret_tty() {
   printf '%s' "$result"
 }
 
-wait_for_readyz() {
+write_nginx_http_config() {
+  local conf_path="$1"
+  local server_names="$2"
+  local host_port="$3"
+  cat > "$conf_path" <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${server_names};
+
+    server_tokens off;
+    client_max_body_size 32m;
+
+    location / {
+        proxy_pass http://127.0.0.1:${host_port};
+        proxy_http_version 1.1;
+        proxy_set_header Host \$http_host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header X-Forwarded-Host \$http_host;
+        proxy_set_header X-Forwarded-Port \$server_port;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+}
+EOF
+}
+
+wait_for_local_readyz() {
   local host_port="$1"
   local ready_url="http://127.0.0.1:${host_port}/api/readyz"
   local health_url="http://127.0.0.1:${host_port}/api/healthz"
-  log "Waiting for readiness at ${ready_url} ..."
+  log "Waiting for application readiness on 127.0.0.1:${host_port} ..."
   for _ in $(seq 1 40); do
     if curl -fsS "$ready_url" 2>/dev/null | grep -q '"status":"ready"'; then
       HEALTH_JSON="$(curl -fsS "$health_url" 2>/dev/null || echo '{}')"
@@ -178,10 +251,10 @@ ENV_FILE="$APP_DIR/.env"
 HEALTH_JSON="{}"
 
 if [ "$MODE" = "install" ]; then
-  log "Ensuring Ubuntu prerequisites (curl, git, openssl, ca-certificates)..."
+  log "Installing Ubuntu prerequisites (Docker, Nginx, Certbot SSL, OpenSSL)..."
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq ca-certificates curl git openssl >/dev/null
+  apt-get install -y -qq ca-certificates curl git openssl nginx certbot python3-certbot-nginx >/dev/null
 
   if ! command -v docker >/dev/null 2>&1; then
     log "Installing Docker Engine + Compose v2..."
@@ -203,32 +276,42 @@ if [ "$MODE" = "install" ]; then
   fi
   remove_env_var "COMPOSE_FILE" "$ENV_FILE"
 
-  DETECTED_IP="$(detect_server_ip)"
-  EXISTING_PORT="$(read_env_var HOST_PORT "$ENV_FILE")"
+  PUBLIC_IP="$(detect_public_ip)"
+  EXISTING_DOMAIN="$(read_env_var DOMAIN "$ENV_FILE")"
   EXISTING_URL="$(read_env_var APP_URL "$ENV_FILE")"
+  if [ -z "$EXISTING_DOMAIN" ] && [ -n "$EXISTING_URL" ] && [ "$EXISTING_URL" != "http://localhost:3000" ]; then
+    EXISTING_DOMAIN="$(normalize_domain "$EXISTING_URL")"
+  fi
+
+  EXISTING_PORT="$(read_env_var HOST_PORT "$ENV_FILE")"
   EXISTING_USER="$(read_env_var ADMIN_BOOTSTRAP_USERNAME "$ENV_FILE")"
   EXISTING_EMAIL="$(read_env_var ADMIN_BOOTSTRAP_EMAIL "$ENV_FILE")"
   EXISTING_SECRET="$(read_env_var SESSION_SECRET "$ENV_FILE")"
   EXISTING_REDIS="$(read_env_var REDIS_PASSWORD "$ENV_FILE")"
   EXISTING_PASS="$(read_env_var ADMIN_BOOTSTRAP_PASSWORD "$ENV_FILE")"
 
-  DEFAULT_PORT="${EXISTING_PORT:-3000}"
-  if [ -z "$EXISTING_URL" ] || [ "$EXISTING_URL" = "http://localhost:3000" ]; then
-    DEFAULT_URL="http://${DETECTED_IP}:${DEFAULT_PORT}"
-  else
-    DEFAULT_URL="$EXISTING_URL"
-  fi
-
+  INCLUDE_WWW="false"
   if [ "$NON_INTERACTIVE" = "false" ] && [ -r /dev/tty ]; then
     printf '\n' >/dev/tty
-    log "Configure environment variables (press Enter to keep [default]):"
-    APP_URL_IN="$(ask_tty "1) Public Site URL (e.g. https://yourdomain.com or http://${DETECTED_IP}:3000)" "$DEFAULT_URL")"
-    HOST_PORT_IN="$(ask_tty "2) Host Port" "$DEFAULT_PORT")"
-    if ! printf '%s' "$HOST_PORT_IN" | grep -Eq '^[0-9]+$' || [ "$HOST_PORT_IN" -lt 1 ] || [ "$HOST_PORT_IN" -gt 65535 ]; then
-      fail "Invalid port number: $HOST_PORT_IN"
+    log "Configure your domain, SSL email, and Admin account:"
+    DOMAIN_RAW="$(ask_tty "1) Domain Name pointed to this server (${PUBLIC_IP}), e.g. portfolio.example.com" "$EXISTING_DOMAIN")"
+    DOMAIN_VAL="$(normalize_domain "$DOMAIN_RAW")"
+    if ! validate_domain "$DOMAIN_VAL"; then
+      fail "A valid domain name (e.g. portfolio.example.com) is required for Nginx & SSL setup."
     fi
-    ADMIN_USER_IN="$(ask_tty "3) Admin Username" "${EXISTING_USER:-admin}")"
-    ADMIN_EMAIL_IN="$(ask_tty "4) Admin Email" "${EXISTING_EMAIL:-miladalefbusiness@gmail.com}")"
+
+    case "$DOMAIN_VAL" in
+      www.*) ;;
+      *)
+        WWW_REPLY="$(ask_tty "2) Also configure www.${DOMAIN_VAL} in Nginx & SSL? (y/N)" "N")"
+        case "$WWW_REPLY" in
+          [Yy]*) INCLUDE_WWW="true" ;;
+        esac
+        ;;
+    esac
+
+    ADMIN_EMAIL_IN="$(ask_tty "3) Email (used for Let's Encrypt SSL + Admin)" "${EXISTING_EMAIL:-miladalefbusiness@gmail.com}")"
+    ADMIN_USER_IN="$(ask_tty "4) Admin Username" "${EXISTING_USER:-admin}")"
     ADMIN_PASS_IN="$EXISTING_PASS"
     if [ -z "$EXISTING_PASS" ]; then
       ADMIN_PASS_IN="$(ask_secret_tty "5) Initial Admin Password (min 12 chars, or press Enter to set via /admin/login web UI)")"
@@ -237,14 +320,24 @@ if [ "$MODE" = "install" ]; then
       fi
     fi
   else
-    APP_URL_IN="$DEFAULT_URL"
-    HOST_PORT_IN="$DEFAULT_PORT"
-    ADMIN_USER_IN="${EXISTING_USER:-admin}"
+    DOMAIN_VAL="$(normalize_domain "$EXISTING_DOMAIN")"
+    if ! validate_domain "$DOMAIN_VAL"; then
+      fail "DOMAIN (or https:// APP_URL) must be set to a valid domain in $ENV_FILE before --non-interactive install."
+    fi
     ADMIN_EMAIL_IN="${EXISTING_EMAIL:-miladalefbusiness@gmail.com}"
+    ADMIN_USER_IN="${EXISTING_USER:-admin}"
     ADMIN_PASS_IN="$EXISTING_PASS"
   fi
 
-  APP_URL_IN="${APP_URL_IN%/}"
+  # Pick internal loopback port (bound strictly to 127.0.0.1, never exposed publicly)
+  if [ -n "$EXISTING_PORT" ]; then
+    HOST_PORT_VAL="$EXISTING_PORT"
+  else
+    HOST_PORT_VAL="$(pick_loopback_port 3000)"
+  fi
+
+  APP_URL_VAL="https://${DOMAIN_VAL}"
+
   SESSION_VAL="$EXISTING_SECRET"
   if [ -z "$SESSION_VAL" ] || [ "${#SESSION_VAL}" -lt 32 ]; then
     SESSION_VAL="$(openssl rand -hex 32)"
@@ -259,8 +352,9 @@ if [ "$MODE" = "install" ]; then
 
   upsert_env_var "NODE_ENV" "production" "$ENV_FILE"
   upsert_env_var "PORT" "3000" "$ENV_FILE"
-  upsert_env_var "HOST_PORT" "$HOST_PORT_IN" "$ENV_FILE"
-  upsert_env_var "APP_URL" "$APP_URL_IN" "$ENV_FILE"
+  upsert_env_var "HOST_PORT" "$HOST_PORT_VAL" "$ENV_FILE"
+  upsert_env_var "DOMAIN" "$DOMAIN_VAL" "$ENV_FILE"
+  upsert_env_var "APP_URL" "$APP_URL_VAL" "$ENV_FILE"
   upsert_env_var "DATABASE_URL" "file:/data/database/portfolio.sqlite" "$ENV_FILE"
   upsert_env_var "STORAGE_ROOT" "/data/storage" "$ENV_FILE"
   upsert_env_var "AUTO_SEED" "true" "$ENV_FILE"
@@ -272,20 +366,71 @@ if [ "$MODE" = "install" ]; then
     upsert_env_var "ADMIN_BOOTSTRAP_PASSWORD" "$ADMIN_PASS_IN" "$ENV_FILE"
   fi
 
-  log "Validating docker-compose.yml and starting production stack..."
+  log "Validating docker-compose.yml and starting containers (bound to 127.0.0.1:${HOST_PORT_VAL})..."
   docker compose --env-file "$ENV_FILE" config --quiet
   docker compose --env-file "$ENV_FILE" pull redis >/dev/null 2>&1 || true
   docker compose --env-file "$ENV_FILE" up -d --build --remove-orphans
 
-  wait_for_readyz "$HOST_PORT_IN"
+  wait_for_local_readyz "$HOST_PORT_VAL"
+
+  # Ensure firewall allows HTTP/HTTPS when UFW is enabled
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    log "Opening ports 80 & 443 in UFW firewall..."
+    ufw allow 80/tcp >/dev/null || true
+    ufw allow 443/tcp >/dev/null || true
+  fi
+
+  SERVER_NAMES="$DOMAIN_VAL"
+  CERTBOT_DOMAINS=(-d "$DOMAIN_VAL")
+  if [ "$INCLUDE_WWW" = "true" ]; then
+    SERVER_NAMES="${DOMAIN_VAL} www.${DOMAIN_VAL}"
+    CERTBOT_DOMAINS+=(-d "www.${DOMAIN_VAL}")
+  fi
+
+  NGINX_AVAIL="/etc/nginx/sites-available/${DOMAIN_VAL}.conf"
+  NGINX_ENABLED="/etc/nginx/sites-enabled/${DOMAIN_VAL}.conf"
+
+  if [ -f "/etc/letsencrypt/live/${DOMAIN_VAL}/fullchain.pem" ] && [ -f "$NGINX_AVAIL" ]; then
+    log "Existing SSL & Nginx config detected for ${DOMAIN_VAL}; reloading Nginx..."
+    ln -sf "$NGINX_AVAIL" "$NGINX_ENABLED"
+    nginx -t
+    systemctl enable --now nginx
+    systemctl reload nginx
+    SSL_STATUS="active (https://${DOMAIN_VAL})"
+  else
+    log "Configuring Nginx reverse proxy for ${SERVER_NAMES} -> 127.0.0.1:${HOST_PORT_VAL}..."
+    write_nginx_http_config "$NGINX_AVAIL" "$SERVER_NAMES" "$HOST_PORT_VAL"
+    ln -sf "$NGINX_AVAIL" "$NGINX_ENABLED"
+    rm -f /etc/nginx/sites-enabled/default
+    nginx -t
+    systemctl enable --now nginx
+    systemctl reload nginx
+
+    log "Requesting Let's Encrypt SSL certificate via Certbot..."
+    if certbot --nginx "${CERTBOT_DOMAINS[@]}" \
+      --non-interactive \
+      --agree-tos \
+      --email "$ADMIN_EMAIL_IN" \
+      --redirect; then
+      systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+      SSL_STATUS="active (https://${DOMAIN_VAL})"
+      log "Verifying live HTTPS endpoint at https://${DOMAIN_VAL}/api/readyz ..."
+      curl -fsS --max-time 10 "https://${DOMAIN_VAL}/api/readyz" >/dev/null 2>&1 || warn "HTTPS readyz probe returned non-200; check DNS propagation if just updated."
+    else
+      SSL_STATUS="pending DNS (HTTP ready; run certbot once DNS A record points to ${PUBLIC_IP})"
+      warn "Certbot could not issue SSL yet — ensure DNS A record for ${DOMAIN_VAL} points to ${PUBLIC_IP}."
+      warn "Then run: sudo certbot --nginx -d ${DOMAIN_VAL} --non-interactive --agree-tos -m ${ADMIN_EMAIL_IN} --redirect"
+    fi
+  fi
 
   printf '\n=============================================================================\n'
   printf ' Deployment Complete — Portfolio & Lightweight CMS is LIVE\n'
   printf '=============================================================================\n'
-  printf ' Public URL   : %s\n' "$APP_URL_IN"
-  printf ' Local Bind   : http://%s:%s\n' "$DETECTED_IP" "$HOST_PORT_IN"
-  printf ' Admin Login  : %s/admin/login\n' "$APP_URL_IN"
-  printf ' Health       : %s\n' "$HEALTH_JSON"
+  printf ' Domain URL   : https://%s\n' "$DOMAIN_VAL"
+  printf ' Admin Login  : https://%s/admin/login\n' "$DOMAIN_VAL"
+  printf ' Nginx Config : %s\n' "$NGINX_AVAIL"
+  printf ' SSL Status   : %s\n' "$SSL_STATUS"
+  printf ' Loopback     : 127.0.0.1:%s (private; NOT exposed on public IP)\n' "$HOST_PORT_VAL"
   printf ' Env File     : %s\n' "$ENV_FILE"
   printf ' Update Cmd   : sudo bash %s/scripts/ubuntu.sh update\n' "$APP_DIR"
   printf '=============================================================================\n\n'
@@ -304,6 +449,7 @@ else
 
   HOST_PORT_VAL="$(read_env_var HOST_PORT "$ENV_FILE")"
   HOST_PORT_VAL="${HOST_PORT_VAL:-3000}"
+  DOMAIN_VAL="$(read_env_var DOMAIN "$ENV_FILE")"
 
   if docker compose --env-file "$ENV_FILE" ps --status running --services 2>/dev/null | grep -qx 'app'; then
     log "Taking pre-update WAL SQLite + media backup..."
@@ -315,11 +461,18 @@ else
   git checkout "$TARGET_BRANCH"
   git pull --ff-only origin "$TARGET_BRANCH"
 
-  log "Rebuilding unified docker-compose.yml stack (keeping .env & volumes)..."
+  log "Rebuilding unified docker-compose.yml stack (keeping .env, volumes & SSL certs)..."
   docker compose --env-file "$ENV_FILE" up -d --build --remove-orphans
   docker image prune -f >/dev/null 2>&1 || true
 
-  wait_for_readyz "$HOST_PORT_VAL"
+  wait_for_local_readyz "$HOST_PORT_VAL"
+  if command -v nginx >/dev/null 2>&1; then
+    nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
+  fi
+
   COMMIT_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
-  log "Updated cleanly to '${TARGET_BRANCH}' (${COMMIT_SHA}) — ${HEALTH_JSON}"
+  log "Updated cleanly on '${TARGET_BRANCH}' (${COMMIT_SHA}) — ${HEALTH_JSON}"
+  if [ -n "$DOMAIN_VAL" ]; then
+    log "Site URL: https://${DOMAIN_VAL}"
+  fi
 fi
