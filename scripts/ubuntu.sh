@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.1
+# portfolio-deploy-version: 0.4.2
 # =============================================================================
 # Portfolio Deploy Tool — Interactive Installer, Updater & Operations Console
 #
@@ -48,7 +48,7 @@ SKIP_CLEAR_ON_EXIT="0"
 APP_DIR=""
 ENV_FILE=""
 HEALTH_JSON="{}"
-SCRIPT_VERSION="0.4.1"
+SCRIPT_VERSION="0.4.2"
 TEMP_CLEANUP_FILES=()
 
 cleanup_temp_files() {
@@ -1035,6 +1035,8 @@ wait_for_local_readyz() {
     echo ""
     echo "=== Recent App Logs (last 60 lines) ==="
     compose_cmd logs --tail=60 app 2>&1 || true
+    echo "=== Recent Redis Logs (last 20 lines) ==="
+    compose_cmd logs --tail=20 redis 2>&1 || true
   } > "$diag_tmp"
   cat "$diag_tmp"
   append_file_to_log "$diag_tmp"
@@ -1257,7 +1259,7 @@ install_portfolio() {
 
   if [ -n "$admin_pass" ]; then
     log "Bootstrapping initial administrator account (${admin_user})..."
-    compose_cmd exec -T \
+    compose_cmd exec -T -u 1001:1001 \
       -e ADMIN_BOOTSTRAP_USERNAME="$admin_user" \
       -e ADMIN_BOOTSTRAP_EMAIL="$ssl_email" \
       -e ADMIN_BOOTSTRAP_PASSWORD="$admin_pass" \
@@ -1708,7 +1710,7 @@ db_run_migrations_seed() {
     return 0
   fi
   log "Running Prisma migrate deploy & idempotent seed check..."
-  compose_cmd exec -T app sh -c './node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx scripts/seed.ts'
+  compose_cmd exec -T -u 1001:1001 app sh -c './node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx scripts/seed.ts'
   ok "Migrations and idempotent seed verified."
   press_enter
 }

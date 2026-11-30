@@ -128,28 +128,44 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke-test container boot & /api/readyz
+      - name: Smoke-test Compose stack (App + Redis) & /api/readyz
         env:
           IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
         run: |
           docker pull "$IMAGE_REF"
-          docker run -d --name portfolio-pre-smoke \
-            -e NODE_ENV=production \
-            -e SESSION_SECRET=ci-placeholder-session-secret-32chars \
-            -p 127.0.0.1:3000:3000 \
-            "$IMAGE_REF"
-          trap 'docker logs portfolio-pre-smoke || true; docker rm -f portfolio-pre-smoke || true' EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null | grep -q '"status":"ready"'; then
-              echo "Container /api/readyz smoke test PASSED!"
+          docker tag "$IMAGE_REF" portfolio-app:local
+          cat > .env.smoke <<'EOF'
+          NODE_ENV=production
+          PORT=3000
+          HOST_PORT=3000
+          DOMAIN=portfolio.example.com
+          APP_URL=https://portfolio.example.com
+          SESSION_SECRET=ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD=ci-placeholder-redis-password
+          AUTO_SEED=true
+          EOF
+          cleanup() {
+            docker compose --env-file .env.smoke ps || true
+            docker compose --env-file .env.smoke logs --tail=80 || true
+            docker compose --env-file .env.smoke down -v --remove-orphans || true
+            rm -f .env.smoke
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env.smoke up -d --no-build
+          for i in $(seq 1 45); do
+            READY_JSON="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
+            if printf '%s' "$READY_JSON" | grep -q '"status":"ready"' && printf '%s' "$READY_JSON" | grep -q '"cache":"redis"'; then
+              echo "Compose /api/readyz (with live Redis) smoke test PASSED: $READY_JSON"
               curl -fsS http://127.0.0.1:3000/api/healthz
               echo ""
               curl -fsS -o /dev/null -w "GET / HTTP %{http_code}\n" http://127.0.0.1:3000/
+              timeout 15 docker compose --env-file .env.smoke exec -T -u 1001:1001 app ./node_modules/.bin/tsx scripts/seed.ts
+              echo "Direct seed.ts execution with live Redis exited cleanly!"
               exit 0
             fi
             sleep 2
           done
-          echo "Container failed /api/readyz smoke test!"
+          echo "Docker Compose stack failed /api/readyz smoke test!"
           curl -sS http://127.0.0.1:3000/api/readyz || true
           exit 1
 

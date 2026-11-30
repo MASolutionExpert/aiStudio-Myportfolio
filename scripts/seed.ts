@@ -11,6 +11,7 @@ import {
 } from '../src/modules/content/repository';
 import { DEFAULT_HEADER_NAV, DEFAULT_FOOTER_NAV } from '../src/modules/navigation/repository';
 import { storage } from '../src/core/storage';
+import { cacheService } from '../src/core/cache';
 
 async function main() {
   console.log('[seed] Initializing SQLite WAL pragmas and persistent storage layout...');
@@ -239,11 +240,20 @@ async function main() {
   console.log(`[seed] Completed successfully. Admin bootstrap status: ${bootstrapResult.status}`);
 }
 
+async function shutdown(): Promise<void> {
+  await Promise.allSettled([
+    prisma.$disconnect(),
+    cacheService.disconnect(),
+  ]);
+}
+
 main()
-  .catch((err) => {
-    console.error('[seed] Failed:', err);
-    process.exit(1);
+  .then(async () => {
+    await shutdown();
+    process.exit(0);
   })
-  .finally(async () => {
-    await prisma.$disconnect();
+  .catch(async (err) => {
+    console.error('[seed] Failed:', err);
+    await shutdown();
+    process.exit(1);
   });

@@ -328,6 +328,27 @@ export class CacheService {
     };
   }
 
+  async disconnect(): Promise<void> {
+    this.redisAvailable = false;
+    if (!this.redis) return;
+    const client = this.redis;
+    this.redis = null;
+    try {
+      await Promise.race([
+        client.quit(),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    } catch {
+      // Fall through to force disconnect
+    } finally {
+      try {
+        client.disconnect(false);
+      } catch {
+        // Ignore already disconnected client
+      }
+    }
+  }
+
   clearMemoryForTest(): void {
     this.memory.clear();
   }

@@ -9,6 +9,7 @@
 
 services:
   app:
+    image: ${PORTFOLIO_IMAGE:-portfolio-app:local}
     build:
       context: .
       dockerfile: Dockerfile
