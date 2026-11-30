@@ -2,10 +2,10 @@
 # Unified Production Docker Compose Stack — Portfolio & Lightweight CMS
 #
 # Single unified architecture compatible with:
-#   - Method 1 (Ubuntu Server): `sudo bash scripts/ubuntu.sh`
-#     -> Binds app to 127.0.0.1:3000 ONLY + sets up Nginx & Let's Encrypt SSL (80/443)
-#   - Method 2 (Coolify): GitHub -> Build Pack: Docker Compose
-#     -> Traefik automatically routes your domain (80/443 SSL) to exposed port 3000
+#   - Method 1 (Ubuntu Server): `portfolio-deploy` / `scripts/ubuntu.sh`
+#     -> Binds app strictly to 127.0.0.1 + Nginx & Let's Encrypt SSL (80/443)
+#   - Method 2 (Coolify): Build Pack: Docker Compose
+#     -> Traefik routes your configured domain (80/443 SSL) to exposed port 3000
 # =============================================================================
 
 services:
@@ -13,31 +13,22 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      network: ${DOCKER_BUILD_NETWORK:-default}
-      args:
-        APT_MIRROR: ${APT_MIRROR:-}
     restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      PORT: ${PORT:-3000}
+      PORT: "3000"
       APP_URL: ${APP_URL:-${SERVICE_URL_APP_3000:-http://localhost:3000}}
-      DATABASE_URL: ${DATABASE_URL:-file:/data/database/portfolio.sqlite}
-      STORAGE_ROOT: ${STORAGE_ROOT:-/data/storage}
-      REDIS_URL: redis://redis:6379
+      DATABASE_URL: "file:/data/database/portfolio.sqlite"
+      STORAGE_ROOT: "/data/storage"
+      REDIS_URL: "redis://redis:6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
-      CACHE_TTL: ${CACHE_TTL:-300}
-      AUTO_SEED: ${AUTO_SEED:-true}
-      ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-admin}
-      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-miladalefbusiness@gmail.com}
-      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
-      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
-      UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
-    # Bound ONLY to localhost loopback (never exposed publicly on 0.0.0.0:3000).
-    # Host Nginx (Ubuntu) proxies https://domain -> 127.0.0.1:3000; Coolify Traefik uses expose:3000.
+      AUTO_SEED: "true"
+    # Bound strictly to localhost loopback (never exposed publicly on 0.0.0.0:3000).
+    # Ubuntu Nginx proxies https://domain -> 127.0.0.1:3000; Coolify Traefik uses expose:3000.
     ports:
       - "127.0.0.1:${HOST_PORT:-3000}:3000"
     expose:

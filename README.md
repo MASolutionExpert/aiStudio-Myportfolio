@@ -59,12 +59,12 @@ portfolio-deploy
    - Checks memory & offers a **2 GB swapfile** on low-RAM VPSs (`<2.4 GB`) so `next build` never stalls or OOM-freezes.
    - Installs Docker Engine, Compose v2, Nginx, Certbot, UFW, and SQLite3 using **IPv4-forced APT with timeouts** (prevents `apt-get` IPv6 hangs).
    - Prompts cleanly for **Domain Name** (verifies DNS A record against server IP), optional `www.`, **SSL Mode** (`Let's Encrypt`, `Custom TLS cert files`, or `HTTP only`), **Email**, and **Admin Username / Password**.
-   - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, enables `DOCKER_BUILD_NETWORK=host`, auto-detects a fast `APT_MIRROR` if `deb.debian.org` HTTP is throttled, builds containers bound strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered Range streaming), opens UFW `22/80/443`, and issues SSL.
+   - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, builds the container cleanly (**zero `apt-get` steps inside `Dockerfile`**), binds strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered Range streaming), opens UFW `22/80/443`, and issues SSL.
 2. **🔄 Update from Private GitHub:** Fetches `origin/main` (or `develop`) using the repo owner's SSH key / Git credentials, takes a **WAL-safe SQLite + media backup**, pulls commits, syncs `portfolio-deploy`, rebuilds containers, and verifies `/api/readyz` with **zero data loss**.
 3. **♻️ Restart Containers & Reload Nginx:** Clean restart + readiness probe.
 4. **⚙️ Edit Settings (`.env`):** Guided setting editor or `nano`/`vi` with automatic container apply and Nginx SSL-preserving port updates.
 5. **🗃️ Database & Backups Menu:** Inspect SQLite table counts & media disk usage, create SHA-256 verified backups in `./backups/`, verify integrity, restore from an archive cleanly, or run migrations/seed.
-6. **🌐 Mirrors, Network & SSL Menu:** Re-probe fastest Debian `APT_MIRROR`, toggle `DOCKER_BUILD_NETWORK`, renew/issue Let's Encrypt SSL, or add 2 GB swap.
+6. **🌐 Network, SSL & Server Resources Menu:** Issue/renew Let's Encrypt SSL, check/create a 2 GB swapfile, prune unused Docker cache, and audit UFW/ports.
 7. **📋 Logs Menu:** View installer log (`/var/log/portfolio-deploy.log`), Next.js app logs, **live follow (`Ctrl+C` returns cleanly to menu)**, Redis logs, and Nginx access/error logs.
 8. **🩺 System Health & Diagnostics:** Live `/api/healthz`, `/api/readyz`, HTTPS probe, listening port audit (confirms `:3000` is NOT public), SSL expiry dates, and RAM/disk usage.
 9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before touching persistent volumes).
@@ -102,23 +102,18 @@ Configure:
    `https://yourdomain.com`
 2. Coolify reads `${SERVICE_URL_APP_3000}` and `expose: ["3000"]` from `docker-compose.yml`, automatically configures **Traefik** (`80/443` + Let's Encrypt SSL), and sets `APP_URL`.
 
-### Step 3 — Enter Environment Variables (Before Clicking Deploy)
-Open **Environment Variables** in Coolify and add:
+### Step 3 — Enter Environment Variables (Only 2 Secrets Required!)
+Because `docker-compose.yml` configures container internals automatically and has **zero hardcoded admin credentials**, Coolify only asks for **two required secrets** under **Environment Variables** before deploying:
 
 | Variable | Value to Enter | Required |
 | :--- | :--- | :--- |
 | `SESSION_SECRET` | 64-char hex (`openssl rand -hex 32`) | **Yes** |
 | `REDIS_PASSWORD` | 48-char hex (`openssl rand -hex 24`) | **Yes** |
-| `ADMIN_BOOTSTRAP_USERNAME` | `admin` | **Yes** |
-| `ADMIN_BOOTSTRAP_EMAIL` | `miladalefbusiness@gmail.com` | **Yes** |
-| `ADMIN_BOOTSTRAP_PASSWORD` | 12+ char password *(or leave empty to claim on `/admin/login`)* | Optional |
-| `AUTO_SEED` | `true` | Recommended |
-| `HOST_PORT` | `3000` *(change only if another stack on the same host uses `3000`)* | Optional |
-| `APT_MIRROR` | Custom Debian mirror URL *(only if server cannot reach `deb.debian.org`)* | Optional |
-| `MEDIA_PUBLIC_URL` | Empty *(unless serving media from an external CDN)* | Optional |
+| `HOST_PORT` | `3000` *(change only if another app on the same host binds `127.0.0.1:3000`)* | Optional |
 
 3. Persistent volumes (`portfolio_database` → `/data/database`, `portfolio_storage` → `/data/storage`) attach automatically.
-4. Click **Deploy** → visit `https://yourdomain.com` and `https://yourdomain.com/admin/login`.
+4. Click **Deploy** (uses `node:22-bookworm` with zero `apt-get` network steps, so builds never stall on Debian mirrors).
+5. Open **`https://yourdomain.com/admin/login`** to create your initial Admin username, email, and password directly in the **First-Run Setup** UI (permanently locks once created).
 
 ### How to Update in Coolify
 - **Manual:** Click **Redeploy** in Coolify (pulls latest private commit, preserves SQLite & media volumes).

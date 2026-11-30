@@ -15,8 +15,8 @@ case "${DATABASE_URL:-file:/data/database/portfolio.sqlite}" in
     ;;
 esac
 
-# Step 1: When started as root (Docker/Coolify/Dokploy fresh mounted volumes are root-owned),
-# prepare persistent directories, fix ownership, and drop privileges to non-root `nextjs`.
+# Step 1: When started as root (Docker/Coolify fresh mounted volumes are root-owned),
+# prepare persistent directories, fix ownership, and drop privileges to `nextjs` (1001:1001).
 if [ "$(id -u)" = "0" ]; then
   mkdir -p \
     "$DB_DIR" \
@@ -29,7 +29,9 @@ if [ "$(id -u)" = "0" ]; then
 
   chown -R nextjs:nodejs "$DB_DIR" "$STORAGE_DIR" 2>/dev/null || true
 
-  if command -v gosu >/dev/null 2>&1; then
+  if command -v setpriv >/dev/null 2>&1; then
+    exec setpriv --reuid=1001 --regid=1001 --clear-groups "$0" "$@"
+  elif command -v gosu >/dev/null 2>&1; then
     exec gosu nextjs "$0" "$@"
   fi
 fi
@@ -48,7 +50,7 @@ mkdir -p \
 echo "[entrypoint] Applying Prisma SQLite migrations..."
 npx --no-install prisma migrate deploy
 
-# Step 4: Idempotent first-boot seed & initial admin bootstrap (never overwrites existing data)
+# Step 4: Idempotent first-boot seed & optional admin bootstrap (never overwrites existing data)
 if [ "${AUTO_SEED:-true}" = "true" ] && [ -f "./scripts/seed.ts" ]; then
   echo "[entrypoint] Running idempotent seed & admin bootstrap check..."
   npx --no-install tsx scripts/seed.ts

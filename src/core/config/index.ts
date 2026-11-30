@@ -21,7 +21,7 @@ const envSchema = z.object({
   REDIS_PASSWORD: z.string().optional().default(''),
   CACHE_TTL: z.coerce.number().int().positive().default(300),
   ADMIN_BOOTSTRAP_USERNAME: z.string().min(3).default('admin'),
-  ADMIN_BOOTSTRAP_EMAIL: z.string().email().default('miladalefbusiness@gmail.com'),
+  ADMIN_BOOTSTRAP_EMAIL: z.string().email().default('admin@example.com'),
   ADMIN_BOOTSTRAP_PASSWORD: z.string().default(''),
   SESSION_SECRET: z.string().min(16).optional(),
   MEDIA_PUBLIC_URL: z.string().optional().default(''),
