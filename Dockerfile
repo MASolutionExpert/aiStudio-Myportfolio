@@ -1,16 +1,16 @@
 # =============================================================================
 # Production Multi-Stage Dockerfile
-# Optimized for zero-touch GitHub deployment on Ubuntu, Coolify, and CI/CD
-# Stack: Next.js 15 App Router + Prisma ORM (SQLite WAL) + Redis (optional LRU fallback)
+# Zero `apt-get` calls — uses official `node:22-bookworm` with OpenSSL 3,
+# CA certificates, and setpriv pre-installed so builds NEVER hang or fail on
+# blocked/throttled Debian APT mirrors (Ubuntu VPS & Coolify BuildKit).
 # =============================================================================
 
-FROM node:22-bookworm-slim AS base
+FROM node:22-bookworm AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # -----------------------------------------------------------------------------
 # Stage 1: Install dependencies & generate Prisma Client
-# (Zero apt-get calls here — prevents parallel Debian mirror hangs)
 # -----------------------------------------------------------------------------
 FROM base AS deps
 COPY package.json package-lock.json* ./
@@ -39,26 +39,9 @@ RUN npx prisma generate \
   && rm -f /tmp/build-placeholder.sqlite*
 
 # -----------------------------------------------------------------------------
-# Stage 3: Minimal hardened runtime (drops privileges to non-root `nextjs` via gosu)
-# Single IPv4-forced apt-get pass with short timeouts & optional APT_MIRROR support
+# Stage 3: Hardened non-root runtime (zero apt-get network dependency)
 # -----------------------------------------------------------------------------
 FROM base AS runner
-ARG APT_MIRROR=""
-
-RUN set -eux; \
-  if [ -n "$APT_MIRROR" ]; then \
-    CLEAN_MIRROR="${APT_MIRROR%/}"; \
-    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
-      sed -i "s|http://deb.debian.org/debian-security|https://deb.debian.org/debian-security|g; s|http://deb.debian.org/debian|${CLEAN_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
-    fi; \
-    if [ -f /etc/apt/sources.list ]; then \
-      sed -i "s|http://deb.debian.org/debian-security|https://deb.debian.org/debian-security|g; s|http://deb.debian.org/debian|${CLEAN_MIRROR}|g" /etc/apt/sources.list; \
-    fi; \
-  fi; \
-  printf 'Acquire::ForceIPv4 "true";\nAcquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\n' > /etc/apt/apt.conf.d/99network; \
-  apt-get update; \
-  apt-get install -y --no-install-recommends openssl ca-certificates sqlite3 gosu; \
-  rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99network
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -90,6 +73,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 # Entrypoint ensures mounted Coolify/Ubuntu volumes are writable by `nextjs`,
-# then drops privileges via `gosu nextjs` before running migrations, idempotent seed, and Next.js.
+# then drops privileges via built-in `setpriv` before running migrations, seed & Next.js.
 ENTRYPOINT ["./scripts/docker-entrypoint.sh"]
 CMD ["npm", "run", "start"]

@@ -4,10 +4,16 @@ set -euo pipefail
 # =============================================================================
 # WAL-Safe SQLite + Persistent Media Storage Backup Script
 # Creates a consistent online snapshot of portfolio.sqlite (via sqlite3 .backup
-# or atomic copy) plus compressed /data/storage archive with SHA-256 checksums.
+# or Prisma VACUUM INTO) plus compressed /data/storage archive with SHA-256.
 # =============================================================================
 
 DB_PATH="${SQLITE_DB_PATH:-./data/database/portfolio.sqlite}"
+if [ ! -f "$DB_PATH" ] && [ -n "${DATABASE_URL:-}" ] && [[ "${DATABASE_URL}" == file:* ]]; then
+  RAW_DB="${DATABASE_URL#file:}"
+  RAW_DB="${RAW_DB%%\?*}"
+  [ -f "$RAW_DB" ] && DB_PATH="$RAW_DB"
+fi
+
 STORAGE_PATH="${STORAGE_ROOT:-./data/storage}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -29,6 +35,28 @@ echo "[backup] Creating WAL-safe SQLite snapshot..."
 if command -v sqlite3 >/dev/null 2>&1; then
   sqlite3 "$DB_PATH" ".timeout 5000" ".backup '${WORK_DIR}/portfolio.sqlite'"
   sqlite3 "${WORK_DIR}/portfolio.sqlite" "PRAGMA integrity_check;" | grep -qx "ok"
+elif command -v node >/dev/null 2>&1 && [ -f "./node_modules/@prisma/client/index.js" ]; then
+  DATABASE_URL="file:${DB_PATH}" BACKUP_OUT="${WORK_DIR}/portfolio.sqlite" node -e '
+    import("./node_modules/@prisma/client/index.js").then(async ({ PrismaClient }) => {
+      const out = process.env.BACKUP_OUT.replace(/\x27/g, "\x27\x27");
+      const src = new PrismaClient();
+      try {
+        await src.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
+        await src.$executeRawUnsafe(`VACUUM INTO \x27${out}\x27;`);
+      } finally {
+        await src.$disconnect();
+      }
+      const dst = new PrismaClient({ datasources: { db: { url: `file:${process.env.BACKUP_OUT}` } } });
+      try {
+        const res = await dst.$queryRawUnsafe("PRAGMA integrity_check;");
+        if (!Array.isArray(res) || res[0]?.integrity_check !== "ok") {
+          throw new Error("SQLite integrity_check failed");
+        }
+      } finally {
+        await dst.$disconnect();
+      }
+    }).catch((err) => { console.error(err); process.exit(1); });
+  '
 else
   cp "$DB_PATH" "${WORK_DIR}/portfolio.sqlite"
 fi

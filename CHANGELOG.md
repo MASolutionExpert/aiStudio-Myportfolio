@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] — 2026-11-30 — Zero-APT Dockerfile & Clean Coolify Environment Variables
+### Fixed
+- **Eliminated `apt-get` Completely from `Dockerfile`:** Switched base image to `node:22-bookworm` (with `libssl3`, `ca-certificates`, `openssl`, and `setpriv` pre-installed), replaced `gosu` with built-in `setpriv` in `scripts/docker-entrypoint.sh`, and added a Prisma `VACUUM INTO` snapshot fallback in `scripts/backup.sh`. Builds now require **zero** Debian APT network requests during Coolify or Ubuntu container builds.
+- **Clean Minimal Coolify Environment Variables:** Removed all pre-filled admin credentials (`ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`) and fixed container internals from `docker-compose.yml` and `.env.example`. Importing into Coolify now exposes only the minimal required secrets (`SESSION_SECRET`, `REDIS_PASSWORD`) while initial admin setup happens securely in the `/admin/login` first-run UI (or transiently in `scripts/ubuntu.sh`).
+
 ## [0.3.0] — 2026-11-29 — Interactive `portfolio-deploy` Console & Private Repo Automation
 ### Added
 - **Interactive Cherry Deploy Console (`scripts/ubuntu.sh` / `portfolio-deploy`):** Replaced plain CLI flow with a Songbird-inspired interactive menu automatically installed globally to `/usr/local/bin/portfolio-deploy`, featuring guided Install, Private GitHub Update, Service Restart, Settings Editor (`.env`), Database & Backup/Restore menu, Mirrors/Network/SSL menu, Live Logs viewer, System Health & Port Binding audit, and Safe Uninstall.

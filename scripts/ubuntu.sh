@@ -1056,15 +1056,13 @@ install_portfolio() {
   fi
 
   existing_port="$(read_env_var HOST_PORT "$ENV_FILE")"
-  existing_user="$(read_env_var ADMIN_BOOTSTRAP_USERNAME "$ENV_FILE")"
-  existing_email="$(read_env_var ADMIN_BOOTSTRAP_EMAIL "$ENV_FILE")"
+  existing_email="$(read_env_var SSL_EMAIL "$ENV_FILE")"
   existing_secret="$(read_env_var SESSION_SECRET "$ENV_FILE")"
   existing_redis="$(read_env_var REDIS_PASSWORD "$ENV_FILE")"
-  existing_pass="$(read_env_var ADMIN_BOOTSTRAP_PASSWORD "$ENV_FILE")"
 
   local domain_val="" include_www="no" ssl_mode="letsencrypt"
   local custom_fullchain="" custom_privkey=""
-  local admin_email="" admin_user="" admin_pass=""
+  local ssl_email="" admin_user="admin" admin_pass=""
 
   if [ "$NON_INTERACTIVE" = "false" ]; then
     printf '\n%sDomain, SSL & Admin Configuration%s\n' "$C_CHERRY" "$C_RESET" >&"$PROMPT_FD_OUT"
@@ -1129,25 +1127,28 @@ install_portfolio() {
         ;;
     esac
 
-    admin_email="$(ask_tty "4) Email (used for SSL notifications & Admin)" "${existing_email:-miladalefbusiness@gmail.com}")"
-    admin_user="$(ask_tty "5) Admin Username" "${existing_user:-admin}")"
-
-    admin_pass="$existing_pass"
-    if [ -z "$existing_pass" ]; then
+    if [ "$ssl_mode" = "letsencrypt" ]; then
       while true; do
-        admin_pass="$(ask_secret_tty "6) Initial Admin Password (min 12 chars, or press Enter to claim via /admin/login UI)")"
-        if [ -z "$admin_pass" ] || [ "${#admin_pass}" -ge 12 ]; then
-          break
-        fi
-        printf '%sPassword must be at least 12 characters (or leave empty).%s\n' "$C_YELLOW" "$C_RESET" >&"$PROMPT_FD_OUT"
+        ssl_email="$(ask_tty "4) Email for Let's Encrypt SSL renewal notices" "${existing_email:-admin@${domain_val}}")"
+        [ -n "$ssl_email" ] && break
       done
+    else
+      ssl_email="${existing_email:-admin@${domain_val}}"
     fi
+
+    printf '\n5) Initial Admin Account Setup (optional — or press Enter to create via /admin/login web UI):\n' >&"$PROMPT_FD_OUT"
+    admin_user="$(ask_tty "   Admin Username" "admin")"
+    while true; do
+      admin_pass="$(ask_secret_tty "   Initial Admin Password (min 12 chars, or Enter to set in web UI)")"
+      if [ -z "$admin_pass" ] || [ "${#admin_pass}" -ge 12 ]; then
+        break
+      fi
+      printf '%sPassword must be at least 12 characters (or leave empty).%s\n' "$C_YELLOW" "$C_RESET" >&"$PROMPT_FD_OUT"
+    done
   else
     domain_val="$(normalize_domain "$existing_domain")"
     validate_domain "$domain_val" || { err "Valid DOMAIN must be configured in ${ENV_FILE} for --non-interactive."; return 1; }
-    admin_email="${existing_email:-miladalefbusiness@gmail.com}"
-    admin_user="${existing_user:-admin}"
-    admin_pass="$existing_pass"
+    ssl_email="${existing_email:-admin@${domain_val}}"
   fi
 
   local host_port_val=""
@@ -1176,32 +1177,26 @@ install_portfolio() {
   upsert_env_var "PORT" "3000" "$ENV_FILE"
   upsert_env_var "HOST_PORT" "$host_port_val" "$ENV_FILE"
   upsert_env_var "DOMAIN" "$domain_val" "$ENV_FILE"
+  upsert_env_var "SSL_EMAIL" "$ssl_email" "$ENV_FILE"
   upsert_env_var "APP_URL" "$app_url_val" "$ENV_FILE"
   upsert_env_var "DATABASE_URL" "file:/data/database/portfolio.sqlite" "$ENV_FILE"
   upsert_env_var "STORAGE_ROOT" "/data/storage" "$ENV_FILE"
   upsert_env_var "AUTO_SEED" "true" "$ENV_FILE"
   upsert_env_var "SESSION_SECRET" "$session_val" "$ENV_FILE"
   upsert_env_var "REDIS_PASSWORD" "$redis_val" "$ENV_FILE"
-  upsert_env_var "ADMIN_BOOTSTRAP_USERNAME" "$admin_user" "$ENV_FILE"
-  upsert_env_var "ADMIN_BOOTSTRAP_EMAIL" "$admin_email" "$ENV_FILE"
-  if [ -n "$admin_pass" ]; then
-    upsert_env_var "ADMIN_BOOTSTRAP_PASSWORD" "$admin_pass" "$ENV_FILE"
-  fi
-  upsert_env_var "DOCKER_BUILD_NETWORK" "host" "$ENV_FILE"
-
-  local existing_mirror=""
-  existing_mirror="$(read_env_var APT_MIRROR "$ENV_FILE")"
-  if [ -z "$existing_mirror" ]; then
-    local detected_mirror=""
-    detected_mirror="$(detect_apt_mirror)"
-    if [ -n "$detected_mirror" ]; then
-      log "deb.debian.org HTTP slow/blocked; auto-selected mirror ${detected_mirror} for Docker build."
-      upsert_env_var "APT_MIRROR" "$detected_mirror" "$ENV_FILE"
-    fi
-  fi
 
   build_and_start_stack || return 1
   wait_for_local_readyz "$host_port_val" || return 1
+
+  if [ -n "$admin_pass" ]; then
+    log "Bootstrapping initial administrator account (${admin_user})..."
+    compose_cmd exec -T \
+      -e ADMIN_BOOTSTRAP_USERNAME="$admin_user" \
+      -e ADMIN_BOOTSTRAP_EMAIL="$ssl_email" \
+      -e ADMIN_BOOTSTRAP_PASSWORD="$admin_pass" \
+      app npx --no-install tsx scripts/seed.ts || warn "Admin bootstrap skipped; claim via /admin/login."
+    unset admin_pass
+  fi
 
   configure_ufw_safe
 
@@ -1255,7 +1250,7 @@ install_portfolio() {
       if run_as_root certbot --nginx "${certbot_domains[@]}" \
         --non-interactive \
         --agree-tos \
-        --email "$admin_email" \
+        --email "$ssl_email" \
         --redirect; then
         run_as_root systemctl enable --now certbot.timer >/dev/null 2>&1 || true
         ssl_status="active (Let's Encrypt HTTPS)"
@@ -1354,15 +1349,6 @@ update_portfolio() {
         ;;
       *) return 0 ;;
     esac
-  fi
-
-  upsert_env_var "DOCKER_BUILD_NETWORK" "host" "$ENV_FILE"
-  local existing_mirror=""
-  existing_mirror="$(read_env_var APT_MIRROR "$ENV_FILE")"
-  if [ -z "$existing_mirror" ]; then
-    local detected_mirror=""
-    detected_mirror="$(detect_apt_mirror)"
-    [ -n "$detected_mirror" ] && upsert_env_var "APT_MIRROR" "$detected_mirror" "$ENV_FILE"
   fi
 
   if compose_cmd ps --status running --services 2>/dev/null | grep -qx 'app'; then
@@ -1520,14 +1506,29 @@ db_inspect_summary() {
     echo "Database Path : $DB"
     ls -lh "$DB"* 2>/dev/null || true
     echo ""
-    echo "PRAGMA journal_mode : $(sqlite3 "$DB" "PRAGMA journal_mode;")"
-    echo "PRAGMA integrity    : $(sqlite3 "$DB" "PRAGMA integrity_check;")"
-    echo ""
-    echo "Table Record Counts:"
-    for tbl in AdminUser Project TechStackItem MediaAsset ContactSubmission AuditEvent SiteSetting; do
-      cnt=$(sqlite3 "$DB" "SELECT COUNT(*) FROM \"$tbl\";" 2>/dev/null || echo "n/a")
-      printf "  %-22s %s\n" "$tbl" "$cnt"
-    done
+    node -e '\''
+      import("./node_modules/@prisma/client/index.js").then(async ({ PrismaClient }) => {
+        const p = new PrismaClient();
+        const jm = await p.$queryRawUnsafe("PRAGMA journal_mode;");
+        const ic = await p.$queryRawUnsafe("PRAGMA integrity_check;");
+        console.log("PRAGMA journal_mode :", jm?.[0]?.journal_mode || "unknown");
+        console.log("PRAGMA integrity    :", ic?.[0]?.integrity_check || "unknown");
+        console.log("\nTable Record Counts:");
+        const counts = {
+          AdminUser: await p.adminUser.count(),
+          Project: await p.project.count(),
+          StackItem: await p.stackItem.count(),
+          MediaAsset: await p.mediaAsset.count(),
+          ContactSubmission: await p.contactSubmission.count(),
+          AuditEvent: await p.auditEvent.count(),
+          SiteSettings: await p.siteSettings.count()
+        };
+        for (const [k, v] of Object.entries(counts)) {
+          console.log(`  ${k.padEnd(20)} ${v}`);
+        }
+        await p.$disconnect();
+      }).catch((e) => { console.error(e); process.exit(1); });
+    '\''
     echo ""
     echo "Persistent Storage (${STORAGE_ROOT:-/data/storage}):"
     du -sh "${STORAGE_ROOT:-/data/storage}"/* 2>/dev/null || true
@@ -1661,78 +1662,62 @@ show_db_menu() {
 }
 
 # -----------------------------------------------------------------------------
-# Core Action 6: Mirrors, Network & SSL Menu
+# Core Action 6: Network, SSL & Server Resources Menu
 # -----------------------------------------------------------------------------
 show_network_menu() {
   is_valid_app_dir "$APP_DIR" && [ -f "$ENV_FILE" ] || { err "Portfolio is not installed."; press_enter; return 0; }
   while true; do
-    local cur_mirror="" cur_net="" cur_dom=""
-    cur_mirror="$(read_env_var APT_MIRROR "$ENV_FILE")"
-    cur_net="$(read_env_var DOCKER_BUILD_NETWORK "$ENV_FILE")"
+    local cur_dom="" cur_port=""
     cur_dom="$(read_env_var DOMAIN "$ENV_FILE")"
+    cur_port="$(read_env_var HOST_PORT "$ENV_FILE")"
     clear
     show_banner
-    printf '\n%sMirrors, Network & SSL Menu%s\n' "$C_CHERRY" "$C_RESET"
-    printf '  1) 🌐  Auto-Detect Fastest Debian APT Mirror (current: %s)\n' "${cur_mirror:-<default>}"
-    printf '  2) 🔗  Set Custom APT_MIRROR Manually (blank to clear)\n'
-    printf '  3) 🔌  Toggle DOCKER_BUILD_NETWORK (current: %s)\n' "${cur_net:-default}"
-    printf '  4) 🔒  Issue / Renew Let'\''s Encrypt SSL for %s\n' "${cur_dom:-<unset>}"
-    printf '  5) 🧱  Check / Add 2 GB Swapfile (Low-RAM OOM Protection)\n'
-    printf '  6) ↩️   Back to Main Menu\n'
+    printf '\n%sNetwork, SSL & Server Resources Menu%s\n' "$C_CHERRY" "$C_RESET"
+    printf '  1) 🔒  Issue / Renew Let'\''s Encrypt SSL for %s\n' "${cur_dom:-<unset>}"
+    printf '  2) 🧱  Check / Add 2 GB Swapfile (Low-RAM OOM Protection)\n'
+    printf '  3) 🧹  Prune Unused Docker Build Cache & Dangling Images\n'
+    printf '  4) 🔌  View Active Firewall (UFW) & Listening Ports (%s)\n' "${cur_port:-3000}"
+    printf '  5) ↩️   Back to Main Menu\n'
     printf '  0) 🚪  Exit\n\n'
 
     local choice=""
-    prompt_read "Choose an option [0-6]: " choice
+    prompt_read "Choose an option [0-5]: " choice
     choice="$(sanitize_input "$choice")"
     case "$choice" in
       1)
-        log "Testing Debian Bookworm mirrors over IPv4..."
-        local m=""
-        m="$(detect_apt_mirror)"
-        if [ -z "$m" ]; then
-          ok "Default http://deb.debian.org/debian is fast and reachable over IPv4."
-          upsert_env_var "APT_MIRROR" "" "$ENV_FILE"
-        else
-          ok "Selected reachable mirror: ${m}"
-          upsert_env_var "APT_MIRROR" "$m" "$ENV_FILE"
-        fi
-        press_enter
-        ;;
-      2)
-        local custom_m=""
-        custom_m="$(ask_tty "Enter Debian mirror base URL (blank to clear)" "$cur_mirror")"
-        upsert_env_var "APT_MIRROR" "$custom_m" "$ENV_FILE"
-        ok "APT_MIRROR updated."
-        press_enter
-        ;;
-      3)
-        if [ "${cur_net:-default}" = "host" ]; then
-          upsert_env_var "DOCKER_BUILD_NETWORK" "default" "$ENV_FILE"
-          ok "DOCKER_BUILD_NETWORK set to 'default'."
-        else
-          upsert_env_var "DOCKER_BUILD_NETWORK" "host" "$ENV_FILE"
-          ok "DOCKER_BUILD_NETWORK set to 'host'."
-        fi
-        press_enter
-        ;;
-      4)
         if [ -z "$cur_dom" ]; then
           warn "DOMAIN is not configured in .env."
         else
           local em=""
-          em="$(read_env_var ADMIN_BOOTSTRAP_EMAIL "$ENV_FILE")"
-          em="${em:-miladalefbusiness@gmail.com}"
+          em="$(read_env_var SSL_EMAIL "$ENV_FILE")"
+          em="${em:-admin@${cur_dom}}"
           log "Running Certbot for ${cur_dom}..."
           run_as_root certbot --nginx -d "$cur_dom" --non-interactive --agree-tos --email "$em" --redirect || warn "Certbot failed; verify DNS A record and ports 80/443."
           run_as_root nginx -t && run_as_root systemctl reload nginx || true
         fi
         press_enter
         ;;
-      5)
+      2)
         ensure_swap_if_low_ram
         press_enter
         ;;
-      6) return 0 ;;
+      3)
+        log "Pruning unused Docker images & build cache..."
+        run_docker image prune -f || true
+        run_docker builder prune -f || true
+        ok "Docker cleanup complete."
+        press_enter
+        ;;
+      4)
+        clear
+        if command -v ufw >/dev/null 2>&1; then
+          run_as_root ufw status verbose || true
+        fi
+        printf '\nListening TCP sockets:\n'
+        ss -tlnp 2>/dev/null | grep -E ":(22|80|443|${cur_port:-3000})[[:space:]]" || true
+        press_enter
+        ;;
+      5) return 0 ;;
       0) exit 0 ;;
       *) printf 'Invalid choice.\n' >&"$PROMPT_FD_OUT"; sleep 1 ;;
     esac
@@ -1967,7 +1952,7 @@ show_main_menu() {
   printf '  3) ♻️   Restart Containers & Reload Nginx\n'
   printf '  4) ⚙️   Edit Settings (.env)\n'
   printf '  5) 🗃️   Database & Backups\n'
-  printf '  6) 🌐  Mirrors, Network & SSL\n'
+  printf '  6) 🌐  Network, SSL & Server Resources\n'
   printf '  7) 📋  View Logs\n'
   printf '  8) 🩺  System Health & Diagnostics\n'
   printf '  9) 🗑️   Remove Portfolio Stack\n'
