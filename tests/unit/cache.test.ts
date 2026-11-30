@@ -54,4 +54,8 @@ describe('CacheService (Redis + Automatic LRU Fallback)', () => {
     expect(health.backend).toBe('memory-fallback');
     expect(health.connected).toBe(false);
   });
+
+  it('disconnects cleanly without hanging CLI scripts', async () => {
+    await expect(cache.disconnect()).resolves.toBeUndefined();
+  });
 });
