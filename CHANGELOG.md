@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] — 2026-11-30 — Fix Production Container Boot (`next.config.mjs` + `setpriv` HOME)
+### Fixed
+- **Root-Cause Fix for `/api/readyz` Startup Failure in Docker (`next.config.ts` -> `next.config.mjs`):** `Dockerfile` runs `npm prune --omit=dev`, which removes `typescript`. `next start` previously attempted to transpile `next.config.ts` at container boot and install `typescript` as non-root `nextjs`, causing container startup failure and `/api/readyz` timeouts. Converted configuration to native ESM `next.config.mjs` so Next.js boots immediately with zero runtime `typescript` dependency.
+- **Hardened `scripts/docker-entrypoint.sh` & `Dockerfile` Startup:** Exported `HOME=/home/nextjs` and `USER=nextjs` prior to `setpriv` privilege drop, invoked `./node_modules/.bin/prisma` and `./node_modules/.bin/tsx` directly without `npx`, regenerated Prisma client cleanly after `npm prune --omit=dev`, and switched container `CMD` to direct `./node_modules/.bin/next start`.
+- **Enhanced `portfolio-deploy` Failure Diagnostics & CI Boot Smoke Test:** `wait_for_local_readyz()` now logs `docker compose ps`, raw `/api/readyz` response, and container logs into `/var/log/portfolio-deploy.log` if readiness fails; `.github/workflows/ci.yml` and `.github/workflows/prerelease.yml` now actually boot the built Docker image and verify `/api/readyz` (`200 OK`) and `GET /` (`200 OK`).
+
 ## [0.4.0] — 2026-11-30 — Hardened Ubuntu Server Deployment & Complete Coolify Removal
 ### Removed
 - **Removed All Coolify Support & Documentation:** Removed Coolify deployment instructions from `README.md` and `AGENTS.md`, removed `COOLIFY_*` deploy webhook steps from `.github/workflows/prerelease.yml` and `.github/workflows/release.yml`, removed Coolify `SERVICE_URL_APP*` / `SERVICE_FQDN_APP` env vars from `docker-compose.yml` and `next.config.ts`, and removed Traefik `expose: ["3000"]`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.0
+# portfolio-deploy-version: 0.4.1
 # =============================================================================
 # Portfolio Deploy Tool — Interactive Installer, Updater & Operations Console
 #
@@ -48,7 +48,7 @@ SKIP_CLEAR_ON_EXIT="0"
 APP_DIR=""
 ENV_FILE=""
 HEALTH_JSON="{}"
-SCRIPT_VERSION="0.4.0"
+SCRIPT_VERSION="0.4.1"
 TEMP_CLEANUP_FILES=()
 
 cleanup_temp_files() {
@@ -1024,8 +1024,21 @@ wait_for_local_readyz() {
     fi
     sleep 3
   done
-  warn "Readiness check timed out after 120s. Recent app logs:"
-  compose_cmd logs --tail=40 app || true
+  warn "Readiness check timed out after 120s."
+  local diag_tmp=""
+  diag_tmp="$(mktemp)"
+  {
+    echo "=== Container Status ==="
+    compose_cmd ps 2>&1 || true
+    echo "=== Probe Response (${ready_url}) ==="
+    curl -sS "$ready_url" 2>&1 || echo "NO_HTTP_RESPONSE"
+    echo ""
+    echo "=== Recent App Logs (last 60 lines) ==="
+    compose_cmd logs --tail=60 app 2>&1 || true
+  } > "$diag_tmp"
+  cat "$diag_tmp"
+  append_file_to_log "$diag_tmp"
+  rm -f "$diag_tmp"
   err "Application container started, but /api/readyz is not ready."
   return 1
 }
@@ -1248,7 +1261,7 @@ install_portfolio() {
       -e ADMIN_BOOTSTRAP_USERNAME="$admin_user" \
       -e ADMIN_BOOTSTRAP_EMAIL="$ssl_email" \
       -e ADMIN_BOOTSTRAP_PASSWORD="$admin_pass" \
-      app npx --no-install tsx scripts/seed.ts || warn "Admin bootstrap skipped; claim via /admin/login."
+      app ./node_modules/.bin/tsx scripts/seed.ts || warn "Admin bootstrap skipped; claim via /admin/login."
     unset admin_pass
   fi
 
@@ -1695,7 +1708,7 @@ db_run_migrations_seed() {
     return 0
   fi
   log "Running Prisma migrate deploy & idempotent seed check..."
-  compose_cmd exec -T app sh -c 'npx --no-install prisma migrate deploy && npx --no-install tsx scripts/seed.ts'
+  compose_cmd exec -T app sh -c './node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx scripts/seed.ts'
   ok "Migrations and idempotent seed verified."
   press_enter
 }

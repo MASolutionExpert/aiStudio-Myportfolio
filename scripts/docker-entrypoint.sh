@@ -29,6 +29,9 @@ if [ "$(id -u)" = "0" ]; then
 
   chown -R nextjs:nodejs "$DB_DIR" "$STORAGE_DIR" 2>/dev/null || true
 
+  export HOME=/home/nextjs
+  export USER=nextjs
+
   if command -v setpriv >/dev/null 2>&1; then
     exec setpriv --reuid=1001 --regid=1001 --clear-groups "$0" "$@"
   elif command -v gosu >/dev/null 2>&1; then
@@ -48,12 +51,12 @@ mkdir -p \
 
 # Step 3: Apply pending Prisma SQLite migrations safely
 echo "[entrypoint] Applying Prisma SQLite migrations..."
-npx --no-install prisma migrate deploy
+./node_modules/.bin/prisma migrate deploy
 
 # Step 4: Idempotent first-boot seed & optional admin bootstrap (never overwrites existing data)
 if [ "${AUTO_SEED:-true}" = "true" ] && [ -f "./scripts/seed.ts" ]; then
   echo "[entrypoint] Running idempotent seed & admin bootstrap check..."
-  npx --no-install tsx scripts/seed.ts
+  ./node_modules/.bin/tsx scripts/seed.ts
 fi
 
 # Step 5: Launch Next.js production server

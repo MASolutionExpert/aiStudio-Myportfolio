@@ -1,7 +1,8 @@
-import type { NextConfig } from 'next';
+/** @type {import('next').NextConfig} */
 
-function buildMediaRemotePatterns(): NonNullable<NextConfig['images']>['remotePatterns'] {
-  const patterns: NonNullable<NextConfig['images']>['remotePatterns'] = [
+function buildMediaRemotePatterns() {
+  /** @type {NonNullable<import('next').NextConfig['images']>['remotePatterns']} */
+  const patterns = [
     {
       protocol: 'https',
       hostname: 'picsum.photos',
@@ -37,8 +38,8 @@ const mediaCdnOrigin = (() => {
   }
 })();
 
-function buildAllowedServerActionOrigins(): string[] {
-  const origins = new Set<string>(['localhost:3000', '127.0.0.1:3000']);
+function buildAllowedServerActionOrigins() {
+  const origins = new Set(['localhost:3000', '127.0.0.1:3000']);
 
   const rawAppUrl = process.env.APP_URL?.trim();
   if (rawAppUrl) {
@@ -65,7 +66,8 @@ function buildAllowedServerActionOrigins(): string[] {
   return Array.from(origins);
 }
 
-const nextConfig: NextConfig = {
+/** @type {import('next').NextConfig} */
+const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   eslint: {
