@@ -22,7 +22,7 @@
     "clean": "next clean"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.2.1",
+    "@hookform/resolvers": "^7.0.9",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/client": "6.4.1",
     "autoprefixer": "^10.4.21",
