@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — 2026-11-30 — Hardened Ubuntu Server Deployment & Complete Coolify Removal
+### Removed
+- **Removed All Coolify Support & Documentation:** Removed Coolify deployment instructions from `README.md` and `AGENTS.md`, removed `COOLIFY_*` deploy webhook steps from `.github/workflows/prerelease.yml` and `.github/workflows/release.yml`, removed Coolify `SERVICE_URL_APP*` / `SERVICE_FQDN_APP` env vars from `docker-compose.yml` and `next.config.ts`, and removed Traefik `expose: ["3000"]`.
+
+### Fixed & Hardened (`scripts/ubuntu.sh` / `portfolio-deploy`)
+- **Non-Root `sudo` Logging Bug:** Fixed `run_logged()` and `build_and_start_stack()` failing on root-owned `/var/log/portfolio-deploy.log` when invoked via a non-root `sudo` user (now pipes through `run_as_root tee -a` cleanly).
+- **Fresh VPS `apt` & Port 80 Conflicts:** Added `-o DPkg::Lock::Timeout=60` to `run_apt_get` to avoid unattended-upgrades lock failures, and added automatic detection/cleanup of conflicting `apache2` listeners on ports `80/443` before Nginx startup.
+- **Private Repo Clone & Branch Switch Reliability:** Added non-empty directory guard before `git clone`, prepending/per-repo `core.sshCommand` pinning for SSH Deploy Keys when `~/.ssh/config` already defines `Host github.com`, and `FETCH_HEAD` support in `update_portfolio()` for reliable branch switching (`main <-> develop`).
+- **Nginx, SSL Reconfigure & `.env` Sync:** Wired `DOMAIN`, `AUTO_SEED`, `CACHE_TTL`, `UPLOAD_MAX_SIZE`, and `MEDIA_PUBLIC_URL` in `docker-compose.yml` + `next.config.ts`; preserved `www.` SAN domains in Network Menu Certbot renewals; synced `HOST_PORT` / `www.` changes cleanly on SSL reconfigures; and removed stale Nginx site configs when changing domains in Settings Editor.
+
 ## [0.3.1] — 2026-11-30 — Zero-APT Dockerfile & Clean Coolify Environment Variables
 ### Fixed
 - **Eliminated `apt-get` Completely from `Dockerfile`:** Switched base image to `node:22-bookworm` (with `libssl3`, `ca-certificates`, `openssl`, and `setpriv` pre-installed), replaced `gosu` with built-in `setpriv` in `scripts/docker-entrypoint.sh`, and added a Prisma `VACUUM INTO` snapshot fallback in `scripts/backup.sh`. Builds now require **zero** Debian APT network requests during Coolify or Ubuntu container builds.

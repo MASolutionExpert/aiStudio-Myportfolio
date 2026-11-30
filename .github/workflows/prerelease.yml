@@ -156,22 +156,6 @@ jobs:
             --prerelease
           rm -f "$NOTES_FILE"
 
-      - name: Trigger Coolify Staging Deploy Webhook (optional)
-        env:
-          WEBHOOK_URL: ${{ secrets.COOLIFY_STAGING_WEBHOOK_URL }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-        run: |
-          if [ -z "$WEBHOOK_URL" ]; then
-            echo "COOLIFY_STAGING_WEBHOOK_URL not configured — skipping automatic staging webhook."
-            exit 0
-          fi
-          if [ -n "$COOLIFY_TOKEN" ]; then
-            curl -fsS -X POST "$WEBHOOK_URL" -H "Authorization: Bearer ${COOLIFY_TOKEN}"
-          else
-            curl -fsS -X POST "$WEBHOOK_URL"
-          fi
-          echo "Triggered Coolify staging deployment successfully."
-
       - name: Post-deploy staging readiness check (optional)
         env:
           STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}

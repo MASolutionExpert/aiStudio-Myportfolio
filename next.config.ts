@@ -40,23 +40,21 @@ const mediaCdnOrigin = (() => {
 function buildAllowedServerActionOrigins(): string[] {
   const origins = new Set<string>(['localhost:3000', '127.0.0.1:3000']);
 
-  for (const rawUrl of [
-    process.env.APP_URL,
-    process.env.SERVICE_URL_APP_3000,
-    process.env.SERVICE_URL_APP,
-  ]) {
-    const trimmed = rawUrl?.trim();
-    if (!trimmed) continue;
+  const rawAppUrl = process.env.APP_URL?.trim();
+  if (rawAppUrl) {
     try {
-      origins.add(new URL(trimmed).host);
+      origins.add(new URL(rawAppUrl).host);
     } catch {
       // Ignore malformed URL at build time
     }
   }
 
-  const fqdn = process.env.SERVICE_FQDN_APP?.trim();
-  if (fqdn) {
-    origins.add(fqdn);
+  const rawDomain = process.env.DOMAIN?.trim().toLowerCase();
+  if (rawDomain) {
+    origins.add(rawDomain);
+    if (!rawDomain.startsWith('www.')) {
+      origins.add(`www.${rawDomain}`);
+    }
   }
 
   if (process.env.NODE_ENV !== 'production' || process.env.APP_URL?.includes('.run.app')) {

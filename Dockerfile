@@ -2,7 +2,7 @@
 # Production Multi-Stage Dockerfile
 # Zero `apt-get` calls — uses official `node:22-bookworm` with OpenSSL 3,
 # CA certificates, and setpriv pre-installed so builds NEVER hang or fail on
-# blocked/throttled Debian APT mirrors (Ubuntu VPS & Coolify BuildKit).
+# blocked/throttled Debian APT mirrors during Ubuntu Server deployments.
 # =============================================================================
 
 FROM node:22-bookworm AS base
@@ -72,7 +72,7 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
-# Entrypoint ensures mounted Coolify/Ubuntu volumes are writable by `nextjs`,
+# Entrypoint ensures mounted Docker/Ubuntu volumes are writable by `nextjs`,
 # then drops privileges via built-in `setpriv` before running migrations, seed & Next.js.
 ENTRYPOINT ["./scripts/docker-entrypoint.sh"]
 CMD ["npm", "run", "start"]
