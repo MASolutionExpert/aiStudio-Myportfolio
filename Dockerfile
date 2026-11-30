@@ -36,6 +36,7 @@ ENV DATABASE_URL="file:/tmp/build-placeholder.sqlite"
 RUN npx prisma generate \
   && npm run build \
   && npm prune --omit=dev \
+  && npx --no-install prisma generate \
   && rm -f /tmp/build-placeholder.sqlite*
 
 # -----------------------------------------------------------------------------
@@ -54,7 +55,7 @@ RUN groupadd --system --gid 1001 nodejs \
   && useradd --system --uid 1001 --gid nodejs --home-dir /home/nextjs --create-home nextjs
 
 COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/next.config.ts ./next.config.ts
+COPY --from=builder /app/next.config.mjs ./next.config.mjs
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
@@ -75,4 +76,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
 # Entrypoint ensures mounted Docker/Ubuntu volumes are writable by `nextjs`,
 # then drops privileges via built-in `setpriv` before running migrations, seed & Next.js.
 ENTRYPOINT ["./scripts/docker-entrypoint.sh"]
-CMD ["npm", "run", "start"]
+CMD ["./node_modules/.bin/next", "start", "-p", "3000", "-H", "0.0.0.0"]
