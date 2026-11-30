@@ -1,11 +1,10 @@
 # =============================================================================
-# Unified Production Docker Compose Stack — Portfolio & Lightweight CMS
+# Production Docker Compose Stack — Portfolio & Lightweight CMS (Ubuntu Server)
 #
-# Single unified architecture compatible with:
-#   - Method 1 (Ubuntu Server): `portfolio-deploy` / `scripts/ubuntu.sh`
-#     -> Binds app strictly to 127.0.0.1 + Nginx & Let's Encrypt SSL (80/443)
-#   - Method 2 (Coolify): Build Pack: Docker Compose
-#     -> Traefik routes your configured domain (80/443 SSL) to exposed port 3000
+# Deployed via `portfolio-deploy` (`scripts/ubuntu.sh`):
+#   - Binds app strictly to 127.0.0.1:${HOST_PORT:-3000}:3000 (zero public :3000)
+#   - Host Nginx reverse-proxies HTTPS (80/443, Let's Encrypt / Custom TLS) -> app
+#   - Internal password-protected Redis cache + persistent SQLite & media volumes
 # =============================================================================
 
 services:
@@ -20,19 +19,21 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
-      APP_URL: ${APP_URL:-${SERVICE_URL_APP_3000:-http://localhost:3000}}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DOMAIN: ${DOMAIN:-}
       DATABASE_URL: "file:/data/database/portfolio.sqlite"
       STORAGE_ROOT: "/data/storage"
       REDIS_URL: "redis://redis:6379"
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
-      AUTO_SEED: "true"
+      AUTO_SEED: ${AUTO_SEED:-true}
+      CACHE_TTL: ${CACHE_TTL:-300}
+      UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
+      MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
     # Bound strictly to localhost loopback (never exposed publicly on 0.0.0.0:3000).
-    # Ubuntu Nginx proxies https://domain -> 127.0.0.1:3000; Coolify Traefik uses expose:3000.
+    # Host Nginx terminates TLS on 80/443 and proxies to 127.0.0.1:${HOST_PORT:-3000}.
     ports:
       - "127.0.0.1:${HOST_PORT:-3000}:3000"
-    expose:
-      - "3000"
     volumes:
       - portfolio_database:/data/database
       - portfolio_storage:/data/storage

@@ -1,4 +1,4 @@
-# AGENTS.md — Engineering Constitution & Coolify / Dokploy Deployment Rules
+# AGENTS.md — Engineering Constitution & Ubuntu Server Deployment Rules
 
 This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CMS**. Every contributor and automated AI coding agent working in this repository MUST treat these rules as permanent, non-negotiable engineering invariants.
 
@@ -31,7 +31,7 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
 3. **Redis — First-Class Cache & Rate-Limiting Infrastructure (Graceful Fallback):**
    - All caching and rate-limiting go through `src/core/cache/index.ts` (`cacheService`).
    - Public CMS reads (`settings`, `projects`, `pages`, `navigation`, `content`) use namespaced keys with TTL and targeted invalidation on CMS mutations.
-   - Graceful degradation: when `REDIS_URL` is empty or Redis is offline (e.g., single-container Coolify/Dokploy Dockerfile deploy), `cacheService` MUST transparently fall back to its bounded in-process LRU cache so requests never fail.
+   - Graceful degradation: when `REDIS_URL` is empty or Redis is offline, `cacheService` MUST transparently fall back to its bounded in-process LRU cache so requests never fail.
    - In `docker-compose.yml`, Redis runs as an internal-only service (`128mb`, `allkeys-lru`, persistence disabled, no published port, password-protected).
 
 4. **Single-Tier Admin Authentication (`/admin`):**
@@ -47,16 +47,16 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
    - All media URLs resolve through `src/core/storage/media-url.ts` (`MEDIA_PUBLIC_URL` CDN-ready).
 
 6. **Security Baseline (OWASP ASVS 5.0.0 Level 2-Aligned):**
-   - Server-side `requireAdmin()` + `verifyRequestOrigin()` CSRF checks (supporting multi-hop `X-Forwarded-Host` behind Coolify/Dokploy Traefik) on all admin mutations and `/api/admin/*`.
+   - Server-side `requireAdmin()` + `verifyRequestOrigin()` CSRF checks (supporting `X-Forwarded-Host` behind host Nginx reverse proxy) on all admin mutations and `/api/admin/*`.
    - Strict Zod validation at every Server Action and API boundary.
    - Security headers (CSP, HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`) in `next.config.ts`, plus `Cache-Control: private, no-store` on `/admin/*` and `/api/admin/*`.
    - All security and CMS mutations persist an immutable `AuditEvent`.
 
 ---
 
-## 2. Permanent Coolify & Dokploy GitHub Deployment Contract
+## 2. Permanent Ubuntu Server Docker & Private GitHub Deployment Contract
 
-Every code change MUST preserve **zero-touch, single-click GitHub deployment** on both **Coolify** and **Dokploy** (whether deployed via `docker-compose.yml` OR single-container `Dockerfile`):
+Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `scripts/ubuntu.sh` (`portfolio-deploy`) and `docker-compose.yml`:
 
 1. **Zero Live Services Required at Build Time (`npm run build`):**
    - `Dockerfile` runs `npx prisma generate && npm run build` with `DATABASE_URL="file:/tmp/build-placeholder.sqlite"` and NO running Redis or SQLite file.
@@ -65,12 +65,12 @@ Every code change MUST preserve **zero-touch, single-click GitHub deployment** o
 2. **Strict Dependency Hygiene (`package.json`):**
    - **Runtime `dependencies` ONLY**: packages required at runtime OR during container startup (`next`, `react`, `react-dom`, `prisma`, `@prisma/client`, `tsx`, `@node-rs/argon2`, `ioredis`, `zod`, `motion`, `lenis`, `lucide-react`, UI utilities). Because `Dockerfile` executes `npm prune --omit=dev` before copying `node_modules` into the runtime stage, ANY package imported by `app/`, `src/`, `next.config.ts`, or `scripts/seed.ts` MUST be in `dependencies`.
    - **Build/test-only `devDependencies`**: TypeScript, ESLint, Tailwind build plugins, Vitest, Playwright, and `@types/*`. Never import `devDependencies` from runtime code or startup scripts.
-   - Native modules (such as `@node-rs/argon2` and Prisma engines) MUST remain compatible with `node:22-bookworm-slim` (glibc + OpenSSL).
+   - Native modules (such as `@node-rs/argon2` and Prisma engines) MUST remain compatible with `node:22-bookworm` (glibc + OpenSSL) without requiring `apt-get` inside `Dockerfile`.
    - Keep `"postinstall": "prisma generate"` and `"build": "prisma generate && next build"` in `package.json`.
 
 3. **Container Startup & Volume Permissions (`Dockerfile` + `scripts/docker-entrypoint.sh`):**
    - `.dockerignore` MUST exclude `node_modules`, `.next`, `.git`, `data`, `backups`, `uploads`, `.env*` (except `!.env.example`), `*.sqlite*`, and test artifacts.
-   - Fresh Docker/Coolify/Dokploy volumes mounted at `/data/database` and `/data/storage` start owned by `root`. `scripts/docker-entrypoint.sh` MUST create subdirectories, `chown -R nextjs:nodejs` on the data directories, and drop privileges via `exec gosu nextjs` BEFORE executing migrations, seeding, or Next.js.
+   - Fresh Docker volumes mounted at `/data/database` and `/data/storage` start owned by `root`. `scripts/docker-entrypoint.sh` MUST create subdirectories, `chown -R nextjs:nodejs` on the data directories, and drop privileges via built-in `setpriv` BEFORE executing migrations, seeding, or Next.js.
    - On every container boot (as non-root `nextjs`), the entrypoint runs:
      1. `npx --no-install prisma migrate deploy`
      2. `npx --no-install tsx scripts/seed.ts` (when `AUTO_SEED=true`; MUST remain 100% idempotent and NEVER overwrite existing CMS records or admin accounts)
@@ -79,7 +79,7 @@ Every code change MUST preserve **zero-touch, single-click GitHub deployment** o
 4. **Environment Variable & Reverse Proxy Contract:**
    - Every new `process.env.*` variable MUST be validated in `src/core/config/index.ts`, documented in `.env.example`, and wired into `docker-compose.yml`.
    - Never expose server secrets with `NEXT_PUBLIC_`.
-   - Reverse proxy headers (`X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-For`) from Coolify/Dokploy Traefik MUST always be respected for CSRF origin validation and `Secure` cookie attributes.
+   - Reverse proxy headers (`X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-For`) from host Nginx MUST always be respected for CSRF origin validation and `Secure` cookie attributes.
    - Health endpoints MUST remain unauthenticated and lightweight:
      - Liveness: `GET /api/healthz` → `200 OK`
      - Readiness: `GET /api/readyz` → `200 OK` (checks SQLite WAL + persistent storage write probe + cache backend)
@@ -91,7 +91,7 @@ Every code change MUST preserve **zero-touch, single-click GitHub deployment** o
 
 ## 3. Mandatory Pre-Release Verification Workflow
 
-Before completing any task or pushing to GitHub for Coolify/Dokploy deployment:
+Before completing any task or pushing to GitHub:
 1. Run `npm run typecheck` (strict TypeScript, 0 errors).
 2. Run `npm run lint` (ESLint, 0 errors).
 3. Run `npm run test` (Vitest unit & integration suite, all passing).
@@ -109,10 +109,10 @@ Every change moving forward MUST follow this exact release lifecycle via `.githu
 1. **Never Publish Untested Changes Directly to `main`:**
    - All new features, refactors, and bug fixes land on `feature/*` or `fix/*` branches and merge into **`develop`** first (validated by `.github/workflows/ci.yml`).
 2. **Every Change Ships as a Pre-Release First (`.github/workflows/prerelease.yml`):**
-   - Merging or pushing to **`develop`** automatically runs all quality gates, builds & pushes a pre-release container image to GHCR (`:vX.Y.Z-pre.<run>` and `:prerelease`), publishes a **GitHub Pre-Release** (`prerelease: true`), and optionally triggers the staging Coolify webhook (`COOLIFY_STAGING_WEBHOOK_URL`) for owner QA testing.
+   - Merging or pushing to **`develop`** automatically runs all quality gates, builds & pushes a pre-release container image to GHCR (`:vX.Y.Z-pre.<run>` and `:prerelease`), publishes a **GitHub Pre-Release** (`prerelease: true`), and optionally checks `STAGING_APP_URL/api/readyz`.
 3. **Promote to `main` ONLY After Explicit Owner Approval (`.github/workflows/release.yml`):**
    - Only after the project owner tests the pre-release and explicitly confirms it is approved should `develop` be merged into **`main`** (with `package.json` version bumped to the target SemVer `X.Y.Z`).
-   - Merging to `main` triggers `.github/workflows/release.yml`, which re-verifies all quality gates, publishes the **Stable GitHub Release** (`vX.Y.Z`, `Latest`), pushes `:vX.Y.Z` and `:latest` to GHCR, triggers the production Coolify deploy webhook (`COOLIFY_PROD_WEBHOOK_URL`), and validates `/api/readyz` when `PROD_APP_URL` is configured.
+   - Merging to `main` triggers `.github/workflows/release.yml`, which re-verifies all quality gates, publishes the **Stable GitHub Release** (`vX.Y.Z`, `Latest`), pushes `:vX.Y.Z` and `:latest` to GHCR, and validates `/api/readyz` when `PROD_APP_URL` is configured.
 4. **CI/CD Workflow Integrity:**
    - Never weaken, bypass, or delete required checks in `.github/workflows/ci.yml`, `.github/workflows/prerelease.yml`, or `.github/workflows/release.yml`.
    - Never interpolate untrusted GitHub event inputs directly inside `run:` shell commands; always pass inputs through `env:` variables.

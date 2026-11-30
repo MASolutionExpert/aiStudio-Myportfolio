@@ -1,4 +1,4 @@
-name: Stable Release — Production Main Build, GHCR & Coolify Deploy
+name: Stable Release — Production Main Build & GHCR Image
 
 on:
   push:
@@ -166,22 +166,6 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           echo "Tag ${RELEASE_TAG} already exists. Bump package.json version before merging to main to create a new GitHub Release tag."
-
-      - name: Trigger Coolify Production Deploy Webhook (optional)
-        env:
-          WEBHOOK_URL: ${{ secrets.COOLIFY_PROD_WEBHOOK_URL }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-        run: |
-          if [ -z "$WEBHOOK_URL" ]; then
-            echo "COOLIFY_PROD_WEBHOOK_URL not configured — Coolify auto-deploy via GitHub App or manual deploy remains active."
-            exit 0
-          fi
-          if [ -n "$COOLIFY_TOKEN" ]; then
-            curl -fsS -X POST "$WEBHOOK_URL" -H "Authorization: Bearer ${COOLIFY_TOKEN}"
-          else
-            curl -fsS -X POST "$WEBHOOK_URL"
-          fi
-          echo "Triggered Coolify production deployment successfully."
 
       - name: Post-deploy production readiness check (optional)
         env:

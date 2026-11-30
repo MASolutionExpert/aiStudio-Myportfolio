@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.3.0
+# portfolio-deploy-version: 0.4.0
 # =============================================================================
 # Portfolio Deploy Tool — Interactive Installer, Updater & Operations Console
 #
 # Designed for Private GitHub Repositories (`MASolutionExpert/aiStudio-Myportfolio`)
-# using the exact unified `Dockerfile` + `docker-compose.yml` shared with Coolify.
+# on Ubuntu 22.04 / 24.04 LTS (`Dockerfile` + `docker-compose.yml` + Nginx + SSL).
 #
 # Usage:
 #   Interactive Console (Menu):  sudo bash scripts/ubuntu.sh   (or: portfolio-deploy)
@@ -48,7 +48,7 @@ SKIP_CLEAR_ON_EXIT="0"
 APP_DIR=""
 ENV_FILE=""
 HEALTH_JSON="{}"
-SCRIPT_VERSION="0.3.0"
+SCRIPT_VERSION="0.4.0"
 TEMP_CLEANUP_FILES=()
 
 cleanup_temp_files() {
@@ -182,6 +182,16 @@ append_log_line() {
     printf '[%s] [%s] %s\n' "$ts" "$level" "$msg" >> "$LOG_FILE" 2>/dev/null || true
   elif [ -n "${SUDO:-}" ] && [ -d "$(dirname "$LOG_FILE")" ]; then
     printf '[%s] [%s] %s\n' "$ts" "$level" "$msg" | $SUDO tee -a "$LOG_FILE" >/dev/null 2>&1 || true
+  fi
+}
+
+append_file_to_log() {
+  local src="$1"
+  [ -f "$src" ] || return 0
+  if [ -w "$LOG_FILE" ] 2>/dev/null; then
+    cat "$src" >> "$LOG_FILE" 2>/dev/null || true
+  elif [ -n "${SUDO:-}" ] && [ -d "$(dirname "$LOG_FILE")" ]; then
+    $SUDO tee -a "$LOG_FILE" < "$src" >/dev/null 2>&1 || true
   fi
 }
 
@@ -428,12 +438,12 @@ run_logged() {
   tmp_out="$(mktemp)"
   TEMP_CLEANUP_FILES+=("$tmp_out")
   if "$@" >"$tmp_out" 2>&1; then
-    cat "$tmp_out" >> "$LOG_FILE" 2>/dev/null || true
+    append_file_to_log "$tmp_out"
     rm -f "$tmp_out"
     return 0
   else
     local rc=$?
-    cat "$tmp_out" >> "$LOG_FILE" 2>/dev/null || true
+    append_file_to_log "$tmp_out"
     err "Command failed (exit ${rc}). Last 25 log lines:"
     tail -n 25 "$tmp_out" >&2 || true
     rm -f "$tmp_out"
@@ -497,14 +507,22 @@ read_env_var() {
   local key="$1"
   local file="${2:-$ENV_FILE}"
   [ -n "$file" ] && [ -f "$file" ] || return 0
-  awk -v k="$key" '
+  local raw=""
+  raw="$(awk -v k="$key" '
     BEGIN { FS="=" }
     $0 ~ "^" k "=" {
       sub("^" k "=", "", $0)
       val = $0
     }
     END { print val }
-  ' "$file" | tr -d '\r'
+  ' "$file" | tr -d '\r')"
+  if [ "${#raw}" -ge 2 ]; then
+    local first="${raw:0:1}" last="${raw: -1}"
+    if { [ "$first" = '"' ] && [ "$last" = '"' ]; } || { [ "$first" = "'" ] && [ "$last" = "'" ]; }; then
+      raw="${raw:1:${#raw}-2}"
+    fi
+  fi
+  printf '%s' "$raw"
 }
 
 upsert_env_var() {
@@ -603,30 +621,12 @@ pick_loopback_port() {
 # -----------------------------------------------------------------------------
 run_apt_get() {
   DEBIAN_FRONTEND=noninteractive run_as_root apt-get \
+    -o DPkg::Lock::Timeout=60 \
     -o Acquire::ForceIPv4=true \
     -o Acquire::Retries=3 \
     -o Acquire::http::Timeout=20 \
     -o Acquire::https::Timeout=20 \
     "$@"
-}
-
-detect_apt_mirror() {
-  if curl -4fsSI --max-time 6 "http://deb.debian.org/debian/dists/bookworm/InRelease" >/dev/null 2>&1; then
-    printf ''
-    return 0
-  fi
-  local candidate=""
-  for candidate in \
-    "https://deb.debian.org/debian" \
-    "https://mirrors.edge.kernel.org/debian" \
-    "http://ftp.de.debian.org/debian" \
-    "https://mirror.hetzner.com/debian/packages"; do
-    if curl -4fsSI --max-time 6 "${candidate}/dists/bookworm/InRelease" >/dev/null 2>&1; then
-      printf '%s' "$candidate"
-      return 0
-    fi
-  done
-  printf ''
 }
 
 ensure_swap_if_low_ram() {
@@ -728,17 +728,28 @@ clone_private_repo_wizard() {
   local auth_choice=""
   auth_choice="$(ask_tty "Auth method [1-2]" "1")"
 
-  local owner_user="" owner_home=""
+  local owner_user="" owner_group="" owner_home=""
   owner_user="$(get_invoking_user)"
+  owner_group="$(id -gn "$owner_user" 2>/dev/null || echo "$owner_user")"
   owner_home="$(get_user_home "$owner_user")"
 
+  if [ -d "$target_dir" ] && [ -n "$(ls -A "$target_dir" 2>/dev/null || true)" ]; then
+    warn "Directory ${target_dir} already exists and is not empty (and is not a valid portfolio repo)."
+    if [ "$(prompt_yes_no "Clear ${target_dir} before cloning?" "no")" != "yes" ]; then
+      err "Clone canceled. Choose an empty directory or remove ${target_dir} first."
+      return 1
+    fi
+    run_as_root rm -rf "$target_dir"
+  fi
+
   run_as_root mkdir -p "$target_dir"
-  run_as_root chown "${owner_user}:${owner_user}" "$target_dir" 2>/dev/null || true
+  run_as_root chown "${owner_user}:${owner_group}" "$target_dir" 2>/dev/null || true
 
   if [ "$auth_choice" = "2" ]; then
     local gh_user="" gh_pat=""
-    gh_user="$(ask_tty "GitHub Username" "$REPO_OWNER")"
-    gh_pat="$(ask_secret_tty "GitHub Fine-Grained PAT (Contents: Read-only)")"
+    gh_user="$(ask_tty "GitHub Username" "$REPO_OWNER" | tr -d '[:space:]')"
+    gh_pat="$(ask_secret_tty "GitHub Fine-Grained PAT (Contents: Read-only)" | tr -d '[:space:]')"
+    [ -n "$gh_user" ] || gh_user="$REPO_OWNER"
     [ -n "$gh_pat" ] || { err "Token cannot be empty."; return 1; }
 
     local askpass_file=""
@@ -797,7 +808,6 @@ EOF
     if [ ! -f "$cfg_path" ] || ! grep -q "$key_path" "$cfg_path" 2>/dev/null; then
       local ssh_block=""
       ssh_block=$(cat <<EOF
-
 Host github.com
   HostName github.com
   User git
@@ -806,7 +816,18 @@ Host github.com
   StrictHostKeyChecking accept-new
 EOF
 )
-      printf '%s\n' "$ssh_block" | run_as_user "$owner_user" tee -a "$cfg_path" >/dev/null
+      if [ -f "$cfg_path" ] && grep -qiE '^[[:space:]]*Host[[:space:]]+github\.com' "$cfg_path" 2>/dev/null; then
+        local tmp_ssh_cfg=""
+        tmp_ssh_cfg="$(mktemp)"
+        {
+          printf '%s\n\n' "$ssh_block"
+          cat "$cfg_path"
+        } > "$tmp_ssh_cfg"
+        run_as_user "$owner_user" cp "$tmp_ssh_cfg" "$cfg_path"
+        rm -f "$tmp_ssh_cfg"
+      else
+        printf '\n%s\n' "$ssh_block" | run_as_user "$owner_user" tee -a "$cfg_path" >/dev/null
+      fi
       run_as_user "$owner_user" chmod 600 "$cfg_path"
     fi
 
@@ -817,10 +838,11 @@ EOF
     cat "${key_path}.pub" >&"$PROMPT_FD_OUT"
     printf '\n' >&"$PROMPT_FD_OUT"
 
+    local ssh_cmd="ssh -i ${key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
     while true; do
       press_enter
       local ssh_out=""
-      ssh_out="$(run_as_user "$owner_user" ssh -o BatchMode=yes -o ConnectTimeout=10 -T git@github.com 2>&1 || true)"
+      ssh_out="$(run_as_user "$owner_user" ssh -i "$key_path" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10 -T git@github.com 2>&1 || true)"
       if printf '%s' "$ssh_out" | grep -qi "successfully authenticated"; then
         ok "GitHub SSH Deploy Key authenticated!"
         break
@@ -832,7 +854,8 @@ EOF
     done
 
     log "Cloning private repository (${branch}) via SSH..."
-    run_as_user "$owner_user" git clone --branch "$branch" "$REPO_SSH_URL" "$target_dir" || return 1
+    run_as_user "$owner_user" env GIT_SSH_COMMAND="$ssh_cmd" git clone --branch "$branch" "$REPO_SSH_URL" "$target_dir" || return 1
+    run_as_user "$owner_user" git -C "$target_dir" config core.sshCommand "$ssh_cmd" || true
   fi
 
   APP_DIR="$target_dir"
@@ -937,6 +960,32 @@ EOF
   rm -f "$tmp_ng"
 }
 
+ensure_port_80_ready_for_nginx() {
+  if run_as_root systemctl is-active --quiet apache2 2>/dev/null; then
+    warn "Apache2 is active and occupying port 80/443."
+    if [ "$NON_INTERACTIVE" = "true" ] || [ "$(prompt_yes_no "Stop and disable Apache2 so Nginx can bind ports 80/443?" "yes")" = "yes" ]; then
+      run_as_root systemctl disable --now apache2 >/dev/null 2>&1 || true
+      ok "Stopped and disabled Apache2."
+    else
+      warn "Leaving Apache2 running — Nginx reload may fail if port 80 is in use."
+    fi
+  fi
+}
+
+extract_nginx_server_names() {
+  local conf_path="$1"
+  [ -f "$conf_path" ] || return 0
+  awk '
+    /server_name[[:space:]]+/ {
+      sub(/.*server_name[[:space:]]+/, "");
+      sub(/;.*/, "");
+      for (i = 1; i <= NF; i++) {
+        if ($i != "_" && $i != "") print $i;
+      }
+    }
+  ' "$conf_path" | awk '!seen[$0]++'
+}
+
 configure_ufw_safe() {
   if command -v ufw >/dev/null 2>&1 && run_as_root ufw status 2>/dev/null | grep -q "Status: active"; then
     log "Ensuring UFW firewall allows OpenSSH, 80/tcp, and 443/tcp..."
@@ -983,7 +1032,7 @@ wait_for_local_readyz() {
 
 build_and_start_stack() {
   local extra_flags="${1:-}"
-  log "Validating unified docker-compose.yml configuration..."
+  log "Validating docker-compose.yml configuration..."
   compose_cmd config --quiet
 
   log "Pulling Redis base image..."
@@ -991,14 +1040,13 @@ build_and_start_stack() {
 
   log "Building & starting Docker containers (live output -> ${LOG_FILE})..."
   local rc=0
-  set -o pipefail
   if [ "$extra_flags" = "--no-cache" ]; then
-    compose_cmd build --no-cache 2>&1 | tee -a "$LOG_FILE" || rc=$?
+    compose_cmd build --no-cache 2>&1 | run_as_root tee -a "$LOG_FILE" || rc=$?
     if [ "$rc" -eq 0 ]; then
-      compose_cmd up -d --remove-orphans 2>&1 | tee -a "$LOG_FILE" || rc=$?
+      compose_cmd up -d --remove-orphans 2>&1 | run_as_root tee -a "$LOG_FILE" || rc=$?
     fi
   else
-    compose_cmd up -d --build --remove-orphans 2>&1 | tee -a "$LOG_FILE" || rc=$?
+    compose_cmd up -d --build --remove-orphans 2>&1 | run_as_root tee -a "$LOG_FILE" || rc=$?
   fi
   return "$rc"
 }
@@ -1137,7 +1185,13 @@ install_portfolio() {
     fi
 
     printf '\n5) Initial Admin Account Setup (optional — or press Enter to create via /admin/login web UI):\n' >&"$PROMPT_FD_OUT"
-    admin_user="$(ask_tty "   Admin Username" "admin")"
+    while true; do
+      admin_user="$(ask_tty "   Admin Username" "admin")"
+      if [ "${#admin_user}" -ge 3 ]; then
+        break
+      fi
+      printf '%sUsername must be at least 3 characters.%s\n' "$C_YELLOW" "$C_RESET" >&"$PROMPT_FD_OUT"
+    done
     while true; do
       admin_pass="$(ask_secret_tty "   Initial Admin Password (min 12 chars, or Enter to set in web UI)")"
       if [ -z "$admin_pass" ] || [ "${#admin_pass}" -ge 12 ]; then
@@ -1199,6 +1253,7 @@ install_portfolio() {
   fi
 
   configure_ufw_safe
+  ensure_port_80_ready_for_nginx
 
   local server_names="$domain_val"
   local certbot_domains=(-d "$domain_val")
@@ -1230,9 +1285,20 @@ install_portfolio() {
     run_as_root systemctl reload nginx
     ssl_status="HTTP only (http://${domain_val})"
   else
-    if [ -f "/etc/letsencrypt/live/${domain_val}/fullchain.pem" ] && [ -f "$nginx_avail" ]; then
-      log "Existing Let's Encrypt certificate & Nginx config found for ${domain_val}; reloading Nginx..."
+    local le_fullchain="/etc/letsencrypt/live/${domain_val}/fullchain.pem"
+    local le_privkey="/etc/letsencrypt/live/${domain_val}/privkey.pem"
+    local le_covers_www="yes"
+    if [ "$include_www" = "yes" ] && [ -f "$le_fullchain" ]; then
+      if ! run_as_root openssl x509 -in "$le_fullchain" -noout -text 2>/dev/null | grep -q "DNS:www\.${domain_val}"; then
+        le_covers_www="no"
+      fi
+    fi
+
+    if [ -f "$le_fullchain" ] && [ -f "$le_privkey" ] && [ "$le_covers_www" = "yes" ]; then
+      log "Existing Let's Encrypt certificate found for ${domain_val}; syncing Nginx config & reloading..."
+      write_nginx_custom_ssl_config "$nginx_avail" "$server_names" "$host_port_val" "$le_fullchain" "$le_privkey"
       run_as_root ln -sf "$nginx_avail" "$nginx_enabled"
+      run_as_root rm -f /etc/nginx/sites-enabled/default
       run_as_root nginx -t
       run_as_root systemctl enable --now nginx
       run_as_root systemctl reload nginx
@@ -1247,7 +1313,9 @@ install_portfolio() {
       run_as_root systemctl reload nginx
 
       log "Requesting Let's Encrypt SSL certificate via Certbot..."
-      if run_as_root certbot --nginx "${certbot_domains[@]}" \
+      local expand_flag=()
+      [ "${#certbot_domains[@]}" -gt 2 ] && expand_flag=(--expand)
+      if run_as_root certbot --nginx "${certbot_domains[@]}" "${expand_flag[@]}" \
         --non-interactive \
         --agree-tos \
         --email "$ssl_email" \
@@ -1331,7 +1399,7 @@ update_portfolio() {
 
   local local_sha="" remote_sha=""
   local_sha="$(run_git rev-parse HEAD 2>/dev/null || echo "local")"
-  remote_sha="$(run_git rev-parse "origin/${branch}" 2>/dev/null || echo "remote")"
+  remote_sha="$(run_git rev-parse FETCH_HEAD 2>/dev/null || run_git rev-parse "origin/${branch}" 2>/dev/null || echo "remote")"
 
   if [ "$local_sha" = "$remote_sha" ] && [ "$NON_INTERACTIVE" = "false" ] && [ "$MODE" = "menu" ]; then
     ok "Already up to date on '${branch}' (${local_sha:0:7})."
@@ -1356,8 +1424,12 @@ update_portfolio() {
   fi
 
   log "Pulling latest commits from origin/${branch}..."
-  run_git checkout "$branch"
-  run_git pull --ff-only origin "$branch"
+  if run_git show-ref --verify --quiet "refs/heads/${branch}"; then
+    run_git checkout "$branch"
+    run_git merge --ff-only FETCH_HEAD
+  else
+    run_git checkout -b "$branch" FETCH_HEAD
+  fi
 
   install_global_command_from_file "$APP_DIR/scripts/ubuntu.sh" || true
 
@@ -1408,13 +1480,14 @@ restart_services() {
 edit_settings_menu() {
   is_valid_app_dir "$APP_DIR" && [ -f "$ENV_FILE" ] || { err "No .env found. Run Install first."; press_enter; return 0; }
 
-  local before_hash="" after_hash="" before_domain="" before_port=""
+  local before_hash="" after_hash="" before_domain="" before_port="" before_url=""
   before_hash="$(sha256sum "$ENV_FILE" | awk '{print $1}')"
   before_domain="$(read_env_var DOMAIN "$ENV_FILE")"
   before_port="$(read_env_var HOST_PORT "$ENV_FILE")"
+  before_url="$(read_env_var APP_URL "$ENV_FILE")"
 
   printf '\nSettings Editor (.env)\n' >&"$PROMPT_FD_OUT"
-  printf '  1) Guided quick settings (Domain, Cache TTL, Upload Size, CDN URL, Mirror)\n' >&"$PROMPT_FD_OUT"
+  printf '  1) Guided quick settings (Domain, Cache TTL, Upload Size, CDN URL, Auto-Seed)\n' >&"$PROMPT_FD_OUT"
   printf '  2) Open full %s in nano / vi\n' "$ENV_FILE" >&"$PROMPT_FD_OUT"
   printf '  0) Back\n' >&"$PROMPT_FD_OUT"
   local choice=""
@@ -1428,11 +1501,12 @@ edit_settings_menu() {
       cur_cdn="$(read_env_var MEDIA_PUBLIC_URL "$ENV_FILE")"
       cur_seed="$(read_env_var AUTO_SEED "$ENV_FILE")"
 
-      local new_dom=""
+      local new_dom="" scheme="https"
+      [[ "$before_url" == http://* ]] && scheme="http"
       new_dom="$(normalize_domain "$(ask_tty "Domain" "$cur_dom")")"
       if [ -n "$new_dom" ] && validate_domain "$new_dom"; then
         upsert_env_var "DOMAIN" "$new_dom" "$ENV_FILE"
-        upsert_env_var "APP_URL" "https://${new_dom}" "$ENV_FILE"
+        upsert_env_var "APP_URL" "${scheme}://${new_dom}" "$ENV_FILE"
       fi
       upsert_env_var "CACHE_TTL" "$(ask_tty "Cache TTL (seconds)" "${cur_ttl:-300}")" "$ENV_FILE"
       upsert_env_var "UPLOAD_MAX_SIZE" "$(ask_tty "Max upload size (bytes)" "${cur_max:-26214400}")" "$ENV_FILE"
@@ -1459,7 +1533,8 @@ edit_settings_menu() {
     return 0
   fi
 
-  log "Settings updated. Recreating containers to apply changes..."
+  log "Validating updated .env & recreating containers..."
+  compose_cmd config --quiet || { err "Invalid .env configuration; please fix ${ENV_FILE}."; press_enter; return 1; }
   compose_cmd up -d --remove-orphans
 
   local after_domain="" after_port=""
@@ -1468,6 +1543,9 @@ edit_settings_menu() {
   after_port="${after_port:-3000}"
 
   if [ "$after_domain" != "$before_domain" ] || [ "$after_port" != "$before_port" ]; then
+    if [ -n "$before_domain" ] && [ "$after_domain" != "$before_domain" ]; then
+      run_as_root rm -f "/etc/nginx/sites-enabled/${before_domain}.conf" "/etc/nginx/sites-available/${before_domain}.conf"
+    fi
     if [ -n "$after_domain" ] && validate_domain "$after_domain"; then
       local target_ng="/etc/nginx/sites-available/${after_domain}.conf"
       if [ "$after_domain" = "$before_domain" ] && [ -f "$target_ng" ] && grep -q 'ssl_certificate' "$target_ng" 2>/dev/null; then
@@ -1688,11 +1766,33 @@ show_network_menu() {
         if [ -z "$cur_dom" ]; then
           warn "DOMAIN is not configured in .env."
         else
+          ensure_port_80_ready_for_nginx
+          local ng_conf="/etc/nginx/sites-available/${cur_dom}.conf"
+          if [ ! -f "$ng_conf" ]; then
+            write_nginx_http_config "$ng_conf" "$cur_dom" "${cur_port:-3000}"
+            run_as_root ln -sf "$ng_conf" "/etc/nginx/sites-enabled/${cur_dom}.conf"
+            run_as_root rm -f /etc/nginx/sites-enabled/default
+            run_as_root nginx -t && run_as_root systemctl enable --now nginx && run_as_root systemctl reload nginx
+          fi
+          local certbot_args=() dom_item=""
+          while IFS= read -r dom_item; do
+            [ -n "$dom_item" ] && certbot_args+=(-d "$dom_item")
+          done < <(extract_nginx_server_names "$ng_conf")
+          if [ "${#certbot_args[@]}" -eq 0 ]; then
+            certbot_args=(-d "$cur_dom")
+          fi
           local em=""
           em="$(read_env_var SSL_EMAIL "$ENV_FILE")"
           em="${em:-admin@${cur_dom}}"
           log "Running Certbot for ${cur_dom}..."
-          run_as_root certbot --nginx -d "$cur_dom" --non-interactive --agree-tos --email "$em" --redirect || warn "Certbot failed; verify DNS A record and ports 80/443."
+          local expand_flag=()
+          [ "${#certbot_args[@]}" -gt 2 ] && expand_flag=(--expand)
+          if run_as_root certbot --nginx "${certbot_args[@]}" "${expand_flag[@]}" --non-interactive --agree-tos --email "$em" --redirect; then
+            run_as_root systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+            upsert_env_var "APP_URL" "https://${cur_dom}" "$ENV_FILE"
+          else
+            warn "Certbot failed; verify DNS A record and ports 80/443."
+          fi
           run_as_root nginx -t && run_as_root systemctl reload nginx || true
         fi
         press_enter

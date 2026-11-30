@@ -15,7 +15,7 @@ case "${DATABASE_URL:-file:/data/database/portfolio.sqlite}" in
     ;;
 esac
 
-# Step 1: When started as root (Docker/Coolify fresh mounted volumes are root-owned),
+# Step 1: When started as root (Docker fresh mounted volumes are root-owned),
 # prepare persistent directories, fix ownership, and drop privileges to `nextjs` (1001:1001).
 if [ "$(id -u)" = "0" ]; then
   mkdir -p \

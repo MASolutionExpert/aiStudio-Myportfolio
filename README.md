@@ -1,14 +1,12 @@
 # Mohammadreza Alborzi — Portfolio & Lightweight CMS
 
-Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — packaged in **one unified Docker Compose architecture (`Dockerfile` + `docker-compose.yml`)** for **private GitHub repository** deployment on both **Ubuntu Server (Nginx + Let's Encrypt SSL)** and **Coolify (Traefik + SSL)**.
+Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — packaged for **private GitHub repository** deployment on **Ubuntu Server (`22.04` / `24.04`)** via the interactive **`portfolio-deploy`** console (`scripts/ubuntu.sh`).
 
-Port `3000` is **never** exposed publicly to the internet in production:
-- **Method 1 (Ubuntu Server):** Interactive **`portfolio-deploy`** console (`scripts/ubuntu.sh`) binds containers privately to `127.0.0.1`, configures **Nginx** + **Let's Encrypt SSL** (`80/443`), and gives you one-click updates, WAL-safe backups/restore, live logs, mirror selection, and health checks.
-- **Method 2 (Coolify):** Uses the exact same `docker-compose.yml` (`expose: ["3000"]` + `SERVICE_URL_APP_3000`), while **Traefik** routes your custom domain on ports `80/443` with automatic **Let's Encrypt SSL**.
+Port `3000` is **never** exposed publicly to the internet in production: containers bind strictly to `127.0.0.1`, while **Nginx** + **Let's Encrypt SSL** (or your own TLS certificate) serve HTTPS cleanly on ports `80/443`.
 
 ---
 
-## Method 1: Ubuntu Server Deployment (Interactive `portfolio-deploy` Console)
+## Ubuntu Server Deployment (Private GitHub Repo + `portfolio-deploy`)
 
 Works on any fresh Ubuntu `22.04` / `24.04` VPS. Point your domain's `A` record to your server IP first.
 
@@ -28,10 +26,10 @@ chmod 600 ~/.ssh/config
 cat ~/.ssh/github_portfolio.pub
 ```
 1. Copy the printed public key and add it in GitHub: **`MASolutionExpert/aiStudio-Myportfolio` → Settings → Deploy keys → Add deploy key** *(Read-only is enough)*.
-2. Clone and open the interactive deploy console:
+2. Clone and launch the interactive deploy console:
    ```bash
-   git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git
-   cd aiStudio-Myportfolio
+   git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio
+   cd /opt/portfolio
    sudo bash scripts/ubuntu.sh
    ```
 
@@ -43,31 +41,33 @@ cat ~/.ssh/github_portfolio.pub
      https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/ubuntu.sh \
      -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh && rm -f /tmp/portfolio-install.sh
    ```
-   Choose **`1) Install / Reconfigure Portfolio`** — the wizard asks where to install (`/opt/portfolio`), lets you authenticate via **SSH Deploy Key** *(auto-generated)* or **Fine-Grained PAT**, clones the private repo, and configures everything automatically.
+   Select **`1) Install / Reconfigure Portfolio`** — the wizard asks for your target folder (`/opt/portfolio`), authenticates with your **SSH Deploy Key** *(auto-generated)* or **Fine-Grained PAT**, clones the private repo, and configures Docker, Nginx, and SSL automatically.
 
 ---
 
-### What `portfolio-deploy` Does Automatically
-Once started, **`portfolio-deploy`** is installed globally to `/usr/local/bin/portfolio-deploy`, so you can reopen the interactive console anytime from **any directory** simply by running:
+### Interactive `portfolio-deploy` Operations Console
+
+Once started, **`portfolio-deploy`** is installed globally to `/usr/local/bin/portfolio-deploy`, so you can open the management console anytime from **any directory**:
 
 ```bash
 portfolio-deploy
 ```
 
-**Interactive Console Features (`0-9`):**
+**Console Options (`0-9`):**
 1. **📥 Install / Reconfigure Portfolio:**
-   - Checks memory & offers a **2 GB swapfile** on low-RAM VPSs (`<2.4 GB`) so `next build` never stalls or OOM-freezes.
-   - Installs Docker Engine, Compose v2, Nginx, Certbot, UFW, and SQLite3 using **IPv4-forced APT with timeouts** (prevents `apt-get` IPv6 hangs).
-   - Prompts cleanly for **Domain Name** (verifies DNS A record against server IP), optional `www.`, **SSL Mode** (`Let's Encrypt`, `Custom TLS cert files`, or `HTTP only`), **Email**, and **Admin Username / Password**.
-   - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, builds the container cleanly (**zero `apt-get` steps inside `Dockerfile`**), binds strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered Range streaming), opens UFW `22/80/443`, and issues SSL.
-2. **🔄 Update from Private GitHub:** Fetches `origin/main` (or `develop`) using the repo owner's SSH key / Git credentials, takes a **WAL-safe SQLite + media backup**, pulls commits, syncs `portfolio-deploy`, rebuilds containers, and verifies `/api/readyz` with **zero data loss**.
+   - Checks available RAM and offers a **2 GB `/swapfile`** on low-RAM VPSs (`< 2.4 GB`) so Next.js production builds never stall or OOM-freeze.
+   - Uses **IPv4-forced APT with DPkg lock timeouts** to install Docker Engine, Compose v2, Nginx, Certbot, UFW, and SQLite3 reliably.
+   - Stops conflicting port-80 daemons (such as default `apache2`) if detected before starting Nginx.
+   - Prompts cleanly for **Domain Name** (verifies DNS `A` record against public server IP), optional `www.`, **SSL Mode** (`Let's Encrypt Automatic HTTPS`, `Custom TLS cert files`, or `HTTP Only`), **SSL Email**, and optional **Initial Admin Username / Password** *(or leave blank to set up securely in `/admin/login`)*.
+   - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, builds with `node:22-bookworm` (**zero `apt-get` calls inside `Dockerfile`**), binds strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered HTTP Range media streaming), opens UFW `22/80/443`, and issues HTTPS SSL.
+2. **🔄 Update from Private GitHub:** Fetches `origin/main` (or `develop`) using repo-owner SSH/Git credentials, creates a **WAL-safe SQLite + media backup**, pulls commits, syncs `portfolio-deploy`, rebuilds containers, and verifies `/api/readyz` with **zero data loss**.
 3. **♻️ Restart Containers & Reload Nginx:** Clean restart + readiness probe.
-4. **⚙️ Edit Settings (`.env`):** Guided setting editor or `nano`/`vi` with automatic container apply and Nginx SSL-preserving port updates.
-5. **🗃️ Database & Backups Menu:** Inspect SQLite table counts & media disk usage, create SHA-256 verified backups in `./backups/`, verify integrity, restore from an archive cleanly, or run migrations/seed.
-6. **🌐 Network, SSL & Server Resources Menu:** Issue/renew Let's Encrypt SSL, check/create a 2 GB swapfile, prune unused Docker cache, and audit UFW/ports.
+4. **⚙️ Edit Settings (`.env`):** Guided quick editor (`DOMAIN`, `CACHE_TTL`, `UPLOAD_MAX_SIZE`, `MEDIA_PUBLIC_URL`, `AUTO_SEED`) or full `nano`/`vi` editor with automatic container apply and Nginx domain/port sync.
+5. **🗃️ Database & Backups Menu:** Inspect SQLite table counts & media storage size, create SHA-256 verified backups in `./backups/`, verify integrity, restore cleanly from an archive, or run Prisma migrations/seed.
+6. **🌐 Network, SSL & Server Resources Menu:** Issue/renew Let's Encrypt SSL (preserving `www.` SAN when configured), check/create a 2 GB swapfile, prune unused Docker cache, and audit UFW/listening ports.
 7. **📋 Logs Menu:** View installer log (`/var/log/portfolio-deploy.log`), Next.js app logs, **live follow (`Ctrl+C` returns cleanly to menu)**, Redis logs, and Nginx access/error logs.
-8. **🩺 System Health & Diagnostics:** Live `/api/healthz`, `/api/readyz`, HTTPS probe, listening port audit (confirms `:3000` is NOT public), SSL expiry dates, and RAM/disk usage.
-9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before touching persistent volumes).
+8. **🩺 System Health & Diagnostics:** Live `/api/healthz`, `/api/readyz`, HTTPS probe, listening port audit (confirms `:3000` is NOT bound publicly), SSL certificate expiry, and RAM/disk usage.
+9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before removing persistent Docker volumes).
 
 #### Direct CLI Mode (Optional / Automation)
 ```bash
@@ -79,45 +79,10 @@ sudo bash scripts/ubuntu.sh update --branch develop   # Update from staging pre-
 
 ---
 
-## Method 2: Coolify Deployment (Private Repo + Traefik + Auto SSL)
-
-Because Coolify runs Docker Compose behind **Traefik**, you deploy the **exact same `docker-compose.yml`**.
-
-### Step 1 — Connect Private GitHub Repository in Coolify
-Choose either method in Coolify (`+ New Resource`):
-- **Option A — Private Repository (with GitHub App) *(Recommended)*:**
-  1. Coolify → **Sources → + Add → GitHub App** → authorize `MASolutionExpert/aiStudio-Myportfolio`.
-  2. In your Project → **+ New Resource → Private Repository (with GitHub App)** → pick `aiStudio-Myportfolio`.
-- **Option B — Private Repository (with Deploy Key):**
-  1. Coolify → **+ New Resource → Private Repository (with Deploy Key)**.
-  2. Copy Coolify's generated public SSH key → add it in GitHub repo **Settings → Deploy keys**.
-  3. Paste the **SSH URL**: `git@github.com:MASolutionExpert/aiStudio-Myportfolio.git`.
-
-Configure:
-- **Build Pack:** `Docker Compose` (`/docker-compose.yml`)
-- **Branch:** `main` *(Production)* or `develop` *(Staging)*
-
-### Step 2 — Assign Your Domain (Traefik Auto-Routing)
-1. Under **Configuration → General → Services → `app` → Domains**, enter:
-   `https://yourdomain.com`
-2. Coolify reads `${SERVICE_URL_APP_3000}` and `expose: ["3000"]` from `docker-compose.yml`, automatically configures **Traefik** (`80/443` + Let's Encrypt SSL), and sets `APP_URL`.
-
-### Step 3 — Enter Environment Variables (Only 2 Secrets Required!)
-Because `docker-compose.yml` configures container internals automatically and has **zero hardcoded admin credentials**, Coolify only asks for **two required secrets** under **Environment Variables** before deploying:
-
-| Variable | Value to Enter | Required |
-| :--- | :--- | :--- |
-| `SESSION_SECRET` | 64-char hex (`openssl rand -hex 32`) | **Yes** |
-| `REDIS_PASSWORD` | 48-char hex (`openssl rand -hex 24`) | **Yes** |
-| `HOST_PORT` | `3000` *(change only if another app on the same host binds `127.0.0.1:3000`)* | Optional |
-
-3. Persistent volumes (`portfolio_database` → `/data/database`, `portfolio_storage` → `/data/storage`) attach automatically.
-4. Click **Deploy** (uses `node:22-bookworm` with zero `apt-get` network steps, so builds never stall on Debian mirrors).
-5. Open **`https://yourdomain.com/admin/login`** to create your initial Admin username, email, and password directly in the **First-Run Setup** UI (permanently locks once created).
-
-### How to Update in Coolify
-- **Manual:** Click **Redeploy** in Coolify (pulls latest private commit, preserves SQLite & media volumes).
-- **Automatic Webhook:** Copy the **Deploy Webhook URL** from Coolify (**Resource → Webhooks**) and add it in GitHub **Settings → Secrets → Actions** as `COOLIFY_PROD_WEBHOOK_URL` *(or `COOLIFY_STAGING_WEBHOOK_URL` for `develop`)*.
+## First-Run Admin Access
+1. Visit **`https://yourdomain.com/admin/login`**.
+2. If you left the initial admin password blank during installation, use the **First-Run Setup** form to create your administrator username, email, and password (12+ chars). Setup automatically locks permanently once created.
+3. If you entered an initial password during `portfolio-deploy` install, sign in directly with those credentials.
 
 ---
 
@@ -128,7 +93,7 @@ feature/* or fix/* ──(PR + ci.yml)──▶ develop (prerelease.yml → vX.Y
 ```
 
 ```bash
-npm run release:bump -- 0.3.0   # Updates package.json, package-lock.json & CHANGELOG.md
+npm run release:bump -- 0.4.0   # Updates package.json, package-lock.json & CHANGELOG.md
 npm run deploy:verify           # Runs typecheck, lint, vitest, and production build
 ```
 
