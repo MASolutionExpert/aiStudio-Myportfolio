@@ -1,12 +1,19 @@
 name: Pre-Release — GHCR Images & QA Release
 
-# Contract (AGENTS.md §4): every change merged/pushed to `develop` automatically becomes a
-# GitHub PRE-RELEASE plus GHCR images. `main` is never touched by automation and is only
-# promoted after the owner has tested the pre-release on the real server.
+# Owner's release model (AGENTS §4): there is no staging machine, so QA happens on the
+# real Ubuntu server using the README bootstrap, which always downloads
+#   https://raw.githubusercontent.com/<owner>/<repo>/main/scripts/ubuntu.sh
+# That only works if the build under test is reachable on `main`. Therefore:
+#
+#   develop  = fast snapshots of every agent change (CI quality gate, no release)
+#   main     = candidate build -> GitHub PRE-RELEASE + GHCR :prerelease images -> owner tests
+#   tag vX.Y.Z (no suffix) on main, after explicit owner approval -> STABLE (:stable/:latest)
+#
+# `:stable` and `:latest` are NEVER moved by this workflow.
 
 on:
   push:
-    branches: [develop]
+    branches: [main]
   workflow_dispatch:
     inputs:
       prerelease_label:
@@ -20,7 +27,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: prerelease-${{ github.ref }}
+  group: prerelease-main
   cancel-in-progress: false
 
 env:
@@ -29,7 +36,6 @@ env:
 jobs:
   quality:
     name: Pre-Release Quality Gate
-    if: github.ref_name != 'main'
     uses: ./.github/workflows/_quality.yml
     with:
       db_label: prerelease
@@ -195,23 +201,23 @@ jobs:
           - **Redis image:** \`ghcr.io/${{ steps.version.outputs.repo_lower }}-redis:7-alpine\`
           - **Docker Hub dependency:** none (all images resolve from ghcr.io)
 
-          ### Test on the Ubuntu server
+          ### Test on the Ubuntu server (README bootstrap)
           \`\`\`bash
-          sudo portfolio-deploy doctor            # registries / auth / containers / nginx
-          sudo portfolio-deploy update --branch develop
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/ubuntu.sh \\
+            -o /tmp/portfolio-deploy.sh && sudo bash /tmp/portfolio-deploy.sh install
           \`\`\`
-          If the repository is not installed yet:
+          Already installed? Just:
           \`\`\`bash
-          sudo git clone --depth 1 -b develop https://github.com/${{ github.repository }}.git /opt/portfolio
-          cd /opt/portfolio && sudo bash scripts/ubuntu.sh install
+          sudo portfolio-deploy doctor
+          sudo portfolio-deploy update --branch main
           \`\`\`
 
           ### QA checklist
-          - [ ] \`portfolio-deploy doctor\` shows ghcr.io reachable and pull-permitted
+          - [ ] \`portfolio-deploy doctor\` shows ghcr.io reachable + pull-permitted, docker.io BLOCKED is fine
           - [ ] Homepage and \`/contact\` render with zero console errors
           - [ ] \`/api/healthz\` + \`/api/readyz\` return 200
           - [ ] \`/admin\` login, CMS edits, media upload/streaming verified
-          - [ ] Owner approves promotion of \`develop\` -> \`main\` as the stable release
+          - [ ] Owner explicitly approves publishing the stable tag \`vX.Y.Z\` from this build
           EOF
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" --notes-file "$NOTES" --prerelease

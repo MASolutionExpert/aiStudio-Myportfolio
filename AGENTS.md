@@ -109,30 +109,33 @@ Before completing any task or pushing to GitHub:
 6. Report exact commands executed and literal observed results—never claim unexecuted checks passed.
 
 ---
+## 4. Mandatory Release Lifecycle — Owner's Model (Snapshot `develop` → Pre-Release `main` → Stable `main`)
 
-## 4. Mandatory Release & CI/CD Governance (Pre-Release First → Owner Approval → Stable `main`)
+There is **no staging environment**: the only real test target is the owner's Ubuntu server, and the README bootstrap always downloads `…/raw/main/scripts/ubuntu.sh`. Therefore the build under test MUST live on `main` as a **pre-release**. Follow this exact lifecycle:
 
-Every change moving forward MUST follow this exact release lifecycle via `.github/workflows/`:
-
-1. **Never Publish Untested Changes Directly to `main`:**
-   - All new features, refactors, and bug fixes land on `feature/*` or `fix/*` branches and merge into **`develop`** first (validated by `.github/workflows/ci.yml`).
-2. **Every Change Ships as a Pre-Release First (`.github/workflows/prerelease.yml`):**
-   - Merging or pushing to **`develop`** automatically runs all quality gates, builds & pushes a pre-release container image to GHCR (`:vX.Y.Z-pre.<run>` and `:prerelease`), publishes a **GitHub Pre-Release** (`prerelease: true`), and optionally checks `STAGING_APP_URL/api/readyz`.
-3. **Promote to `main` ONLY After Explicit Owner Approval (`.github/workflows/release.yml`):**
-   - Only after the project owner tests the pre-release and explicitly confirms it is approved should `develop` be merged into **`main`** (with `package.json` version bumped to the target SemVer `X.Y.Z`).
-   - Merging to `main` triggers `.github/workflows/release.yml`, which re-verifies all quality gates, publishes the **Stable GitHub Release** (`vX.Y.Z`, `Latest`), pushes `:vX.Y.Z` and `:latest` to GHCR, and validates `/api/readyz` when `PROD_APP_URL` is configured.
-4. **CI/CD Workflow Integrity:**
-   - Never weaken, bypass, or delete required checks in `.github/workflows/ci.yml`, `.github/workflows/prerelease.yml`, or `.github/workflows/release.yml`.
+1. **`develop` = fast snapshot branch (safety net for sandbox work).**
+   - Push every completed unit of work to `develop` immediately (it is the durable copy of the session's changes), ideally via a PR so history is reviewable, but direct pushes are permitted when the owner asks for a snapshot quickly.
+   - `ci.yml` gates `develop`. It publishes **nothing** (no releases, no `:stable`/`:latest`).
+2. **When the task is finished, cut a PRE-RELEASE from `main`.**
+   - Merge/promote `develop` into **`main`**. Pushing to `main` triggers `prerelease.yml`, which runs the shared quality gate (`_quality.yml`), mirrors upstream images into GHCR, builds & pushes the app image (`:prerelease`, `:vX.Y.Z-pre.<run>`, `:sha-<commit>`), smoke-boots the stack with `up -d --no-build`, and creates a GitHub **Pre-Release** (`prerelease: true`).
+   - Untested-ness is acceptable **only** because it is a pre-release: never label a `main` pre-release build "stable", and never tag it `vX.Y.Z`.
+3. **Owner tests on the production server using the README install/update commands**, then reports the result.
+4. **Stable `main` release ONLY after explicit owner approval.**
+   - When (and only when) the owner says the pre-release is good (e.g. "تست شد" / "publish stable"), publish the aggregation of all changes: make sure `package.json` holds the target SemVer `X.Y.Z`, push the clean tag `vX.Y.Z` on `main` (or run `release.yml` with the approval checkbox). `release.yml` verifies the gate, promotes `:stable` / `:latest` in GHCR, and creates the **Stable GitHub Release**.
+   - `release.yml` refuses: pre-release-suffixed tags, tags not on `main`, a commit that has no pre-release tag, and a manual dispatch without the owner-approval checkbox.
+5. **CI/CD Workflow Integrity:**
+   - Never weaken, bypass, or delete required checks in `.github/workflows/ci.yml`, `.github/workflows/prerelease.yml`, or `.github/workflows/release.yml`; the quality gate lives in exactly one place, `.github/workflows/_quality.yml`, and all three call it.
    - Never interpolate untrusted GitHub event inputs directly inside `run:` shell commands; always pass inputs through `env:` variables.
-
+   - Only `release.yml` may move `:stable` / `:latest`. A pre-release may move `:prerelease` only.
 
 ---
 
 ## 5. Agent Working Law — Cloud Sandbox Limits & Release Gate (PERMANENT)
 
-This law governs automated AI coding agents (e.g. Codebuff) working in a limited cloud sandbox:
+This law governs automated AI coding agents working in a limited cloud sandbox:
 
 1. **Sandbox limits are real:** the agent sandbox has no real database, no Docker daemon, no systemd, and no ability to install packages. Agents MUST NOT install anything unless the owner explicitly asks. Run ONLY the verification gates that can actually run with the existing `node_modules` (`npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`) and SKIP — explicitly reporting as skipped — anything the sandbox cannot run (live app probes, Docker builds, DB migrations). Never insist on running what the sandbox cannot run.
-2. **Commit each completed operation promptly to `develop`:** every finished, self-contained unit of work MUST be committed and pushed to the **`develop`** branch on GitHub as soon as its runnable gates pass. Agents MUST NEVER touch `main`, tags, or GitHub Releases on their own initiative.
-3. **Stable release on `main` ONLY after owner approval:** the agent MUST wait for the owner to test and explicitly confirm (e.g. "tested" / "تست شده"). Only then may `develop` be promoted to `main` with the SemVer version bump and stable release, per Section 4.
-4. **Honest reporting:** always report exactly which commands were executed and their literal results, and which checks were skipped because the sandbox cannot run them. Never claim an unexecuted check passed.
+2. **Commit each completed operation promptly to `develop`:** every finished, self-contained unit of work MUST be committed and pushed to **`develop`** as soon as its runnable gates pass — the sandbox is ephemeral, so `develop` is the only durable copy.
+3. **Cut the pre-release on `main` when the task is complete (Section 4.2).** Agents may promote `develop` → `main` for a QA pre-release, but MUST NOT create stable tags (`vX.Y.Z`) or move `:stable`/`:latest` — that requires the owner's explicit post-testing approval.
+4. **Stable release on `main` ONLY after owner approval:** wait for the owner to test the pre-release on the real server and explicitly confirm (e.g. "tested" / "تست شده" / "نسخه پایدار را منتشر کن"). Only then, the SemVer bump, clean tag, and stable GitHub Release.
+5. **Honest reporting:** always report exactly which commands were executed and their literal results, and which checks were skipped because the sandbox cannot run them. Never claim an unexecuted check passed.

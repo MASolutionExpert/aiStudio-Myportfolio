@@ -20,7 +20,7 @@
 #   sudo bash scripts/ubuntu.sh install         # full install (menu-driven prompts)
 #   sudo bash scripts/ubuntu.sh install -y      # non-interactive install
 #   sudo bash scripts/ubuntu.sh update          # git pull + rebuild (default branch)
-#   sudo bash scripts/ubuntu.sh update --branch develop
+#   sudo bash scripts/ubuntu.sh update --branch main --channel prerelease
 #   sudo bash scripts/ubuntu.sh --version | --help
 # After install the same script is available globally as: portfolio-deploy
 #
@@ -739,12 +739,24 @@ print(json.dumps(cfg,indent=2))
 ensure_stack_images() {
   # Resolve the images the stack needs, per MODE: registry (default) | build | auto.
   local mode="${MODE:-$(env_get MODE "registry")}"
-  local app_img redis_img
-  app_img="$(env_get PORTFOLIO_IMAGE "ghcr.io/$(ghcr_repo_slug):$(default_image_tag)")"
-  redis_img="$(env_get REDIS_IMAGE "ghcr.io/$(ghcr_repo_slug)-redis:7-alpine")"
+  local app_img redis_img channel slug
+  slug="$(ghcr_repo_slug)"
+  # RELEASE_CHANNEL decides the tag; `auto` picks :stable when it exists, else :prerelease.
+  # PORTFOLIO_IMAGE is recomputed on every run so `portfolio-deploy update` actually moves
+  # forward; set IMAGE_PIN (e.g. ghcr.io/…:sha-1a2b3c4) to freeze an exact build instead.
+  channel="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL auto)}"
+  app_img="$(env_get IMAGE_PIN "")"
+  if [ -n "$app_img" ]; then
+    info "Image pinned by IMAGE_PIN: $app_img"
+  else
+    app_img="ghcr.io/${slug}:$(RELEASE_CHANNEL="$channel" default_image_tag)"
+  fi
+  redis_img="$(env_get REDIS_IMAGE "")"
+  [ -n "$redis_img" ] || redis_img="ghcr.io/${slug}-redis:7-alpine"
   env_set PORTFOLIO_IMAGE "$app_img"
   env_set REDIS_IMAGE "$redis_img"
-  info "Deploy mode: $mode | app=$app_img | redis=$redis_img"
+  env_set RELEASE_CHANNEL "$channel"
+  info "Deploy mode: $mode | channel: $channel | app=$app_img | redis=$redis_img"
 
   case "$mode" in
     build)
@@ -788,12 +800,43 @@ ghcr_repo_slug() {
   printf '%s' "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')"
 }
 
+ghcr_tag_available() { # ghcr_tag_available IMAGE  -> 0 if the manifest is readable with configured creds
+  local img="$1" host path tag user token code
+  host="${img%%/*}"; path="${img#*/}"
+  [ "$host" = "ghcr.io" ] || return 1
+  tag="${path##*:}"; path="${path%:*}"
+  user="$(env_get GHCR_USERNAME "")"; token="$(env_get GHCR_TOKEN "")"
+  if [ -z "$user" ] || [ -z "$token" ]; then
+    # Unauthenticated: only public packages answer 200.
+    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
+      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
+  else
+    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 -u "${user}:${token}" \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
+      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
+  fi
+  [ "$code" = "200" ]
+}
+
 default_image_tag() {
-  # `stable` for the stable channel, `prerelease` for QA builds.
-  case "${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL "stable")}" in
-    prerelease|pre|rc) printf 'prerelease' ;;
-    *) printf 'stable' ;;
+  # `stable` once a stable release exists in GHCR, otherwise the QA build on `main`.
+  # Without this, a fresh host (or a pre-promotion deploy) would request a tag that CI
+  # has never published and fail with "manifest unknown".
+  local explicit slug base
+  explicit="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL "")}"
+  case "$explicit" in
+    prerelease|pre|rc|qa) printf 'prerelease'; return ;;
+    stable) printf 'stable'; return ;;
   esac
+  slug="$(ghcr_repo_slug)"
+  base="ghcr.io/${slug}"
+  if ghcr_tag_available "${base}:stable"; then
+    printf 'stable'
+  else
+    info "No :stable image published in GHCR yet — using the QA pre-release (:prerelease) from main."
+    printf 'prerelease'
+  fi
 }
 
 build_and_start_stack() {
@@ -809,7 +852,7 @@ build_and_start_stack() {
   info "Starting Docker containers (live output -> $LOG_FILE)..."
   if ! run_logged bash -c "cd '$INSTALL_DIR' && '$DOCKER_BIN' compose up -d --no-build --remove-orphans"; then
     if [ "$mode" = "registry" ] && grep -q "no such image\|not found\|pull access denied\|manifest unknown" "$LOG_FILE" 2>/dev/null; then
-      err "Configured image is not available in GHCR. For QA builds run: $0 update --branch develop"
+      err "Configured image is not available in GHCR. For the QA build on main run: $0 update --branch main --channel prerelease"
       err "Registry pull errors are shown above; run '$0 doctor' for a full network/auth report."
     else
       err "docker compose up failed — see $LOG_FILE"
@@ -908,7 +951,7 @@ install_portfolio() {
   [ -n "$(env_get SESSION_SECRET "")" ] || env_set SESSION_SECRET "$(rand_secret)"
   [ -n "$(env_get REDIS_PASSWORD "")" ] || env_set REDIS_PASSWORD "$(rand_secret)"
   env_set MODE "$(env_get MODE registry)"
-  env_set RELEASE_CHANNEL "$(env_get RELEASE_CHANNEL stable)"
+  [ -n "$(env_get RELEASE_CHANNEL "")" ] || env_set RELEASE_CHANNEL auto
   [ -n "$(env_get GHCR_TOKEN "")" ] || ensure_registry_credentials
   local domain; domain="$(ask_input "Public domain (leave empty for IP/localhost only)" "$(conf_get DOMAIN "")")"
   [ -n "$domain" ] && { conf_set DOMAIN "$domain"; env_set DOMAIN "$domain"; }
@@ -1222,7 +1265,8 @@ Usage:
   sudo bash scripts/ubuntu.sh install         Full install (prompts)
   sudo bash scripts/ubuntu.sh install -y      Non-interactive install (--non-interactive also works)
   sudo bash scripts/ubuntu.sh update          Update to saved/default branch
-  sudo bash scripts/ubuntu.sh update --branch develop     QA channel (pre-release image)
+  sudo bash scripts/ubuntu.sh update -b main -c prerelease  QA candidate (pre-release image)
+  sudo bash scripts/ubuntu.sh update -b main -c stable        Last approved production image
   sudo bash scripts/ubuntu.sh update -b main              stable channel
   sudo bash scripts/ubuntu.sh doctor          Read-only diagnostics (registries, auth, containers, nginx)
   sudo bash scripts/ubuntu.sh status          Container state + health endpoints
@@ -1233,7 +1277,7 @@ Usage:
 
 Environment (in $ENV_FILE):
   MODE=registry|build|auto      registry (default): pull from GHCR, no server build
-  RELEASE_CHANNEL=stable|prerelease   which GHCR tag to pull
+  RELEASE_CHANNEL=stable|prerelease   which GHCR tag to pull (prerelease = QA build)
   GHCR_USERNAME / GHCR_TOKEN    PAT with read:packages for private GHCR packages
   REGISTRY_MIRROR_URL           optional; merged into daemon.json (never overwrites it)
 
@@ -1270,6 +1314,7 @@ main() {
       install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
+      -c|--channel) RELEASE_CHANNEL="${2:?--channel needs a value}"; export RELEASE_CHANNEL; shift 2 ;;
       --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
       --help|-h) usage; exit 0 ;;
       *) err "Unknown argument: $1"; usage; exit 2 ;;

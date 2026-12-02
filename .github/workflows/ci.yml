@@ -4,6 +4,10 @@ name: CI — Quality, Security, E2E & Docker Build
 # pull_request -> develop|main and pushes to feature|fix|chore branches; because this
 # repository has never merged a single pull request (all releases were direct pushes),
 # CI did not run at all for v0.4.4 and v0.4.5 and pushes to develop/main were never gated.
+#
+# Role per branch (AGENTS §4): `develop` = agent snapshots / work-in-progress safety net,
+# `main` = QA candidate (pre-release) and the only source of stable releases. This job is
+# the quality gate for both; it publishes nothing.
 
 on:
   pull_request:

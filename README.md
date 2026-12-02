@@ -70,22 +70,28 @@ portfolio-deploy
  9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before removing persistent Docker volumes).
  10. **🔬 Doctor (read-only):** Registry reachability with an explicit `docker.io: 403 = BLOCKED, not rate-limited` verdict, GHCR token scope check, daemon/compose state, container + local image inventory, endpoint probes, Nginx `configtest`, UFW and cert list, git/launcher drift check. **Run this before reporting an install failure.**
 
- #### Release channels & container images
+ #### Release channels & container images (QA happens on THIS server)
 
- | Channel | Branch | GitHub | GHCR tag | Purpose |
+ There is no staging environment, so `main` carries the QA candidate as a **pre-release**
+ (the bootstrap below only reads `main`), and stable is published afterwards by request.
+
+ | Stage | Branch / ref | GitHub | GHCR tags | Meaning |
  |---|---|---|---|---|
-| Pre-release | `develop` | `vX.Y.Z-pre.N` (`prerelease: true`) | `:prerelease`, `:sha-<commit>` | Test on the real server |
-| Stable | `main` | `vX.Y.Z` (Latest) | `:stable`, `:latest` | Production |
+| Snapshot | `develop` | — | — | Agent work in progress, CI-gated, published nothing |
+| **QA candidate** | `main` | `vX.Y.Z-pre.N` (`prerelease: true`) | `:prerelease`, `:sha-<commit>` | Install/upgrade this and test it |
+| **Stable** | tag `vX.Y.Z` on `main` | Release `vX.Y.Z` (Latest) | `:stable`, `:latest` | Only after the owner confirms the pre-release works |
 
  CI also mirrors upstream `redis` and `node` into GHCR, so a host that cannot reach
- Docker Hub still deploys. Nothing in `docker-compose.yml` or the installer resolves
- `docker.io`, and `_quality.yml` fails CI if that regresses.
+ Docker Hub (HTTP 403 from `registry-1.docker.io`) still deploys. Nothing in
+ `docker-compose.yml` or the installer resolves `docker.io`, and `_quality.yml` fails CI
+ if that ever regresses.
 
  ```bash
- # Test a QA build
- sudo portfolio-deploy update --branch develop            # RELEASE_CHANNEL=prerelease
- # Go back to production
- sudo portfolio-deploy update --branch main               # RELEASE_CHANNEL=stable
+ # Test the current QA build on main
+ sudo portfolio-deploy doctor
+ sudo portfolio-deploy update --branch main
+ # Back to the last approved production build
+ sudo portfolio-deploy update --branch main   # with RELEASE_CHANNEL=stable
  ```
 
  #### Direct CLI Mode (Optional / Automation)

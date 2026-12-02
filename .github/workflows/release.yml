@@ -1,9 +1,10 @@
 name: Stable Release — Production Image & GitHub Release
 
-# Contract (AGENTS.md §4/§5): this workflow runs ONLY for an explicit stable tag on
-# `main` (`vX.Y.Z`, no `-pre.` suffix) or a manual dispatch by the owner. Agents never
-# trigger it. Promotion order is always: develop -> pre-release -> owner tests on the
-# real server -> merge develop into main -> push tag vX.Y.Z -> this workflow.
+# Contract (AGENTS §4, owner's model): `main` carries the QA candidate as a pre-release;
+# this stable release runs ONLY when the owner has tested that build on the real server
+# and a clean tag `vX.Y.Z` (no `-pre.` suffix) is pushed on `main` — or when the owner
+# runs it manually with the approval checkbox. It publishes the aggregation of everything
+# merged so far and is the only workflow allowed to move `:stable` / `:latest`.
 
 on:
   push:
@@ -54,6 +55,8 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
 
       - name: Guard — stable releases only from main, with a clean SemVer tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "main" ] \
@@ -68,6 +71,20 @@ jobs:
           case "$RAW_VERSION" in
             *-*) echo "Note: '$RAW_VERSION' carries a pre-release suffix; publishing it as stable is not allowed." && exit 1 ;;
           esac
+
+          # Stable must be the aggregation the owner actually tested: this exact commit
+          # needs a Pre-Release, and `develop` must hold nothing that main is missing.
+          PRE_AT_COMMIT="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9].*-' | head -n1 || true)"
+          if [ -z "$PRE_AT_COMMIT" ]; then
+            echo "::error::No pre-release tag points at $GITHUB_SHA. Cut the pre-release from main and let the owner verify on the server first."
+            exit 1
+          fi
+          echo "Approved candidate pre-release: $PRE_AT_COMMIT"
+          PENDING="$(git rev-list --count origin/main..origin/develop 2>/dev/null || echo 0)"
+          if [ "$PENDING" != "0" ]; then
+            echo "::warning::develop has $PENDING commit(s) not present on main — stable will NOT contain them."
+            git log --oneline origin/main..origin/develop | head -10
+          fi
 
       - name: Resolve version & image names
         id: meta
