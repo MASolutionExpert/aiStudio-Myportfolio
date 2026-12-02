@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] — 2026-12-02
+### Changed
+- Release v0.4.3 promoted after staging QA verification.
+
 ## [0.4.2] — 2026-11-30 — Fix `seed.ts` Event-Loop Hang with Live Redis & Full Compose Smoke Tests
 ### Fixed
 - **Root-Cause Fix for Entrypoint Hanging After `[seed] Completed successfully` (`scripts/seed.ts` + `src/core/cache/index.ts`):** When Redis is running via `docker-compose.yml`, importing `src/core/auth` in `scripts/seed.ts` initializes `cacheService` and opens a live `ioredis` TCP connection (`Redis cache connected`). Previously `seed.ts` only called `prisma.$disconnect()` without closing `cacheService`'s Redis socket, leaving an active handle in the Node.js event loop so `tsx scripts/seed.ts` never exited and `docker-entrypoint.sh` never reached `exec next start` (causing `/api/readyz` to time out after 120s). Added `cacheService.disconnect()` (`quit()` + timeout fallback `disconnect(false)`), wired `shutdown()` in `scripts/seed.ts` to disconnect both Prisma and Redis before exiting (`process.exit(0)` / `1`), and added explicit `-u 1001:1001` on `docker compose exec` seed/migration commands in `scripts/ubuntu.sh`.

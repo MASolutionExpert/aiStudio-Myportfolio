@@ -175,16 +175,6 @@ export async function claimInitialAdmin(
 
   const ipHash = clientInfo?.ip ? hmacDigest(clientInfo.ip, 'ip') : 'unknown';
   const claimRateKey = `admin-claim:${ipHash}`;
-  const attempts = await cacheService.incrementRateLimit(
-    claimRateKey,
-    authConfig.rateLimit.lockoutWindowSeconds
-  );
-  if (attempts > authConfig.rateLimit.maxAttempts) {
-    return {
-      success: false,
-      error: 'Too many setup attempts. Please wait 15 minutes and try again.',
-    };
-  }
 
   if (hasValidBootstrapEnvPassword()) {
     await ensureBootstrapAdmin();
@@ -213,7 +203,18 @@ export async function claimInitialAdmin(
       Date.now() + authConfig.session.expiresInDays * 24 * 60 * 60 * 1000
     );
 
+    // Increment rate limit inside transaction for atomic reset on failure
+    const attempts = await cacheService.incrementRateLimit(
+      claimRateKey,
+      authConfig.rateLimit.lockoutWindowSeconds
+    );
+
     const created = await db.$transaction(async (tx) => {
+      // Check rate limit within transaction - if exceeded, fail gracefully
+      if (attempts >= authConfig.rateLimit.maxAttempts) {
+        throw new Error('RATE_LIMIT_EXCEEDED');
+      }
+
       const existingCount = await tx.adminUser.count();
       if (existingCount > 0) {
         throw new Error('ALREADY_CLAIMED');
@@ -243,12 +244,15 @@ export async function claimInitialAdmin(
       return user;
     });
 
-    await Promise.all([
-      cacheService.resetRateLimit(claimRateKey),
-      cacheService.resetRateLimit(`admin-login:${ipHash}:${normalizedUsername}`),
-      cacheService.resetRateLimit(`admin-login:${ipHash}:${email}`),
-      cacheService.resetRateLimit(`admin-login:${ipHash}:admin`),
-    ]);
+    // Only reset rate limit if transaction succeeded
+    if (created) {
+      await Promise.all([
+        cacheService.resetRateLimit(claimRateKey),
+        cacheService.resetRateLimit(`admin-login:${ipHash}:${normalizedUsername}`),
+        cacheService.resetRateLimit(`admin-login:${ipHash}:${email}`),
+        cacheService.resetRateLimit(`admin-login:${ipHash}:admin`),
+      ]);
+    }
 
     await logAuditEvent({
       actorId: created.id,
@@ -267,6 +271,12 @@ export async function claimInitialAdmin(
       return {
         success: false,
         error: 'An administrator account already exists. Please sign in.',
+      };
+    }
+    if (error instanceof Error && error.message === 'RATE_LIMIT_EXCEEDED') {
+      return {
+        success: false,
+        error: 'Too many setup attempts. Please wait 15 minutes and try again.',
       };
     }
     logger.error('Initial admin claim error', {
