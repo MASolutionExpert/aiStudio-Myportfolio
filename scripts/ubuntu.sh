@@ -457,7 +457,10 @@ clone_private_repo_wizard() {
       local token
       repo_url="$(ask_input "Repository HTTPS URL (https://github.com/OWNER/REPO.git)")"
       [ -n "$repo_url" ] || die "Repository URL is required"
-      if read -r -s -p "GitHub Personal Access Token (scope: repo; hidden input): " token; then echo; fi
+      token="${GIVEN_GIT_TOKEN:-}"
+      if [ -n "$token" ]; then
+        info "Using the GitHub token supplied on the command line."
+      elif read -r -s -p "GitHub Personal Access Token (repo:read + packages:read; hidden): " token; then echo; fi
       [ -n "$token" ] || die "A token is required for HTTPS clone (or choose [A] SSH deploy key)."
       GIVEN_GIT_TOKEN="$token"   # reused for `docker login ghcr.io` below
       git_clone_with_token "$repo_url" "$branch" "$token"
@@ -1364,6 +1367,7 @@ main() {
       install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
+      --token) GIVEN_GIT_TOKEN="${2:?--token needs a value}"; export GIVEN_GIT_TOKEN; shift 2 ;;
       --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
       --help|-h) usage; exit 0 ;;
       *) err "Unknown argument: $1"; usage; exit 2 ;;
