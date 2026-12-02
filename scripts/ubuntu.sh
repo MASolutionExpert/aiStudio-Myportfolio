@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.4
+# portfolio-deploy-version: 0.4.5
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -26,7 +26,7 @@
 #
 set -euo pipefail
 
-SCRIPT_VERSION="0.4.4"
+SCRIPT_VERSION="0.4.5"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"

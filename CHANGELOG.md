@@ -4,7 +4,8 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.5] — 2026-12-02
+- Release v0.4.5 promoted to `main` as the stable release after owner testing and approval (تست شد, 2026-12-02).
 ### Fixed
 - **`scripts/ubuntu.sh` rebuilt from the root** (same README commands, same Docker + Nginx + SSL method): the recurring `/usr/local/bin/portfolio-deploy: line N: docker: command not found` during compose validate/pull/build is impossible now — the script resolves the docker binary (PATH + `/usr/local/bin` + `/usr/bin` + `/snap/bin`), auto-installs Docker when missing (official signed-by apt repo → Ubuntu `docker.io` fallback → `get.docker.com` last resort), and verifies `docker compose version` and `docker info` in an idempotent `require_docker` preflight that every `run_docker`/`compose_cmd` call goes through, failing fast with an actionable message instead of a raw "command not found".
 
