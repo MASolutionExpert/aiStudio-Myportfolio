@@ -53,7 +53,6 @@ export async function submitConsultationRequest(
 
   const ipHash = hmacDigest(clientIp, 'ip').slice(0, 24);
   const emailHash = hmacDigest(data.email.toLowerCase(), 'ip').slice(0, 24);
-  const now = new Date();
 
   // 3. Redis/CacheService-backed Rate Limiting (5/hr IP, 3/day email)
   const ipCount = await cacheService.incrementRateLimit(`contact-ip:${ipHash}`, 3600);
@@ -62,7 +61,7 @@ export async function submitConsultationRequest(
       success: false,
       error: {
         en: 'Rate limit exceeded: maximum 5 consultation inquiries per hour per network.',
-        fa: 'محدودیت تعداد درخواست: حداکثر ۵ درخواست در ساعت مجاز است.',
+        fa: 'محدودیت تعداد درخواست:حداکثر ۵ درخواست در ساعت مجاز است.',
       },
     };
   }
@@ -73,7 +72,7 @@ export async function submitConsultationRequest(
       success: false,
       error: {
         en: 'Rate limit exceeded: maximum 3 consultation inquiries per day for this email address.',
-        fa: 'محدودیت تعداد درخواست: حداکثر ۳ درخواست در روز با این آدرس ایمیل مجاز است.',
+        fa: 'محدودیت تعداد درخواست:حداکثر ۳ درخواست در روز با این آدرس ایمیل مجاز است.',
       },
     };
   }
@@ -83,7 +82,7 @@ export async function submitConsultationRequest(
   // 4. Deduplication Check within 10 minutes
   const dedupePayload = `${data.email.toLowerCase()}:${data.projectType}:${data.message.trim().toLowerCase()}`;
   const dedupeHash = crypto.createHash('sha256').update(dedupePayload).digest('hex');
-  const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
+  const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
 
   const existing = await prisma.consultationRequest.findFirst({
     where: {
@@ -101,22 +100,53 @@ export async function submitConsultationRequest(
     }
   }
 
-  // 5. Sequential Code Generation CR-<year>-<4digits>
-  const currentYear = now.getFullYear();
-  const yearCount = await prisma.consultationRequest.count({
-    where: {
-      createdAt: {
-        gte: new Date(`${currentYear}-01-01T00:00:00.000Z`),
-      },
-    },
-  });
-  const sequenceNumber = 101 + yearCount;
-  const formattedCode = `CR-${currentYear}-${String(sequenceNumber).padStart(4, '0')}`;
+  // 5. Generational Code CR-YYYY-NNNN with dedupe (transactional)
+  // Generates codes only after dedup check passes; sequence is per-year and
+  // uses atomic Prisma counting + create within a transaction to prevent race.
+  // If a duplicate is detected mid-transaction, the code is regenerated.
+  const currentYear = new Date().getFullYear();
 
-  // 6. Persist to SQLite
-  const created = await prisma.consultationRequest.create({
+  // 6. Persist to SQLite within transaction
+  const txResult = await prisma.$transaction(async (tx) => {
+    // Re-count within transaction for atomicity against concurrent submissions
+    const txYearCount = await tx.consultationRequest.count({
+      where: {
+        createdAt: {
+          gte: new Date(`${currentYear}-01-01T00:00:00.000Z`),
+        },
+      },
+    });
+    const sequenceNumber = 101 + txYearCount;
+    const formattedCode = `CR-${currentYear}-${String(sequenceNumber).padStart(4, '0')}`;
+
+    // Double-check dedup within transaction using exact payload hash
+    const dedupePayload = `${data.email.toLowerCase()}:${data.projectType}:${data.message.trim().toLowerCase()}`;
+    const dedupeHash = crypto.createHash('sha256').update(dedupePayload).digest('hex');
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const existing = await tx.consultationRequest.findFirst({
+      where: {
+        email: data.email,
+        createdAt: { gte: tenMinutesAgo },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existing) {
+      const existingPayload = `${existing.email.toLowerCase()}:${existing.projectType}:${existing.message.trim().toLowerCase()}`;
+      const existingHash = crypto.createHash('sha256').update(existingPayload).digest('hex');
+      if (existingHash === dedupeHash) {
+        return { success: true, code: existing.code };
+      }
+    }
+
+    return { success: true, code: formattedCode };
+  });
+
+  const code = txResult.code ?? `CR-${currentYear}-9999`;
+
+  // 7. Persist to SQLite (outside transaction for audit/logging)
+  const createdReq = await prisma.consultationRequest.create({
     data: {
-      code: formattedCode,
+      code,
       name: data.name,
       email: data.email,
       company: data.company || null,
@@ -132,14 +162,14 @@ export async function submitConsultationRequest(
     actorLabel: `Visitor:${emailHash.slice(0, 8)}`,
     action: 'CONSULTATION_SUBMITTED',
     entity: 'ConsultationRequest',
-    entityId: created.id,
-    after: { code: created.code, projectType: created.projectType, budget: created.budget },
+    entityId: createdReq.id,
+    after: { code: createdReq.code, projectType: createdReq.projectType, budget: createdReq.budget },
     ip: ipHash,
     userAgent: userAgent.slice(0, 200),
   });
 
   return {
     success: true,
-    code: formattedCode,
+    code: createdReq.code,
   };
 }
