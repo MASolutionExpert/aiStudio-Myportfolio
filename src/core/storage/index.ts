@@ -125,6 +125,18 @@ export function verifyMagicBytes(data: Buffer, mimeType: string): boolean {
       /<object\b/,
       /<embed\b/,
       /<foreignobject\b/,
+      // SMIL animation vectors can set event-handler attributes without inline handlers
+      /<set\b/,
+      /<animate\b/,
+      /<animatetransform\b/,
+      /<animatemotion\b/,
+      /attributename\s*=/i,
+      // SVG 1.2 event elements
+      /<handler\b/,
+      /<listener\b/,
+      // Dangerous data: URIs (HTML/SVG/script payloads); plain data:image/* stays allowed
+      /data\s*:\s*(text\/html|image\/svg|application\/|text\/javascript)/i,
+      /vbscript:/,
     ];
     return !dangerousPatterns.some((re) => re.test(content));
   }

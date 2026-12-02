@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] — 2026-12-02
+### Security
+- **Contact form race & enumeration fixes (`src/modules/contact/actions.ts`):** consultation creation now runs inside a single `prisma.$transaction` with a P2002 retry loop on the unique `code` (max 5 attempts), eliminating the code-generation race; duplicate submissions are deduplicated case-insensitively over the last 10 minutes; the honeypot field now fails silently (`{ success: true }`, no code) so bots cannot learn whether they were detected.
+- **CSRF origin & client-IP hardening (`src/core/security/index.ts`):** an empty `Origin` header is now rejected; `extractClientIp()` uses the LAST `X-Forwarded-For` entry (host nginx appends the real peer last), validated as IPv4/IPv6, with `X-Real-IP` fallback.
+- **CSP hardening (`next.config.mjs`, `app/api/media/[...key]/route.ts`):** removed `'unsafe-inline' 'unsafe-eval'` from `script-src` and added `object-src 'none'`; inline-SVG media responses now carry a locked-down CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:`).
+- **Server-action origins & cookies (`next.config.mjs`, `src/core/auth/cookie-options.ts`):** removed wildcard `*.run.app` / `*.googleusercontent.com` allowed-action origins (exact `APP_URL` host only); `SameSite=None` + `Partitioned` cookies are now applied only on those hosts.
+- **Upload body limit (`next.config.mjs`):** `bodySizeLimit` lowered from `30mb` to `26mb` to match `UPLOAD_MAX_SIZE` (25 MB); `eslint.ignoreDuringBuilds` set to `false` so lint errors fail builds.
+- **Session secret observability (`src/core/config/index.ts`, `app/api/readyz/route.ts`):** falling back to an ephemeral `SESSION_SECRET` now logs a loud startup error and `/api/readyz` reports `sessionSecret: "env" | "ephemeral"`.
+- **SVG sanitizer blocklist extended (`src/core/storage/index.ts`):** additionally rejects `<set`, `<animate*`, `attributename=`, `<handler`, `<listener`, dangerous `data:` URIs and `vbscript:`.
+- **Auth hardening (`src/core/auth/index.ts`, new `instrumentation.ts`):** constant-time dummy Argon2 verify on unknown usernames to equalize login timing; shared Zod schemas for admin username/email/password reused by the first-run claim flow with uniqueness pre-check + P2002 handling; hourly `purgeExpiredAuthArtifacts()` (expired sessions, sessions revoked >7d, rate-limit buckets older than 24h) registered via Next.js `instrumentation.ts`.
+- **DB-fallback visibility (`src/core/logging/index.ts` + 5 public CMS repositories):** new `warnDbFallback(source, error)` logger wired into all 14 cache-fallback catch sites.
+- **`app/sitemap.ts`:** uses `env.APP_URL` instead of a hardcoded domain.
+
+### Fixed
+- **`scripts/ubuntu.sh`:** Docker Engine is now installed from the official Docker apt repository with a `signed-by` keyring (`/etc/apt/keyrings/docker.asc`, `docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`) instead of piping `get.docker.com` into `sh` (clear-error fallback to the convenience installer retained); non-interactive mode refuses `rm -rf` of a non-empty target directory unless `FORCE_CLEAR_DIR=1`; UFW now allows the actual configured sshd port (read from `sshd -T`) before enabling, instead of only 22; the swapfile is sized dynamically (enough to reach ~2.5 GB RAM+Swap, minimum 2 GB, capped at 8 GB) instead of a fixed 2 GB.
+
+### Changed
+- **`AGENTS.md`:** new permanent Section 5 "Agent Working Law — Cloud Sandbox Limits & Release Gate": agents run only the gates the sandbox can run (no installs), commit each completed operation promptly to `develop`, and promote to `main`/stable release only after the owner explicitly confirms testing.
+- Release v0.4.4 promoted to `main` as the stable release after owner testing and approval (2026-12-02).
+
 ## [0.4.3] — 2026-12-02
 ### Changed
 - Release v0.4.3 promoted after staging QA verification.

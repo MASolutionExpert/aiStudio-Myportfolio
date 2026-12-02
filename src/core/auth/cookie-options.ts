@@ -2,9 +2,11 @@ import { authConfig } from './index';
 
 /**
  * Resolve session cookie attributes dynamically from reverse-proxy headers.
- * Uses SameSite=None; Secure; Partitioned when served inside HTTPS embedded frames
- * (such as AI Studio preview on *.run.app / *.googleusercontent.com), and falls back
- * to SameSite=Lax on standard first-party origins.
+ * Uses SameSite=None; Secure; Partitioned ONLY when the app is served from a
+ * known third-party preview host (*.run.app / *.googleusercontent.com, which is
+ * where AI Studio embeds the preview). On every standard first-party origin the
+ * cookie stays SameSite=Lax — a `sec-fetch-dest: iframe` header alone must never
+ * downgrade the cookie, because any site can load our page in an iframe.
  */
 export function resolveSessionCookieOptions(hdrs: Headers, includeMaxAge = true) {
   const proto = (hdrs.get('x-forwarded-proto') || '').split(',')[0]?.trim().toLowerCase();
@@ -14,12 +16,10 @@ export function resolveSessionCookieOptions(hdrs: Headers, includeMaxAge = true)
     (process.env.APP_URL?.trim().toLowerCase().startsWith('https://') ?? false) ||
     (authConfig.session.cookie.secure && proto !== 'http');
 
-  const isEmbeddedContext =
-    hdrs.get('sec-fetch-dest') === 'iframe' ||
-    host.includes('.run.app') ||
-    host.includes('.googleusercontent.com');
+  const isThirdPartyPreviewHost =
+    host.endsWith('.run.app') || host.endsWith('.googleusercontent.com');
 
-  const usePartitionedCrossSite = isHttps && isEmbeddedContext;
+  const usePartitionedCrossSite = isHttps && isThirdPartyPreviewHost;
 
   return {
     httpOnly: true,

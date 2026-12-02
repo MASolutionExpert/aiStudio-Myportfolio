@@ -1,5 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
+import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { StackItemDTO, CapabilityDTO, ExperienceDTO, TestimonialDTO, FaqDTO } from './types';
 
@@ -7,7 +8,8 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
     return JSON.parse(raw) as T;
-  } catch {
+  } catch (error) {
+    warnDbFallback('content', error);
     return fallback;
   }
 }
@@ -263,7 +265,8 @@ export async function getVisibleStackItems(): Promise<StackItemDTO[]> {
         order: i.order,
         visible: i.visible,
       }));
-    } catch {
+    } catch (error) {
+      warnDbFallback('content', error);
       return DEFAULT_STACK_ITEMS;
     }
   });
@@ -285,7 +288,8 @@ export async function getCapabilities(): Promise<CapabilityDTO[]> {
         visualKey: c.visualKey,
         order: c.order,
       }));
-    } catch {
+    } catch (error) {
+      warnDbFallback('content', error);
       return DEFAULT_CAPABILITIES;
     }
   });
@@ -310,7 +314,8 @@ export async function getExperiences(): Promise<ExperienceDTO[]> {
         bulletsFa: safeJsonParse<string[]>(e.bulletsFaJson, []),
         order: e.order,
       }));
-    } catch {
+    } catch (error) {
+      warnDbFallback('content', error);
       return DEFAULT_EXPERIENCES;
     }
   });
@@ -335,7 +340,8 @@ export async function getTestimonials(): Promise<TestimonialDTO[]> {
         rating: t.rating,
         order: t.order,
       }));
-    } catch {
+    } catch (error) {
+      warnDbFallback('content', error);
       return DEFAULT_TESTIMONIALS;
     }
   });
@@ -356,7 +362,8 @@ export async function getFaqs(): Promise<FaqDTO[]> {
         answerFa: f.answerFa,
         order: f.order,
       }));
-    } catch {
+    } catch (error) {
+      warnDbFallback('content', error);
       return DEFAULT_FAQS;
     }
   });

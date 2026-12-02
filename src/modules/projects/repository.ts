@@ -1,5 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
+import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { ProjectDTO } from './types';
 
@@ -7,7 +8,8 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
     return JSON.parse(raw) as T;
-  } catch {
+  } catch (error) {
+    warnDbFallback('projects', error);
     return fallback;
   }
 }
@@ -276,7 +278,8 @@ export async function getPublishedFeaturedProjects(): Promise<ProjectDTO[]> {
       }
 
       return rawList.map(mapProjectRow);
-    } catch {
+    } catch (error) {
+      warnDbFallback('projects', error);
       return DEFAULT_PROJECTS;
     }
   });
@@ -298,7 +301,8 @@ export async function getProjectBySlug(slug: string): Promise<ProjectDTO | null>
       }
 
       return mapProjectRow(p);
-    } catch {
+    } catch (error) {
+      warnDbFallback('projects', error);
       return DEFAULT_PROJECTS.find((item) => item.slug === slug) || null;
     }
   });

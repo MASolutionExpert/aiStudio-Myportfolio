@@ -1,8 +1,11 @@
 import type { MetadataRoute } from 'next';
 import { getPublishedPages } from '@/src/modules/pages/repository';
+import { env } from '@/src/core/config';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const appUrl = process.env.APP_URL || 'https://alborzi.dev';
+  // Never hardcode a production domain as fallback — use the configured APP_URL
+  // (defaults to http://localhost:3000 outside production).
+  const appUrl = env.APP_URL.replace(/\/+$/, '');
   const lastModified = new Date();
   const pages = await getPublishedPages();
 

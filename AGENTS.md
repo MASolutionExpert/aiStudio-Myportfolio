@@ -117,3 +117,14 @@ Every change moving forward MUST follow this exact release lifecycle via `.githu
    - Never weaken, bypass, or delete required checks in `.github/workflows/ci.yml`, `.github/workflows/prerelease.yml`, or `.github/workflows/release.yml`.
    - Never interpolate untrusted GitHub event inputs directly inside `run:` shell commands; always pass inputs through `env:` variables.
 
+
+---
+
+## 5. Agent Working Law — Cloud Sandbox Limits & Release Gate (PERMANENT)
+
+This law governs automated AI coding agents (e.g. Codebuff) working in a limited cloud sandbox:
+
+1. **Sandbox limits are real:** the agent sandbox has no real database, no Docker daemon, no systemd, and no ability to install packages. Agents MUST NOT install anything unless the owner explicitly asks. Run ONLY the verification gates that can actually run with the existing `node_modules` (`npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`) and SKIP — explicitly reporting as skipped — anything the sandbox cannot run (live app probes, Docker builds, DB migrations). Never insist on running what the sandbox cannot run.
+2. **Commit each completed operation promptly to `develop`:** every finished, self-contained unit of work MUST be committed and pushed to the **`develop`** branch on GitHub as soon as its runnable gates pass. Agents MUST NEVER touch `main`, tags, or GitHub Releases on their own initiative.
+3. **Stable release on `main` ONLY after owner approval:** the agent MUST wait for the owner to test and explicitly confirm (e.g. "tested" / "تست شده"). Only then may `develop` be promoted to `main` with the SemVer version bump and stable release, per Section 4.
+4. **Honest reporting:** always report exactly which commands were executed and their literal results, and which checks were skipped because the sandbox cannot run them. Never claim an unexecuted check passed.

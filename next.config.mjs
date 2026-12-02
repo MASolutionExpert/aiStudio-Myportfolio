@@ -58,11 +58,9 @@ function buildAllowedServerActionOrigins() {
     }
   }
 
-  if (process.env.NODE_ENV !== 'production' || process.env.APP_URL?.includes('.run.app')) {
-    origins.add('*.run.app');
-    origins.add('*.googleusercontent.com');
-  }
-
+  // NOTE: never add wildcard origins (e.g. '*.run.app'). If APP_URL itself is a
+  // preview host (e.g. https://xyz.run.app), its exact host was already added
+  // above from rawAppUrl — that is the only third-party origin allowed.
   return Array.from(origins);
 }
 
@@ -71,14 +69,17 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   eslint: {
-    ignoreDuringBuilds: true,
+    // Lint runs during `next build` as an extra gate (CI lint remains the primary gate).
+    ignoreDuringBuilds: false,
   },
   typescript: {
     ignoreBuildErrors: false,
   },
   experimental: {
     serverActions: {
-      bodySizeLimit: '30mb',
+      // Aligned with UPLOAD_MAX_SIZE default (25MB) — media uploads go through the
+      // /api/admin/media route handler, not server actions.
+      bodySizeLimit: '26mb',
       allowedOrigins: buildAllowedServerActionOrigins(),
     },
   },
@@ -95,7 +96,8 @@ const nextConfig = {
 
     const cspDirectives = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      // No 'unsafe-inline'/'unsafe-eval' for scripts: any sanitizer gap must not become XSS.
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       `img-src ${imgSrc}`,
       `media-src ${mediaSrc}`,
@@ -104,6 +106,7 @@ const nextConfig = {
       "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com",
       "base-uri 'self'",
       "form-action 'self'",
+      "object-src 'none'",
     ].join('; ');
 
     return [

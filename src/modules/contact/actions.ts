@@ -34,10 +34,9 @@ export async function submitConsultationRequest(
 
   const data: ConsultationFormData = parseResult.data;
 
-  // 1. Honeypot Trap
+  // 1. Honeypot Trap — silently accept bots without leaking a real-looking code
   if (data.honeypot && data.honeypot.trim().length > 0) {
-    const dummyYear = new Date().getFullYear();
-    return { success: true, code: `CR-${dummyYear}-9999` };
+    return { success: true };
   }
 
   // 2. Client Identity & HMAC-Hashed IP Extraction
@@ -79,84 +78,82 @@ export async function submitConsultationRequest(
 
   await ensureSqlitePragmas();
 
-  // 4. Deduplication Check within 10 minutes
+  // 4. Deduplication Check within 10 minutes (case-insensitive email match done in JS,
+  //    because SQLite string comparison is case-sensitive)
   const dedupePayload = `${data.email.toLowerCase()}:${data.projectType}:${data.message.trim().toLowerCase()}`;
   const dedupeHash = crypto.createHash('sha256').update(dedupePayload).digest('hex');
   const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
 
-  const existing = await prisma.consultationRequest.findFirst({
-    where: {
-      email: data.email,
-      createdAt: { gte: tenMinutesAgo },
-    },
+  const recentRequests = await prisma.consultationRequest.findMany({
+    where: { createdAt: { gte: tenMinutesAgo } },
     orderBy: { createdAt: 'desc' },
+    take: 50,
   });
 
-  if (existing) {
+  for (const existing of recentRequests) {
     const existingPayload = `${existing.email.toLowerCase()}:${existing.projectType}:${existing.message.trim().toLowerCase()}`;
     const existingHash = crypto.createHash('sha256').update(existingPayload).digest('hex');
-    if (existingHash === dedupeHash) {
+    if (existing.email.toLowerCase() === data.email.toLowerCase() && existingHash === dedupeHash) {
       return { success: true, code: existing.code };
     }
   }
 
-  // 5. Generational Code CR-YYYY-NNNN with dedupe (transactional)
-  // Generates codes only after dedup check passes; sequence is per-year and
-  // uses atomic Prisma counting + create within a transaction to prevent race.
-  // If a duplicate is detected mid-transaction, the code is regenerated.
+  // 5. Persist with generational code CR-YYYY-NNNN inside a single transaction.
+  //    The row is created INSIDE the transaction and a P2002 unique-violation on
+  //    `code` triggers a code regeneration + retry, so concurrent submissions can
+  //    never compute the same sequence number and lose data.
   const currentYear = new Date().getFullYear();
+  const yearStart = new Date(`${currentYear}-01-01T00:00:00.000Z`);
 
-  // 6. Persist to SQLite within transaction
-  const txResult = await prisma.$transaction(async (tx) => {
-    // Re-count within transaction for atomicity against concurrent submissions
-    const txYearCount = await tx.consultationRequest.count({
-      where: {
-        createdAt: {
-          gte: new Date(`${currentYear}-01-01T00:00:00.000Z`),
-        },
-      },
-    });
-    const sequenceNumber = 101 + txYearCount;
-    const formattedCode = `CR-${currentYear}-${String(sequenceNumber).padStart(4, '0')}`;
+  const MAX_CODE_ATTEMPTS = 5;
+  let createdReq: { id: string; code: string; projectType: string; budget: string } | null = null;
 
-    // Double-check dedup within transaction using exact payload hash
-    const dedupePayload = `${data.email.toLowerCase()}:${data.projectType}:${data.message.trim().toLowerCase()}`;
-    const dedupeHash = crypto.createHash('sha256').update(dedupePayload).digest('hex');
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
-    const existing = await tx.consultationRequest.findFirst({
-      where: {
-        email: data.email,
-        createdAt: { gte: tenMinutesAgo },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (existing) {
-      const existingPayload = `${existing.email.toLowerCase()}:${existing.projectType}:${existing.message.trim().toLowerCase()}`;
-      const existingHash = crypto.createHash('sha256').update(existingPayload).digest('hex');
-      if (existingHash === dedupeHash) {
-        return { success: true, code: existing.code };
+  for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS && !createdReq; attempt++) {
+    try {
+      createdReq = await prisma.$transaction(async (tx) => {
+        const txYearCount = await tx.consultationRequest.count({
+          where: { createdAt: { gte: yearStart } },
+        });
+        const sequenceNumber = 101 + txYearCount;
+        const code = `CR-${currentYear}-${String(sequenceNumber).padStart(4, '0')}`;
+
+        return tx.consultationRequest.create({
+          data: {
+            code,
+            name: data.name,
+            email: data.email,
+            company: data.company || null,
+            budget: data.budget,
+            projectType: data.projectType,
+            message: data.message,
+            ipHash,
+            status: 'NEW',
+          },
+          select: { id: true, code: true, projectType: true, budget: true },
+        });
+      });
+    } catch (error) {
+      // Unique constraint on `code` hit by a concurrent submission -> regenerate and retry
+      const isUniqueViolation =
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error as { code?: string }).code === 'P2002';
+      if (!isUniqueViolation || attempt === MAX_CODE_ATTEMPTS - 1) {
+        throw error;
       }
     }
+  }
 
-    return { success: true, code: formattedCode };
-  });
-
-  const code = txResult.code ?? `CR-${currentYear}-9999`;
-
-  // 7. Persist to SQLite (outside transaction for audit/logging)
-  const createdReq = await prisma.consultationRequest.create({
-    data: {
-      code,
-      name: data.name,
-      email: data.email,
-      company: data.company || null,
-      budget: data.budget,
-      projectType: data.projectType,
-      message: data.message,
-      ipHash,
-      status: 'NEW',
-    },
-  });
+  if (!createdReq) {
+    return {
+      success: false,
+      error: {
+        en: 'Could not assign a reference code. Please try again in a moment.',
+        fa: 'امکانصدور کد پیگیری نبود. لطفاً دوباره تلاش کنید.',
+      },
+    };
+  }
 
   await logAuditEvent({
     actorLabel: `Visitor:${emailHash.slice(0, 8)}`,

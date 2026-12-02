@@ -1,5 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
+import { logger, warnDbFallback } from '@/src/core/logging';
 import { NavigationItemDTO, NavigationLocation } from './types';
 
 export const HOMEPAGE_SECTION_IDS = [
@@ -97,7 +98,8 @@ export async function getNavigationItems(
       }
 
       return roots;
-    } catch {
+    } catch (error) {
+      warnDbFallback('navigation', error);
       return location === 'HEADER' ? DEFAULT_HEADER_NAV : DEFAULT_FOOTER_NAV;
     }
   });

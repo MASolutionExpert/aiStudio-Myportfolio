@@ -74,3 +74,13 @@ class StructuredLogger {
 }
 
 export const logger = new StructuredLogger();
+
+/**
+ * Warn when a repository catches a DB/cache error and silently serves fallback
+ * (seed/default) content, so runtime outages are visible in logs instead of masked.
+ */
+export function warnDbFallback(source: string, error: unknown): void {
+  logger.warn(`Repository read failed; serving fallback defaults`, {
+    metadata: { source, error: String(error) },
+  });
+}

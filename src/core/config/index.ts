@@ -30,6 +30,8 @@ const envSchema = z.object({
 
 export type Config = Omit<z.infer<typeof envSchema>, 'SESSION_SECRET'> & {
   SESSION_SECRET: string;
+  /** 'env' = SESSION_SECRET from environment; 'ephemeral' = random per-process fallback (insecure for multi-replica/restarts) */
+  sessionSecretMode: 'env' | 'ephemeral';
 };
 
 function normalizeSqliteUrl(rawUrl: string): string {
@@ -74,9 +76,24 @@ function loadConfig(): Config {
 
   const data = parsed.success ? parsed.data : envSchema.parse({});
 
+  const sessionSecretMode: Config['sessionSecretMode'] = data.SESSION_SECRET ? 'env' : 'ephemeral';
+
+  if (sessionSecretMode === 'ephemeral') {
+    // Loud, unmissable warning: with an ephemeral secret, every restart invalidates
+    // all admin sessions and replicas cannot share sessions/IP hashes.
+    console.error(
+      '[config] WARNING: SESSION_SECRET is not set (min 16 chars). ' +
+        'Falling back to a random per-process secret — all sessions will be invalidated on restart ' +
+        (data.NODE_ENV === 'production'
+          ? 'and THIS IS A PRODUCTION MISCONFIGURATION. Set SESSION_SECRET in the environment.'
+          : 'and this is only acceptable in local development/test.')
+    );
+  }
+
   return {
     ...data,
     SESSION_SECRET: data.SESSION_SECRET ?? getEphemeralSessionSecret(),
+    sessionSecretMode,
     DATABASE_URL: normalizeSqliteUrl(data.DATABASE_URL),
     MEDIA_PUBLIC_URL: data.MEDIA_PUBLIC_URL.replace(/\/+$/, ''),
   };
