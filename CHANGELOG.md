@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.4] — 2026-12-02
 ### Security
 - **Contact form race & enumeration fixes (`src/modules/contact/actions.ts`):** consultation creation now runs inside a single `prisma.$transaction` with a P2002 retry loop on the unique `code` (max 5 attempts), eliminating the code-generation race; duplicate submissions are deduplicated case-insensitively over the last 10 minutes; the honeypot field now fails silently (`{ success: true }`, no code) so bots cannot learn whether they were detected.
 - **CSRF origin & client-IP hardening (`src/core/security/index.ts`):** an empty `Origin` header is now rejected; `extractClientIp()` uses the LAST `X-Forwarded-For` entry (host nginx appends the real peer last), validated as IPv4/IPv6, with `X-Real-IP` fallback.
@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - **`AGENTS.md`:** new permanent Section 5 "Agent Working Law — Cloud Sandbox Limits & Release Gate": agents run only the gates the sandbox can run (no installs), commit each completed operation promptly to `develop`, and promote to `main`/stable release only after the owner explicitly confirms testing.
+- Release v0.4.4 promoted to `main` as the stable release after owner testing and approval (2026-12-02).
 
 ## [0.4.3] — 2026-12-02
 ### Changed
