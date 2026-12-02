@@ -1,6 +1,18 @@
 # =============================================================================
 # Production Docker Compose Stack — Portfolio & Lightweight CMS (Ubuntu Server)
 #
+# Registry policy (why this file changed): registry-1.docker.io answers
+# `403 Forbidden` from restricted networks, which aborted the installer.
+# NOTHING here resolves from Docker Hub by default — CI publishes both the app
+# image and a vendored Redis image into this account's GHCR namespace and the
+# server only pulls them (no server-side build, no docker.io, no hang).
+#
+#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:<tag>        (built by CI)
+#   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (vendored by CI)
+#   PULL_POLICY      missing (default) | always | never | build
+#   MODE=build with `portfolio-deploy` compiles the image on the server instead,
+#   using NODE_IMAGE (defaults to the AWS ECR Public mirror of node:22-bookworm).
+#
 # Deployed via `portfolio-deploy` (`scripts/ubuntu.sh`):
 #   - Binds app strictly to 127.0.0.1:${HOST_PORT:-3000}:3000 (zero public :3000)
 #   - Host Nginx reverse-proxies HTTPS (80/443, Let's Encrypt / Custom TLS) -> app
@@ -9,10 +21,13 @@
 
 services:
   app:
-    image: ${PORTFOLIO_IMAGE:-portfolio-app:local}
+    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:stable}
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-public.ecr.aws/docker/library/node:22-bookworm}
+    pull_policy: ${PULL_POLICY:-missing}
     restart: unless-stopped
     depends_on:
       redis:
@@ -40,6 +55,25 @@ services:
       - portfolio_storage:/data/storage
     networks:
       - internal
+    # The entrypoint drops root -> uid 1001 via setpriv, which requires SETUID/SETGID;
+    # all other default capabilities are dropped and privilege escalation is blocked.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${APP_MEM_LIMIT:-1200m}
+    cpus: ${APP_CPUS:-2}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -48,7 +82,9 @@ services:
       start_period: 25s
 
   redis:
-    image: redis:7-alpine
+    # Vendored into GHCR by CI (`vendor-redis-image` job) so deploys never touch Docker Hub.
+    image: ${REDIS_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine}
+    pull_policy: ${PULL_POLICY:-missing}
     restart: unless-stopped
     command:
       - redis-server
@@ -65,13 +101,26 @@ services:
     # Intentionally NO published ports — accessible only on private internal network
     networks:
       - internal
+    # REDISCLI_AUTH keeps the password out of `docker inspect` and `ps`, which the
+    # previous `redis-cli -a "$REDIS_PASSWORD"` healthcheck leaked in plain text.
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 15s
       timeout: 3s
       retries: 5
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    user: redis
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${REDIS_MEM_LIMIT:-160m}
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
 
 volumes:
   portfolio_database:

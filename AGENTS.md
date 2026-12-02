@@ -87,6 +87,14 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
 5. **Repository Cleanliness:**
    - Never leave temporary files, debug scripts, unused `/platform` files, duplicate test files, `.env`, or local SQLite artifacts tracked in Git.
 
+6. **Registry Policy — Zero Docker Hub Dependency at Deploy Time (MANDATORY):**
+   - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions; this is a refusal, **not** a rate limit, so logins, mirrors and retry/backoff loops cannot fix it.
+   - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. Never reintroduce bare `redis:*`, `node:*`, or `alpine` references in compose, the installer, or backup scripts. A CI check in `.github/workflows/_quality.yml` fails the build if `docker compose config` prints a Docker Hub image.
+   - CI owns image creation: `prerelease.yml` mirrors upstream `redis`/`node` into GHCR (`vendor-base-images`), builds and pushes the app image, and smoke-boots the stack with `up -d --no-build`. The server MUST pull, not build (`MODE=registry` is the default; `MODE=build` remains for air-gapped hosts).
+   - The installer MUST NOT delete or overwrite operator host config (`/etc/docker/daemon.json`) — mirror config is opt-in via `REGISTRY_MIRROR_URL` and merged key-by-key.
+   - `scripts/ubuntu.sh` is the single source of truth for the `portfolio-deploy` command: `/usr/local/bin/portfolio-deploy` is a launcher that `exec`s the repository copy, so a repo-side change is live on the next invocation. Never copy the script body to `/usr/local/bin` again (that is what caused installed-version drift). Keep `bash -n scripts/ubuntu.sh`, `portfolio-deploy --version`, and `--help` green, and prefer `portfolio-deploy doctor` (read-only) before any install/update step.
+   - Git/GHCR credentials MUST reach the host in memory only (`GIT_ASKPASS` helper, `docker login --password-stdin`, `$ENV_FILE` at `0600`) and MUST NOT be embedded in remote URLs, `.git/config`, the process list, or committed files.
+
 ---
 
 ## 3. Mandatory Pre-Release Verification Workflow
