@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.2
+# portfolio-deploy-version: 0.4.3
 # =============================================================================
 # Portfolio Deploy Tool — Interactive Installer, Updater & Operations Console
 #
@@ -48,7 +48,7 @@ SKIP_CLEAR_ON_EXIT="0"
 APP_DIR=""
 ENV_FILE=""
 HEALTH_JSON="{}"
-SCRIPT_VERSION="0.4.2"
+SCRIPT_VERSION="0.4.3"
 TEMP_CLEANUP_FILES=()
 
 cleanup_temp_files() {
