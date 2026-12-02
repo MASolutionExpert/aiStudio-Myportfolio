@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.5
+# portfolio-deploy-version: 0.4.6
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -26,7 +26,7 @@
 #
 set -euo pipefail
 
-SCRIPT_VERSION="0.4.5"
+SCRIPT_VERSION="0.4.6"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"
@@ -559,8 +559,60 @@ build_and_start_stack() {
   [ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE — is the repo cloned?"
   info "Validating docker-compose.yml configuration..."
   compose_cmd config --quiet || die "docker-compose.yml is invalid"
-  info "Pulling Redis base image..."
-  compose_cmd pull redis || warn "redis pull failed (will build/pull at up)"
+
+  # --- Docker Hub rate-limit handling ---
+  # 1) If DOCKER_HUB_USERNAME/TOKEN are set, log in for higher limits (200 pulls/6h)
+  local dh_user="$(env_get DOCKER_HUB_USERNAME "")"
+  local dh_token="$(env_get DOCKER_HUB_TOKEN "")"
+  if [ -n "$dh_user" ] && [ -n "$dh_token" ]; then
+    info "Logging in to Docker Hub for authenticated pulls..."
+    printf '%s' "$dh_token" | run_docker login --username "$dh_user" --password-stdin docker.io 2>/dev/null || warn "Docker Hub login failed (continuing with anonymous pulls)"
+  else
+    warn "DOCKER_HUB_USERNAME/TOKEN not set — using anonymous pulls (100/6h limit). Set them in .env for higher limits."
+  fi
+
+  # 2) Configure a registry mirror in daemon.json for anonymous pulls (survives reboots)
+  if [ ! -f /etc/docker/daemon.json ] || ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
+    info "Configuring Docker registry mirror for anonymous pulls..."
+    local mirror_json
+    mirror_json='{
+  "registry-mirrors": [
+    "https://mirror.gcr.io",
+    "https://docker.m.daocloud.io",
+    "https://registry.docker-cn.com"
+  ]
+}'
+    run_as_root mkdir -p /etc/docker
+    echo "$mirror_json" | run_as_root tee /etc/docker/daemon.json >/dev/null
+    run_as_root systemctl restart docker
+    # Wait for daemon to come back
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      docker_daemon_ok && break
+      sleep 2
+    done
+    docker_daemon_ok || die "Docker daemon failed to restart after mirror config"
+  fi
+
+  # 3) Pull with retry + exponential backoff (max 5 attempts)
+  info "Pulling Redis base image (with retry)..."
+  local attempt=1 max_attempts=5 base_delay=5
+  while [ $attempt -le $max_attempts ]; do
+    if compose_cmd pull redis; then
+      ok "Redis image pulled successfully."
+      break
+    else
+      if [ $attempt -eq $max_attempts ]; then
+        warn "Redis pull failed after $max_attempts attempts (will retry during 'up')."
+        break
+      fi
+      local delay=$((base_delay * attempt))
+      warn "Pull attempt $attempt failed — retrying in ${delay}s..."
+      sleep $delay
+      attempt=$((attempt + 1))
+    fi
+  done
+
   info "Building & starting Docker containers (live output -> $LOG_FILE)..."
   if ! run_logged bash -c "cd '$INSTALL_DIR' && '$DOCKER_BIN' compose up -d --build"; then
     err "docker compose up failed — see $LOG_FILE"
