@@ -630,19 +630,26 @@ run_apt_get() {
 }
 
 ensure_swap_if_low_ram() {
-  local mem_kb swap_kb total_mb
+  local mem_kb swap_kb total_mb needed_mb swap_mb
   mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
   swap_kb="$(awk '/SwapTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
   total_mb=$(( (mem_kb + swap_kb) / 1024 ))
 
-  if [ "$total_mb" -ge 2400 ]; then
+  if [ "$total_mb" -ge 2560 ]; then
     return 0
+  fi
+
+  # Size the swapfile dynamically: enough to reach ~2.5 GB RAM+Swap, minimum 2 GB, capped at 8 GB.
+  needed_mb=$(( 2560 - total_mb ))
+  swap_mb=$(( needed_mb > 2048 ? 2048 : needed_mb ))
+  if [ "$swap_mb" -gt 8192 ]; then
+    swap_mb=8192
   fi
 
   warn "Low memory detected (${total_mb} MB RAM+Swap). Next.js Docker build can stall or OOM below 2.5 GB."
   local create_swap="yes"
   if [ "$NON_INTERACTIVE" = "false" ]; then
-    create_swap="$(prompt_yes_no "Create a 2 GB /swapfile now to prevent Docker build freezes?" "yes")"
+    create_swap="$(prompt_yes_no "Create a ${swap_mb} MB /swapfile now to prevent Docker build freezes?" "yes")"
   fi
   if [ "$create_swap" != "yes" ]; then
     return 0
@@ -653,9 +660,9 @@ ensure_swap_if_low_ram() {
     return 0
   fi
 
-  log "Creating 2 GB swapfile at /swapfile..."
-  if ! run_as_root fallocate -l 2G /swapfile 2>/dev/null; then
-    run_as_root dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+  log "Creating ${swap_mb} MB swapfile at /swapfile..."
+  if ! run_as_root fallocate -l "${swap_mb}M" /swapfile 2>/dev/null; then
+    run_as_root dd if=/dev/zero of=/swapfile bs=1M count="$swap_mb" status=none
   fi
   run_as_root chmod 600 /swapfile
   run_as_root mkswap /swapfile >/dev/null
@@ -663,7 +670,7 @@ ensure_swap_if_low_ram() {
   if ! grep -q '^/swapfile ' /etc/fstab 2>/dev/null; then
     printf '/swapfile none swap sw 0 0\n' | run_as_root tee -a /etc/fstab >/dev/null
   fi
-  ok "2 GB swap activated."
+  ok "${swap_mb} MB swap activated."
 }
 
 install_host_prerequisites() {
@@ -673,13 +680,38 @@ install_host_prerequisites() {
     run_apt_get install -y -qq ca-certificates curl git openssl nginx certbot python3-certbot-nginx ufw sqlite3
 
   if ! command -v docker >/dev/null 2>&1; then
-    log "Installing Docker Engine & Compose v2..."
-    local docker_tmp=""
-    docker_tmp="$(mktemp)"
-    TEMP_CLEANUP_FILES+=("$docker_tmp")
-    curl -4fsSL --max-time 30 https://get.docker.com -o "$docker_tmp"
-    run_logged "Running official Docker installer" run_as_root sh "$docker_tmp"
-    rm -f "$docker_tmp"
+    log "Installing Docker Engine & Compose v2 from the official Docker apt repository..."
+    local docker_keyring="/etc/apt/keyrings/docker.asc"
+    local docker_arch docker_codename
+    docker_arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+    docker_codename="$(awk -F= '/^VERSION_CODENAME=/ {gsub(/"/, "", $2); print $2}' /etc/os-release 2>/dev/null || true)"
+    [ -n "$docker_codename" ] || docker_codename="noble"
+    if ! run_as_root install -d -m 0755 /etc/apt/keyrings; then
+      fail "Could not create /etc/apt/keyrings."
+    fi
+    if ! run_as_root curl -4fsSL --max-time 30 https://download.docker.com/linux/ubuntu/gpg -o "$docker_keyring"; then
+      fail "Failed to download the Docker apt signing key from download.docker.com."
+    fi
+    run_as_root chmod 0644 "$docker_keyring"
+    if ! printf 'deb [arch=%s signed-by=%s] https://download.docker.com/linux/ubuntu %s stable\n' \
+        "$docker_arch" "$docker_keyring" "$docker_codename" | run_as_root tee /etc/apt/sources.list.d/docker.list >/dev/null; then
+      fail "Failed to write /etc/apt/sources.list.d/docker.list."
+    fi
+    if run_logged "Updating apt package index (with Docker repo)" run_apt_get update -qq; then
+      run_logged "Installing docker-ce, docker-ce-cli, containerd.io, buildx & compose plugins" \
+        run_apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    else
+      warn "apt with the Docker repo failed; falling back to the get.docker.com convenience installer."
+      local docker_tmp=""
+      docker_tmp="$(mktemp)"
+      TEMP_CLEANUP_FILES+=("$docker_tmp")
+      if ! curl -4fsSL --max-time 30 https://get.docker.com -o "$docker_tmp"; then
+        rm -f "$docker_tmp"
+        fail "get.docker.com is unreachable too — install Docker manually and re-run."
+      fi
+      run_logged "Running official Docker installer (fallback)" run_as_root sh "$docker_tmp"
+      rm -f "$docker_tmp"
+    fi
     run_as_root systemctl enable --now docker
   elif ! run_as_root systemctl is-active --quiet docker 2>/dev/null; then
     run_as_root systemctl start docker || true
@@ -735,7 +767,17 @@ clone_private_repo_wizard() {
 
   if [ -d "$target_dir" ] && [ -n "$(ls -A "$target_dir" 2>/dev/null || true)" ]; then
     warn "Directory ${target_dir} already exists and is not empty (and is not a valid portfolio repo)."
-    if [ "$(prompt_yes_no "Clear ${target_dir} before cloning?" "no")" != "yes" ]; then
+    local clear_dir="no"
+    if [ "$NON_INTERACTIVE" = "true" ]; then
+      if [ "${FORCE_CLEAR_DIR:-0}" != "1" ]; then
+        err "Non-interactive mode refuses to delete the non-empty directory ${target_dir} (set FORCE_CLEAR_DIR=1 to override)."
+        return 1
+      fi
+      clear_dir="yes"
+    else
+      clear_dir="$(prompt_yes_no "Clear ${target_dir} before cloning?" "no")"
+    fi
+    if [ "$clear_dir" != "yes" ]; then
       err "Clone canceled. Choose an empty directory or remove ${target_dir} first."
       return 1
     fi
@@ -989,7 +1031,18 @@ extract_nginx_server_names() {
 configure_ufw_safe() {
   if command -v ufw >/dev/null 2>&1 && run_as_root ufw status 2>/dev/null | grep -q "Status: active"; then
     log "Ensuring UFW firewall allows OpenSSH, 80/tcp, and 443/tcp..."
-    run_as_root ufw allow 22/tcp >/dev/null 2>&1 || true
+    local ssh_port="22" detected_port=""
+    if command -v sshd >/dev/null 2>&1; then
+      detected_port="$(run_as_root sshd -T 2>/dev/null | awk 'tolower($1)=="port" {print $2; exit}')"
+      case "$detected_port" in
+        ''|*[!0-9]*) ;; # missing or invalid output — keep default 22
+        *) ssh_port="$detected_port" ;;
+      esac
+    fi
+    if [ "$ssh_port" != "22" ]; then
+      warn "sshd is configured on port ${ssh_port}; allowing that port in UFW instead of 22."
+    fi
+    run_as_root ufw allow "${ssh_port}/tcp" >/dev/null 2>&1 || true
     run_as_root ufw allow 80/tcp >/dev/null 2>&1 || true
     run_as_root ufw allow 443/tcp >/dev/null 2>&1 || true
   fi

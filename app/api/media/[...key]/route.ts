@@ -117,6 +117,13 @@ function buildBaseHeaders(filePath: string, stat: fs.Stats, isAttachment: boolea
       : `inline; filename="${safeName}"`;
   }
 
+  if (ext === '.svg' && !isAttachment) {
+    // Served inline so <img> embedding works, but when navigated to directly the
+    // document itself gets a locked-down CSP: no scripts, no remote fetches.
+    headers['Content-Security-Policy'] =
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:";
+  }
+
   return headers;
 }
 

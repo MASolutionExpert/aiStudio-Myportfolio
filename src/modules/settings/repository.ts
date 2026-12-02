@@ -1,5 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
+import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { HomepageSectionConfig, SiteSettingsDTO } from './types';
 import { normalizeSocialLinks } from './social-channels';
@@ -74,7 +75,8 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
     return JSON.parse(raw) as T;
-  } catch {
+  } catch (error) {
+    warnDbFallback('settings', error);
     return fallback;
   }
 }
@@ -135,7 +137,8 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         ogImageKey: raw.ogImageKey ? getPublicMediaUrl(raw.ogImageKey) : null,
         footerNote: raw.footerNote,
       };
-    } catch {
+    } catch (error) {
+      warnDbFallback('settings', error);
       return DEFAULT_SITE_SETTINGS;
     }
   });

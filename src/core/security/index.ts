@@ -54,6 +54,11 @@ export function verifyRequestOrigin(headers: Headers): boolean {
     // Ignore malformed APP_URL
   }
 
+  if (origin !== null && origin.trim() === '') {
+    // An empty Origin header is malformed and must never be trusted
+    return false;
+  }
+
   if (origin) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
@@ -79,14 +84,24 @@ export function verifyRequestOrigin(headers: Headers): boolean {
 
 /**
  * Extract best-effort client IP from forwarded headers.
+ *
+ * The host Nginx appends the direct peer address to the END of
+ * `X-Forwarded-For` (`$proxy_add_x_forwarded_for`), so the LAST entry is the
+ * one added by our trusted proxy and is the real client IP. The first entry
+ * is client-controlled and therefore spoofable.
  */
 export function extractClientIp(headers: Headers): string {
   const forwarded = headers.get('x-forwarded-for');
   if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+    const entries = forwarded.split(',').map((part) => part.trim()).filter(Boolean);
+    const last = entries[entries.length - 1];
+    if (last && /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-fA-F:]+$/.test(last)) {
+      return last;
+    }
   }
-  return headers.get('x-real-ip') || '127.0.0.1';
+  const realIp = headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  return '127.0.0.1';
 }
 
 /**

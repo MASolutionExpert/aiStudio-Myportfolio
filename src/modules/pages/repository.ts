@@ -1,5 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
+import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { PageDTO } from './types';
 
@@ -48,7 +49,8 @@ export async function getPublishedPages(): Promise<PageDTO[]> {
         orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
       });
       return rows.map(mapPageRow);
-    } catch {
+    } catch (error) {
+      warnDbFallback('pages', error);
       return [];
     }
   });
@@ -62,7 +64,8 @@ export async function getPublishedPageBySlug(slug: string): Promise<PageDTO | nu
         where: { slug, status: 'PUBLISHED', visible: true },
       });
       return row ? mapPageRow(row) : null;
-    } catch {
+    } catch (error) {
+      warnDbFallback('pages', error);
       return null;
     }
   });

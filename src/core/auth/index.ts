@@ -147,19 +147,35 @@ export async function getAdminBootstrapState(): Promise<{
   }
 }
 
+// Shared credential schemas — used by BOTH first-run claim and credential updates
+// so every write path enforces identical strength rules.
+export const adminUsernameSchema = z
+  .string()
+  .trim()
+  .min(3, 'Username must be at least 3 characters.')
+  .max(60, 'Username must be at most 60 characters.')
+  .regex(/^[a-zA-Z0-9._-]+$/, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
+export const adminEmailSchema = z
+  .string()
+  .trim()
+  .email('Please enter a valid administrator email address.')
+  .max(254)
+  .toLowerCase();
+export const adminPasswordSchema = z
+  .string()
+  .min(12, 'Password must be at least 12 characters.')
+  .max(128, 'Password must be at most 128 characters.');
+
+// Precomputed Argon2id hash of a random dummy password. Verifying against it when
+// the account does not exist keeps login timing uniform (no user-enumeration oracle).
+const DUMMY_ARGON2_HASH =
+  '$argon2id$v=19$m=19456,t=2,p=1$5ZUVi+jMfUifzHKSMxY4ag$kWhoA74JlgahtaB7by87/kevApR7SsiBfwnfzlBFGWk';
+
 const claimInitialAdminSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(3, 'Username must be at least 3 characters.')
-    .max(60, 'Username must be at most 60 characters.')
-    .regex(/^[a-zA-Z0-9._-]+$/, 'Username may only contain letters, numbers, dots, underscores, and hyphens.'),
-  email: z.string().trim().email('Please enter a valid administrator email address.').toLowerCase(),
+  username: adminUsernameSchema,
+  email: adminEmailSchema,
   name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(100),
-  password: z
-    .string()
-    .min(12, 'Password must be at least 12 characters.')
-    .max(128, 'Password must be at most 128 characters.'),
+  password: adminPasswordSchema,
 });
 
 /**
@@ -340,6 +356,8 @@ export async function loginAdmin(
     });
 
     if (!user || user.role !== 'ADMIN') {
+      // Burn the same Argon2id work as a real verify to prevent user-enumeration via timing
+      await verifyPassword(DUMMY_ARGON2_HASH, rawPassword);
       return { success: false, error: 'Invalid administrator credentials.' };
     }
 
@@ -488,6 +506,38 @@ export async function logoutAdmin(rawToken: string): Promise<boolean> {
 export const logoutClientAdmin = logoutAdmin;
 
 /**
+ * Periodic hygiene: delete expired sessions, sessions revoked more than 7 days ago,
+ * and stale rate-limit bucket rows so the tables never grow unbounded.
+ * Safe to call repeatedly; failures are logged and swallowed.
+ */
+export async function purgeExpiredAuthArtifacts(): Promise<{
+  sessions: number;
+  rateLimitBuckets: number;
+}> {
+  const now = new Date();
+  const revokedCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const bucketCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  try {
+    const [sessions, buckets] = await Promise.all([
+      db.adminSession.deleteMany({
+        where: {
+          OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: revokedCutoff } }],
+        },
+      }),
+      db.rateLimitBucket.deleteMany({
+        where: { windowStart: { lt: bucketCutoff } },
+      }),
+    ]);
+    return { sessions: sessions.count, rateLimitBuckets: buckets.count };
+  } catch (error) {
+    logger.warn('Failed to purge expired auth artifacts', {
+      metadata: { error: String(error) },
+    });
+    return { sessions: 0, rateLimitBuckets: 0 };
+  }
+}
+
+/**
  * Revoke all active sessions for an administrator across all devices.
  */
 export async function logoutEverywhere(adminId: string): Promise<number> {
@@ -538,26 +588,64 @@ export async function updateAdminCredentials(params: {
     passwordHash?: string;
   } = {};
 
-  if (params.newUsername && params.newUsername.trim().length >= 3) {
-    updateData.username = params.newUsername.trim();
+  if (params.newUsername) {
+    const parsed = adminUsernameSchema.safeParse(params.newUsername);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid username.' };
+    }
+    updateData.username = parsed.data;
   }
-  if (params.newEmail && params.newEmail.trim().includes('@')) {
-    updateData.email = params.newEmail.trim().toLowerCase();
+  if (params.newEmail) {
+    const parsed = adminEmailSchema.safeParse(params.newEmail);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid email address.' };
+    }
+    updateData.email = parsed.data;
   }
   if (params.newName && params.newName.trim().length >= 2) {
     updateData.name = params.newName.trim();
   }
   if (params.newPassword) {
-    if (params.newPassword.length < 12) {
-      return { ok: false, error: 'New password must be at least 12 characters.' };
+    const parsed = adminPasswordSchema.safeParse(params.newPassword);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid password.' };
     }
-    updateData.passwordHash = await hashPassword(params.newPassword);
+    updateData.passwordHash = await hashPassword(parsed.data);
   }
 
-  await db.adminUser.update({
-    where: { id: user.id },
-    data: updateData,
-  });
+  // Uniqueness pre-check for friendly errors (the DB unique constraint is the backstop)
+  if (updateData.username || updateData.email) {
+    const conflict = await db.adminUser.findFirst({
+      where: {
+        NOT: { id: user.id },
+        OR: [
+          ...(updateData.username ? [{ username: updateData.username }] : []),
+          ...(updateData.email ? [{ email: updateData.email }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (conflict) {
+      return { ok: false, error: 'That username or email is already in use by another account.' };
+    }
+  }
+
+  try {
+    await db.adminUser.update({
+      where: { id: user.id },
+      data: updateData,
+    });
+  } catch (error) {
+    const isUniqueViolation =
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: string }).code === 'P2002';
+    if (isUniqueViolation) {
+      return { ok: false, error: 'That username or email is already in use by another account.' };
+    }
+    throw error;
+  }
 
   if (updateData.passwordHash) {
     await db.adminSession.updateMany({
