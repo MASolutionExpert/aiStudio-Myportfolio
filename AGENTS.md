@@ -90,7 +90,7 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
 6. **Registry Policy — Zero Docker Hub Dependency at Deploy Time (MANDATORY):**
    - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions; this is a refusal, **not** a rate limit, so logins, mirrors and retry/backoff loops cannot fix it.
    - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. Never reintroduce bare `redis:*`, `node:*`, or `alpine` references in compose, the installer, or backup scripts. A CI check in `.github/workflows/_quality.yml` fails the build if `docker compose config` prints a Docker Hub image.
-   - CI owns image creation: `prerelease.yml` mirrors upstream `redis`/`node` into GHCR (`vendor-base-images`), builds and pushes the app image, and smoke-boots the stack with `up -d --no-build`. The server MUST pull, not build (`MODE=registry` is the default; `MODE=build` remains for air-gapped hosts).
+   - CI owns image creation: `.github/workflows/ci.yml` mirrors upstream `redis`/`node` into GHCR (`vendor-images`), builds and pushes the app image (`:latest`, `:vX.Y.Z`, `:sha-<commit>`), then smoke-boots the pushed stack with `up -d --no-build` and asserts `/api/readyz`. The server MUST pull, not build (`MODE=registry`); `MODE=build` is the automatic fallback when no package token exists (e.g. SSH-deploy-key installs) and stays available for air-gapped hosts.
    - The installer MUST NOT delete or overwrite operator host config (`/etc/docker/daemon.json`) — mirror config is opt-in via `REGISTRY_MIRROR_URL` and merged key-by-key.
    - `scripts/ubuntu.sh` is the single source of truth for the `portfolio-deploy` command: `/usr/local/bin/portfolio-deploy` is a launcher that `exec`s the repository copy, so a repo-side change is live on the next invocation. Never copy the script body to `/usr/local/bin` again (that is what caused installed-version drift). Keep `bash -n scripts/ubuntu.sh`, `portfolio-deploy --version`, and `--help` green, and prefer `portfolio-deploy doctor` (read-only) before any install/update step.
    - Git/GHCR credentials MUST reach the host in memory only (`GIT_ASKPASS` helper, `docker login --password-stdin`, `$ENV_FILE` at `0600`) and MUST NOT be embedded in remote URLs, `.git/config`, the process list, or committed files.
@@ -109,33 +109,38 @@ Before completing any task or pushing to GitHub:
 6. Report exact commands executed and literal observed results—never claim unexecuted checks passed.
 
 ---
-## 4. Mandatory Release Lifecycle — Owner's Model (Snapshot `develop` → Pre-Release `main` → Stable `main`)
+## 4. Release Model — One Branch (`main`), One Script, One Image Tag (PERMANENT)
 
-There is **no staging environment**: the only real test target is the owner's Ubuntu server, and the README bootstrap always downloads `…/raw/main/scripts/ubuntu.sh`. Therefore the build under test MUST live on `main` as a **pre-release**. Follow this exact lifecycle:
+The owner runs exactly one production server and does the testing there. There is no
+staging box, no `develop`/`qa` channel and no release ceremony:
 
-1. **`develop` = fast snapshot branch (safety net for sandbox work).**
-   - Push every completed unit of work to `develop` immediately (it is the durable copy of the session's changes), ideally via a PR so history is reviewable, but direct pushes are permitted when the owner asks for a snapshot quickly.
-   - `ci.yml` gates `develop`. It publishes **nothing** (no releases, no `:stable`/`:latest`).
-2. **When the task is finished, cut a PRE-RELEASE from `main`.**
-   - Merge/promote `develop` into **`main`**. Pushing to `main` triggers `prerelease.yml`, which runs the shared quality gate (`_quality.yml`), mirrors upstream images into GHCR, builds & pushes the app image (`:prerelease`, `:vX.Y.Z-pre.<run>`, `:sha-<commit>`), smoke-boots the stack with `up -d --no-build`, and creates a GitHub **Pre-Release** (`prerelease: true`).
-   - Untested-ness is acceptable **only** because it is a pre-release: never label a `main` pre-release build "stable", and never tag it `vX.Y.Z`.
-3. **Owner tests on the production server using the README install/update commands**, then reports the result.
-4. **Stable `main` release ONLY after explicit owner approval.**
-   - When (and only when) the owner says the pre-release is good (e.g. "تست شد" / "publish stable"), publish the aggregation of all changes: make sure `package.json` holds the target SemVer `X.Y.Z`, push the clean tag `vX.Y.Z` on `main` (or run `release.yml` with the approval checkbox). `release.yml` verifies the gate, promotes `:stable` / `:latest` in GHCR, and creates the **Stable GitHub Release**.
-   - `release.yml` refuses: pre-release-suffixed tags, tags not on `main`, a commit that has no pre-release tag, and a manual dispatch without the owner-approval checkbox.
-5. **CI/CD Workflow Integrity:**
-   - Never weaken, bypass, or delete required checks in `.github/workflows/ci.yml`, `.github/workflows/prerelease.yml`, or `.github/workflows/release.yml`; the quality gate lives in exactly one place, `.github/workflows/_quality.yml`, and all three call it.
-   - Never interpolate untrusted GitHub event inputs directly inside `run:` shell commands; always pass inputs through `env:` variables.
-   - Only `release.yml` may move `:stable` / `:latest`. A pre-release may move `:prerelease` only.
-
----
+1. **`main` is the only branch.** Do not create feature branches for delivery, do not add
+   release channels, do not delete `main`, and do not reintroduce a second long-lived branch.
+2. **Push to `main` when a unit of work is complete** (after the Section 3 gates pass).
+   `.github/workflows/ci.yml` is the only pipeline: quality gate -> mirror `redis`/`node`
+   into GHCR -> build & push `ghcr.io/<owner>/<repo>:latest` (+ `:vX.Y.Z`, `:sha-<commit>`)
+   -> boot the pushed image with Compose and assert `/api/readyz` -> publish a rolling
+   GitHub Release for the `package.json` version.
+3. **`:latest` always means "the tip of main".** Nothing else may move it. Never publish
+   an image from a branch that is not `main`.
+4. **Server deployment is one command, with zero manual prerequisite steps** (README "Ubuntu
+   Server Deployment"): `scripts/ubuntu.sh` must clone/login/pull/build/configure/nginx/ssl
+   without asking the operator to pre-create tokens, edit `.env`, or run `docker login` by
+   hand. If the prebuilt image cannot be authenticated or pulled, the script falls back to
+   building it locally; if that also fails it self-heals once and only then aborts with
+   `portfolio-deploy doctor` output.
+5. **Versioning:** bump `package.json` (and the `portfolio-deploy-version` marker when the
+   installer changed) in the same commit as the change. CI derives the release tag from it.
+6. **Never weaken, bypass or duplicate the gates.** The quality gate exists once, in
+   `.github/workflows/_quality.yml`, and is called by CI; GitHub event values reach `run:`
+   only through `env:`.
 
 ## 5. Agent Working Law — Cloud Sandbox Limits & Release Gate (PERMANENT)
 
 This law governs automated AI coding agents working in a limited cloud sandbox:
 
 1. **Sandbox limits are real:** the agent sandbox has no real database, no Docker daemon, no systemd, and no ability to install packages. Agents MUST NOT install anything unless the owner explicitly asks. Run ONLY the verification gates that can actually run with the existing `node_modules` (`npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`) and SKIP — explicitly reporting as skipped — anything the sandbox cannot run (live app probes, Docker builds, DB migrations). Never insist on running what the sandbox cannot run.
-2. **Commit each completed operation promptly to `develop`:** every finished, self-contained unit of work MUST be committed and pushed to **`develop`** as soon as its runnable gates pass — the sandbox is ephemeral, so `develop` is the only durable copy.
-3. **Cut the pre-release on `main` when the task is complete (Section 4.2).** Agents may promote `develop` → `main` for a QA pre-release, but MUST NOT create stable tags (`vX.Y.Z`) or move `:stable`/`:latest` — that requires the owner's explicit post-testing approval.
-4. **Stable release on `main` ONLY after owner approval:** wait for the owner to test the pre-release on the real server and explicitly confirm (e.g. "tested" / "تست شده" / "نسخه پایدار را منتشر کن"). Only then, the SemVer bump, clean tag, and stable GitHub Release.
+2. **Commit and push each completed unit of work to `main` promptly (Section 4.2):** the sandbox is ephemeral, so `main` is the only durable copy. Do not park work on side branches, and do not create a `develop`/`qa` branch again — that model was rejected by the owner.
+3. **The server is the QA environment:** the owner installs `main` with the README one-liner and reports the result. If a bug is confirmed, fix it on `main` and push; CI republishes `:latest` in one pipeline run. Never introduce pre-releases, candidate branches, `:stable`/`:prerelease` tags or extra channels to "protect" production.
+4. **Never claim a deployment works without evidence:** report the exact commands run, their literal output, and everything skipped because the sandbox cannot execute it (Docker daemon, network, systemd).
 5. **Honest reporting:** always report exactly which commands were executed and their literal results, and which checks were skipped because the sandbox cannot run them. Never claim an unexecuted check passed.

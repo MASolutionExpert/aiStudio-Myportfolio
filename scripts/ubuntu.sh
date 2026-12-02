@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.6
+# portfolio-deploy-version: 0.4.7
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -20,7 +20,7 @@
 #   sudo bash scripts/ubuntu.sh install         # full install (menu-driven prompts)
 #   sudo bash scripts/ubuntu.sh install -y      # non-interactive install
 #   sudo bash scripts/ubuntu.sh update          # git pull + rebuild (default branch)
-#   sudo bash scripts/ubuntu.sh update --branch main --channel prerelease
+#   sudo bash scripts/ubuntu.sh update
 #   sudo bash scripts/ubuntu.sh --version | --help
 # After install the same script is available globally as: portfolio-deploy
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 # Never leave a token-bearing helper behind if the run is interrupted.
 trap 'remove_askpass_helper 2>/dev/null || true' EXIT
 
-SCRIPT_VERSION="0.4.6"
+SCRIPT_VERSION="0.4.7"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"
@@ -459,6 +459,7 @@ clone_private_repo_wizard() {
       [ -n "$repo_url" ] || die "Repository URL is required"
       if read -r -s -p "GitHub Personal Access Token (scope: repo; hidden input): " token; then echo; fi
       [ -n "$token" ] || die "A token is required for HTTPS clone (or choose [A] SSH deploy key)."
+      GIVEN_GIT_TOKEN="$token"   # reused for `docker login ghcr.io` below
       git_clone_with_token "$repo_url" "$branch" "$token"
       unset token
       ;;
@@ -651,56 +652,183 @@ wait_for_local_readyz() {
 }
 
 # ================================================================
-# Registry strategy (this replaced the old "retry the Docker Hub pull" logic)
+# Image resolution — no manual steps, no Docker Hub requirement
 #
-# registry-1.docker.io answers `403 Forbidden` (not 429) from restricted networks and
-# some cloud regions. Retrying, logging in, or pointing registry-mirrors at
-# mirror.gcr.io / registry.docker-cn.com does not fix a 403 IP block, and the old code
-# also overwrote /etc/docker/daemon.json and restarted dockerd mid-install.
-#
-# The deploy path therefore has NO Docker Hub dependency:
-#   * the app image is built by CI and published to GHCR,
-#   * the Redis image is vendored into GHCR by CI,
-#   * the server only pulls from GHCR (MODE=registry, the default),
-#   * `MODE=build` still works for offline/air-gapped hosts, using NODE_IMAGE
-#     (AWS ECR Public mirror by default) instead of docker.io.
+# Facts this design is built on:
+#   * registry-1.docker.io answers 403 to some hosts. Retries/mirrors cannot fix a
+#     refusal, so Docker Hub is only ever a last-resort candidate.
+#   * GHCR private packages need authentication; an unauthenticated pull returns
+#     "unauthorized". The installer therefore logs in by itself, reusing the GitHub
+#     token it already has (env GH_TOKEN/GITHUB_TOKEN, the token typed for the git
+#     clone, GHCR_TOKEN in .env, or `gh auth token`). Nothing has to be typed twice.
+#   * A tag that was never published (e.g. ":stable") fails with 404 -> the previous
+#     installer did exactly that. CI publishes ":latest" on every push to main, so
+#     ":latest" is the only default here.
+#   * If no image can be pulled at all, the installer BUILDS from the cloned source
+#     using anonymous public.ecr.aws base images. Deploy always has a working path.
 # ================================================================
-PULL_TIMEOUT="${PULL_TIMEOUT:-300}"
+PULL_TIMEOUT="${PULL_TIMEOUT:-600}"
+MANIFEST_ACCEPT='application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json'
+REDIS_ECR="public.ecr.aws/docker/library/redis:7-alpine"
+NODE_ECR="public.ecr.aws/docker/library/node:22-bookworm"
+
+json_field() { # json_field NAME  (reads JSON on stdin; tolerates pretty or compact)
+  python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print("")
+    raise SystemExit
+name=sys.argv[1]
+def walk(o):
+    if isinstance(o,dict):
+        v=o.get(name)
+        if isinstance(v,str): return v
+        for x in o.values():
+            r=walk(x)
+            if r: return r
+    elif isinstance(o,list):
+        for x in o:
+            r=walk(x)
+            if r: return r
+    return ""
+print(walk(d))' "$1"
+}
 
 image_present() { run_docker image inspect "$1" >/dev/null 2>&1; }
 
-ghcr_login() {
-  # Authenticate to GHCR only (never Docker Hub). GHCR package pulls for a private
-  # repo need a token with read:packages (a classic PAT or `gh auth token`).
-  local user token
-  user="$(env_get GHCR_USERNAME "")"
-  token="$(env_get GHCR_TOKEN "")"
-  if [ -z "$token" ] && [ -n "${GHCR_TOKEN:-}" ]; then token="$GHCR_TOKEN"; fi
-  if [ -z "$user" ]; then user="$GHCR_USERNAME"; fi
-  if [ -z "$token" ]; then return 1; fi
-  [ -n "$user" ] || user="$token"
-  info "Logging in to ghcr.io as $user ..."
-  if printf '%s' "$token" | run_docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1; then
-    ok "ghcr.io authenticated."
-    return 0
+ghcr_repo_slug() {
+  # ghcr.io namespace for this project (registry paths are lowercase).
+  local slug
+  slug="$(cd "$INSTALL_DIR" 2>/dev/null && git config --get remote.origin.url 2>/dev/null || true)"
+  slug="${slug#*github.com[:/]}"
+  slug="${slug%.git}"
+  [ -n "$slug" ] || slug="massolutionexpert/aistudio-myportfolio"
+  printf '%s' "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')"
+}
+
+discover_github_token() {
+  # Echo the first available GitHub token. Never written to disk by this script.
+  local t
+  for t in "${GH_TOKEN:-}" "${GITHUB_TOKEN:-}" "${GHCR_TOKEN:-}" "${GIVEN_GIT_TOKEN:-}"; do
+    if [ -n "$t" ]; then printf '%s' "$t"; return 0; fi
+  done
+  t="$(env_get GHCR_TOKEN "")"
+  [ -n "$t" ] && { printf '%s' "$t"; return 0; }
+  if command -v gh >/dev/null 2>&1; then
+    t="$(gh auth token 2>/dev/null || true)"
+    [ -n "$t" ] && { printf '%s' "$t"; return 0; }
   fi
-  warn "ghcr.io login failed — check the token has the read:packages scope."
   return 1
 }
 
-pull_image() {
-  # pull_image IMAGE — bounded, logged, single attempt; never hangs the installer.
-  local img="$1"
-  if image_present "$img"; then
-    info "Already present locally: $img"
-    return 0
+github_login_name() {
+  # GHCR basic auth wants a GitHub login; ask the API so we never guess the casing.
+  local t
+  [ -n "${GITHUB_LOGIN_CACHED:-}" ] && { printf '%s' "$GITHUB_LOGIN_CACHED"; return 0; }
+  t="$(discover_github_token || true)"
+  if [ -z "$t" ]; then printf 'oauth2'; return 0; fi
+  t="$(curl -s --max-time 12 -H "Authorization: Bearer $t" https://api.github.com/user 2>/dev/null | json_field login)"
+  [ -n "$t" ] || t="oauth2"
+  GITHUB_LOGIN_CACHED="$t"
+  printf '%s' "$t"
+}
+
+ghcr_username() {
+  local u="${GHCR_USERNAME:-$(env_get GHCR_USERNAME "")}"
+  [ -n "$u" ] || u="$(github_login_name)"
+  printf '%s' "$u"
+}
+
+ghcr_login_any() {
+  local token user
+  token="$(discover_github_token || true)"; [ -n "$token" ] || return 1
+  user="$(ghcr_username)"
+  printf '%s' "$token" | run_docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1 || return 1
+  ok "Authenticated to ghcr.io as ${user}."
+  return 0
+}
+
+ghcr_manifest_code_retry() { # ghcr_manifest_code_retry IMAGE [N] -> best code over N tries
+  local img="$1" n="${2:-3}" c i
+  for i in 1 2 3; do
+    c="$(ghcr_manifest_code "$img")"
+    [ "$c" = "200" ] && { echo "$c"; return 0; }
+    [ "$i" -lt "$n" ] && sleep 2
+  done
+  echo "$c"
+  [ "$c" = "200" ]
+}
+
+ghcr_manifest_code() { # informational only (used by `doctor`); NEVER drives deploy decisions.
+  # GHCR has been observed answering 404 for a valid private manifest on some requests,
+  # so this probe is advisory: resolve_plan() decides with real `docker pull` instead.
+  local img="$1" host path tag tok user token
+  host="${img%%/*}"; path="${img#*/}"
+  [ "$host" = "ghcr.io" ] || { echo 000; return 1; }
+  tag="${path##*:}"; path="${path%:*}"
+  token="$(discover_github_token || true)"; user="$(ghcr_username)"
+  if [ -n "$token" ]; then
+    tok="$(curl -s --max-time 15 -u "${user}:${token}" "https://ghcr.io/token?service=ghcr.io&scope=repository:${path}:pull" | json_field token)"
+  else
+    tok="$(curl -s --max-time 15 "https://ghcr.io/token?service=ghcr.io&scope=repository:${path}:pull" | json_field token)"
   fi
-  info "Pulling $img (timeout ${PULL_TIMEOUT}s)..."
-  if ! run_logged timeout "$PULL_TIMEOUT" "$DOCKER_BIN" pull "$img"; then
-    warn "Could not pull $img"
+  [ -n "$tok" ] || { echo 401; return 1; }
+  curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Authorization: Bearer ${tok}" \
+    -H "Accept: ${MANIFEST_ACCEPT}" "https://ghcr.io/v2/${path}/manifests/${tag}" || echo 000
+}
+
+pull_image() { # pull_image IMAGE — authoritative test: ask docker, not curl
+  local img="$1"
+  image_present "$img" && { info "Already local: $img"; return 0; }
+  info "Pulling $img ..."
+  run_logged timeout "$PULL_TIMEOUT" "$DOCKER_BIN" pull "$img" || { warn "Pull failed: $img"; return 1; }
+  ok "Pulled $img"
+}
+
+resolve_plan() {
+  # Write MODE / PORTFOLIO_IMAGE / REDIS_IMAGE / NODE_IMAGE into .env by trying real pulls.
+  # Order: GHCR (prebuilt) -> build with public.ecr.aws bases -> build with Docker Hub bases.
+  local slug tag app redis
+  slug="$(ghcr_repo_slug)"
+  tag="${IMAGE_TAG:-$(env_get IMAGE_TAG "latest")}"; [ -n "$tag" ] || tag="latest"
+  app="${IMAGE_PIN:-$(env_get IMAGE_PIN "")}"; [ -n "$app" ] || app="ghcr.io/${slug}:${tag}"
+  redis="ghcr.io/${slug}-redis:7-alpine"
+
+  if ghcr_login_any; then
+    if pull_image "$app"; then
+      MODE=registry; env_set MODE registry
+      env_set PORTFOLIO_IMAGE "$app"
+      pull_image "$redis" || { redis="$REDIS_ECR"; pull_image "$redis" || { err "Neither $redis nor the ECR mirror could be pulled."; return 1; }; }
+      env_set REDIS_IMAGE "$redis"
+      ok "Plan: pull $app from GHCR."
+      return 0
+    fi
+  else
+    info "No usable GitHub token found for ghcr.io (tried GH_TOKEN, GITHUB_TOKEN, GHCR_TOKEN, the clone token, gh auth token)."
+    if pull_image "$app"; then
+      MODE=registry; env_set MODE registry
+      env_set PORTFOLIO_IMAGE "$app"; env_set REDIS_IMAGE "$redis"
+      ok "Plan: pull $app from GHCR without authentication (public package)."
+      return 0
+    fi
+  fi
+
+  # Build locally: pick a base image source that actually answers *docker*.
+  warn "Building the image on this server instead (takes a few minutes on a small VPS)."
+  MODE=build; env_set MODE build
+  env_set PORTFOLIO_IMAGE "portfolio-app:${tag}"
+  if pull_image "$REDIS_ECR"; then env_set REDIS_IMAGE "$REDIS_ECR"; env_set NODE_IMAGE "$NODE_ECR"
+  elif pull_image "$redis"; then env_set REDIS_IMAGE "$redis"; env_set NODE_IMAGE "ghcr.io/${slug}-base/node:22-bookworm"
+  elif pull_image "docker.io/library/redis:7-alpine"; then
+    env_set REDIS_IMAGE "docker.io/library/redis:7-alpine"; env_set NODE_IMAGE "docker.io/library/node:22-bookworm"
+    warn "Falling back to Docker Hub base images."
+  else
+    err "Could not obtain a Redis image from ghcr.io, public.ecr.aws or Docker Hub."
+    err "Run '$0 doctor' for the network report, or export GH_TOKEN with read:packages and re-run."
     return 1
   fi
-  ok "Pulled $img"
+  return 0
 }
 
 apply_registry_mirror_if_requested() {
@@ -711,9 +839,9 @@ apply_registry_mirror_if_requested() {
   run_as_root mkdir -p /etc/docker
   local file=/etc/docker/daemon.json before after
   before="$(cat "$file" 2>/dev/null || echo '{}')"
-  after="$(printf '%s' "$before" | python3 -c '
-import json,sys,os
-mirror=os.environ["QW_MIRROR"]
+  after="$(printf '%s' "$before" | MIRROR="$mirror" python3 -c '
+import json,os,sys
+mirror=os.environ["MIRROR"]
 try: cfg=json.loads(sys.stdin.read() or "{}")
 except Exception: cfg={}
 if not isinstance(cfg,dict): cfg={}
@@ -723,120 +851,14 @@ cfg["registry-mirrors"]=mirrors
 print(json.dumps(cfg,indent=2))
 ' 2>/dev/null)" || { warn "Could not parse daemon.json; leaving it untouched."; return 0; }
   [ -n "$after" ] || return 0
-  if [ "$after" = "$before" ]; then
-    info "Registry mirror already configured."
-    return 0
-  fi
+  if [ "$after" = "$before" ]; then info "Registry mirror already configured."; return 0; fi
   printf '%s\n' "$after" | run_as_root tee "$file.new" >/dev/null
   run_as_root mv "$file.new" "$file"
-  info "Restarting docker to apply registry mirror $mirror ..."
+  info "Restarting docker to apply registry mirror ${mirror} ..."
   run_as_root systemctl restart docker || warn "systemctl restart docker failed"
   local i
   for i in 1 2 3 4 5 6 7 8 9 10; do docker_daemon_ok && break; sleep 2; done
-  docker_daemon_ok || die "Docker daemon did not come back after mirror config — inspect $file"
-}
-
-ensure_stack_images() {
-  # Resolve the images the stack needs, per MODE: registry (default) | build | auto.
-  local mode="${MODE:-$(env_get MODE "registry")}"
-  local app_img redis_img channel slug
-  slug="$(ghcr_repo_slug)"
-  # RELEASE_CHANNEL decides the tag; `auto` picks :stable when it exists, else :prerelease.
-  # PORTFOLIO_IMAGE is recomputed on every run so `portfolio-deploy update` actually moves
-  # forward; set IMAGE_PIN (e.g. ghcr.io/…:sha-1a2b3c4) to freeze an exact build instead.
-  channel="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL auto)}"
-  app_img="$(env_get IMAGE_PIN "")"
-  if [ -n "$app_img" ]; then
-    info "Image pinned by IMAGE_PIN: $app_img"
-  else
-    app_img="ghcr.io/${slug}:$(RELEASE_CHANNEL="$channel" default_image_tag)"
-  fi
-  redis_img="$(env_get REDIS_IMAGE "")"
-  [ -n "$redis_img" ] || redis_img="ghcr.io/${slug}-redis:7-alpine"
-  env_set PORTFOLIO_IMAGE "$app_img"
-  env_set REDIS_IMAGE "$redis_img"
-  env_set RELEASE_CHANNEL "$channel"
-  info "Deploy mode: $mode | channel: $channel | app=$app_img | redis=$redis_img"
-
-  case "$mode" in
-    build)
-      return 0 ;;
-    registry|auto) ;;
-    *) die "Unknown MODE=$mode (expected: registry | build | auto)" ;;
-  esac
-
-  local pulled=1
-  if ghcr_login; then :; else
-    [ "$mode" = "registry" ] && warn "No GHCR credentials configured (GHCR_USERNAME/GHCR_TOKEN in $ENV_FILE). Trying anonymous pull — a private package will be denied."
-  fi
-  pull_image "$redis_img" || pulled=0
-  pull_image "$app_img"  || pulled=0
-
-  if [ "$pulled" -eq 0 ]; then
-    if [ "$mode" = "auto" ]; then
-      warn "Registry pull failed — falling back to building the app image on this server."
-      env_set NODE_IMAGE "${NODE_IMAGE:-$(env_get NODE_IMAGE "public.ecr.aws/docker/library/node:22-bookworm")}"
-      env_set REDIS_IMAGE "$redis_img"
-      return 0
-    fi
-    err "Could not obtain the stack images from the registry."
-    err "Diagnose with:  $0 doctor      (checks ghcr.io / ecr / docker.io reachability + auth)"
-    err "Options:"
-    err "  1) GHCR_TOKEN (classic PAT with read:packages, or 'gh auth token') in $ENV_FILE"
-    err "  2) MODE=build in $ENV_FILE to build on the server (needs ghcr.io or public.ecr.aws, not docker.io)"
-    err "  3) Point REDIS_IMAGE/NODE_IMAGE at a mirror your network can actually reach"
-    return 1
-  fi
-  ok "All stack images available locally."
-}
-
-ghcr_repo_slug() {
-  # ghcr.io namespace for this project (always lowercase), derived from origin remote.
-  local slug
-  slug="$(cd "$INSTALL_DIR" 2>/dev/null && git config --get remote.origin.url 2>/dev/null || true)"
-  slug="${slug#*github.com[:/]}"
-  slug="${slug%.git}"
-  [ -n "$slug" ] || slug="massolutionexpert/aistudio-myportfolio"
-  printf '%s' "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')"
-}
-
-ghcr_tag_available() { # ghcr_tag_available IMAGE  -> 0 if the manifest is readable with configured creds
-  local img="$1" host path tag user token code
-  host="${img%%/*}"; path="${img#*/}"
-  [ "$host" = "ghcr.io" ] || return 1
-  tag="${path##*:}"; path="${path%:*}"
-  user="$(env_get GHCR_USERNAME "")"; token="$(env_get GHCR_TOKEN "")"
-  if [ -z "$user" ] || [ -z "$token" ]; then
-    # Unauthenticated: only public packages answer 200.
-    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 \
-      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
-      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
-  else
-    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 -u "${user}:${token}" \
-      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
-      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
-  fi
-  [ "$code" = "200" ]
-}
-
-default_image_tag() {
-  # `stable` once a stable release exists in GHCR, otherwise the QA build on `main`.
-  # Without this, a fresh host (or a pre-promotion deploy) would request a tag that CI
-  # has never published and fail with "manifest unknown".
-  local explicit slug base
-  explicit="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL "")}"
-  case "$explicit" in
-    prerelease|pre|rc|qa) printf 'prerelease'; return ;;
-    stable) printf 'stable'; return ;;
-  esac
-  slug="$(ghcr_repo_slug)"
-  base="ghcr.io/${slug}"
-  if ghcr_tag_available "${base}:stable"; then
-    printf 'stable'
-  else
-    info "No :stable image published in GHCR yet — using the QA pre-release (:prerelease) from main."
-    printf 'prerelease'
-  fi
+  docker_daemon_ok || die "Docker daemon did not come back after mirror config - inspect $file"
 }
 
 build_and_start_stack() {
@@ -846,21 +868,33 @@ build_and_start_stack() {
   compose_cmd config --quiet || die "docker-compose.yml is invalid"
 
   apply_registry_mirror_if_requested
-  ensure_stack_images || return 1
+  resolve_plan || return 1
 
-  local mode="${MODE:-$(env_get MODE "registry")}"
-  info "Starting Docker containers (live output -> $LOG_FILE)..."
-  if ! run_logged bash -c "cd '$INSTALL_DIR' && '$DOCKER_BIN' compose up -d --no-build --remove-orphans"; then
-    if [ "$mode" = "registry" ] && grep -q "no such image\|not found\|pull access denied\|manifest unknown" "$LOG_FILE" 2>/dev/null; then
-      err "Configured image is not available in GHCR. For the QA build on main run: $0 update --branch main --channel prerelease"
-      err "Registry pull errors are shown above; run '$0 doctor' for a full network/auth report."
-    else
-      err "docker compose up failed — see $LOG_FILE"
-    fi
-    compose_cmd ps || true
-    return 1
+  local mode; mode="$(env_get MODE registry)"
+  if start_compose "$mode"; then
+    ok "Containers started."
+    return 0
   fi
-  ok "Containers started."
+
+  # One automatic recovery attempt, in the other mode, without asking the operator.
+  if [ "$mode" = "registry" ]; then
+    warn "Registry deploy failed; rebuilding the image locally and retrying once."
+    env_set MODE build
+    env_set PORTFOLIO_IMAGE "portfolio-app:latest"
+    env_set NODE_IMAGE "${NODE_ECR}"
+    if start_compose build; then ok "Containers started after fallback build."; return 0; fi
+  else
+    warn "Local build failed; retrying after a fresh pull of the GHCR image."
+    env_set MODE registry
+    env_set PORTFOLIO_IMAGE "ghcr.io/$(ghcr_repo_slug):${IMAGE_TAG:-latest}"
+    if ghcr_login_any; then start_compose registry && { ok "Containers started."; return 0; }; fi
+  fi
+
+  err "docker compose could not start the stack. Last 25 log lines:"
+  tail -n 25 "$LOG_FILE" 2>/dev/null | sed 's/^/    /' || true
+  err "Then run: $0 doctor   (read-only network / auth / container report)"
+  compose_cmd ps || true
+  return 1
 }
 
 # ================================================================
@@ -920,24 +954,36 @@ admin_bootstrap() {
   fi
 }
 
-ensure_registry_credentials() {
-  # GHCR is the only registry the deploy path uses, so collect its credentials once.
-  # A fine-grained/classic PAT with read:packages works; so does `gh auth token` from an
-  # account with Packages:Read. Storing it in $ENV_FILE (chmod 600) is intentional:
-  # the file is already where SESSION_SECRET/REDIS_PASSWORD live.
-  [ -n "$(env_get GHCR_TOKEN "")" ] && return 0
-  local user token
-  user="$(ask_input "GHCR username (GitHub login, e.g. $(ghcr_repo_slug | cut -d/ -f1))" "$(ghcr_repo_slug | cut -d/ -f1)")"
-  if read -r -s -p "GHCR token with read:packages (blank to build on server instead): " token; then echo; fi
-  if [ -z "$token" ]; then
-    warn "No GHCR token stored — switching MODE=build (image will be compiled on this server)."
-    env_set MODE build
+prompt_admin_bootstrap() {
+  # Create the admin account from the environment so the public first-run setup form on
+  # /admin/login never has to be exposed (it is otherwise open to whoever reaches the
+  # fresh site first, including scanners).
+  if [ -n "$(env_get ADMIN_BOOTSTRAP_PASSWORD "")" ]; then
+    info "ADMIN_BOOTSTRAP_PASSWORD already configured — skipping prompt."
     return 0
   fi
-  env_set GHCR_USERNAME "$user"
-  env_set GHCR_TOKEN "$token"
+  local user email pass pass2
+  user="$(ask_input "Admin username (letters, numbers, . _ -)" "admin")"
+  email="$(ask_input "Admin email" "admin@${DOMAIN_HINT:-localhost}")"
+  if [ "$ASK_YES" -eq 1 ]; then
+    warn "Non-interactive install: no admin password supplied; /admin/login will show the one-time setup form."
+    return 0
+  fi
+  while :; do
+    if ! read -r -s -p "Admin password (12+ chars, blank to skip): " pass; then echo; fi
+    echo
+    [ -z "$pass" ] && { warn "Skipped — the one-time setup form on /admin/login stays open until claimed."; return 0; }
+    if [ "${#pass}" -lt 12 ]; then warn "Password must be at least 12 characters."; continue; fi
+    if ! read -r -s -p "Repeat the password: " pass2; then echo; fi
+    echo
+    if [ "$pass" != "$pass2" ]; then warn "Passwords do not match."; continue; fi
+    break
+  done
+  env_set ADMIN_BOOTSTRAP_USERNAME "$user"
+  env_set ADMIN_BOOTSTRAP_EMAIL "$email"
+  env_set ADMIN_BOOTSTRAP_PASSWORD "$pass"
   run_as_root chmod 600 "$ENV_FILE" 2>/dev/null || true
-  ok "GHCR credentials saved to $ENV_FILE (0600)."
+  ok "Admin bootstrap configured (account is created on the first container boot)."
 }
 
 install_portfolio() {
@@ -951,8 +997,9 @@ install_portfolio() {
   [ -n "$(env_get SESSION_SECRET "")" ] || env_set SESSION_SECRET "$(rand_secret)"
   [ -n "$(env_get REDIS_PASSWORD "")" ] || env_set REDIS_PASSWORD "$(rand_secret)"
   env_set MODE "$(env_get MODE registry)"
-  [ -n "$(env_get RELEASE_CHANNEL "")" ] || env_set RELEASE_CHANNEL auto
-  [ -n "$(env_get GHCR_TOKEN "")" ] || ensure_registry_credentials
+  # No registry credential prompt: discover_github_token() uses GH_TOKEN/GITHUB_TOKEN,
+  # the token typed for the git clone, GHCR_TOKEN in .env, or `gh auth token`.
+  prompt_admin_bootstrap
   local domain; domain="$(ask_input "Public domain (leave empty for IP/localhost only)" "$(conf_get DOMAIN "")")"
   [ -n "$domain" ] && { conf_set DOMAIN "$domain"; env_set DOMAIN "$domain"; }
   write_nginx_http_site "${domain:-_}"
@@ -983,6 +1030,7 @@ update_portfolio() {
       read -r -s -p "Fetch failed. Paste a GitHub token with repo scope (blank to abort): " token; echo
     fi
     [ -n "$token" ] || die "git fetch failed (private repo needs credentials, or run 'portfolio-deploy doctor')."
+    GIVEN_GIT_TOKEN="$token"
     git_fetch_with_token "$branch" "$token" || die "git update failed"
   fi
   run_as_root git -C "$INSTALL_DIR" reset --hard "origin/$branch" >/dev/null \
@@ -992,7 +1040,7 @@ update_portfolio() {
   if [ -z "${PORTFOLIO_REEXEC_DONE:-}" ]; then
     ok "Code updated to $(run_as_root git -C "$INSTALL_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
     info "Re-running the freshly updated installer so the new logic applies..."
-    PORTFOLIO_REEXEC_DONE=1 MODE="${MODE:-$(env_get MODE registry)}" RELEASE_CHANNEL="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL stable)}" \
+    PORTFOLIO_REEXEC_DONE=1 MODE="${MODE:-$(env_get MODE registry)}" \
       exec bash "$INSTALL_DIR/scripts/ubuntu.sh" apply-update "$branch"
   fi
 
@@ -1151,15 +1199,6 @@ _probe_registry() { # _probe_registry NAME URL_REALM
   esac
 }
 
-ghcr_pull_permitted() { # ghcr_pull_permitted IMAGE_PATH  (checks token scope via the registry API)
-  local path="$1" user token code
-  user="$(env_get GHCR_USERNAME "")"; token="$(env_get GHCR_TOKEN "")"
-  [ -n "$token" ] || return 2
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u "$user:$token" \
-    "https://ghcr.io/v2/$path/manifests/7-alpine" -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' 2>/dev/null || echo 000)"
-  case "$code" in 200|401) return 0 ;; *) return 1 ;; esac
-}
-
 show_doctor() {
   echo "${BLUE}[doctor]${NC} portfolio-deploy v$SCRIPT_VERSION — read-only diagnostics ($(date '+%Y-%m-%d %H:%M:%S'))"
   echo
@@ -1188,18 +1227,30 @@ show_doctor() {
   echo
   echo "Configuration ($ENV_FILE)"
   if [ -f "$ENV_FILE" ]; then
-    for k in MODE RELEASE_CHANNEL PORTFOLIO_IMAGE REDIS_IMAGE NODE_IMAGE HOST_PORT APP_URL AUTO_SEED; do
+    for k in MODE IMAGE_TAG PORTFOLIO_IMAGE REDIS_IMAGE NODE_IMAGE HOST_PORT APP_URL AUTO_SEED; do
       printf '  %-15s: %s\n' "$k" "$(env_get "$k" '(unset)')"
     done
-    if [ -n "$(env_get GHCR_TOKEN "")" ]; then
-      printf '  %-15s: set (%s)\n' "GHCR_USERNAME" "$(env_get GHCR_USERNAME '(unset)')"
-      if ghcr_pull_permitted "$(ghcr_repo_slug)-redis"; then
-        printf '  %-15s: %s token can read the vendored redis manifest\n' "GHCR check" "${GREEN}✓${NC}"
-      else
-        printf '  %-15s: %s token cannot read ghcr.io/%s-redis (needs read:packages, or make the package public)\n' "GHCR check" "${RED}✗${NC}" "$(ghcr_repo_slug)"
-      fi
+    local tok slug code tag
+    tok="$(discover_github_token || true)"
+    slug="$(ghcr_repo_slug)"
+    if [ -n "$tok" ]; then
+      printf '  %-15s: %s found (username %s)\n' "GitHub token" "${GREEN}✓${NC}" "$(ghcr_username)"
     else
-      printf '  %-15s: %s not set — registry pulls of private packages will be denied\n' "GHCR_TOKEN" "${YELLOW}!${NC}"
+      printf '  %-15s: %s none (GH_TOKEN/GITHUB_TOKEN/GHCR_TOKEN/`gh auth token`)\n' "GitHub token" "${YELLOW}!${NC}"
+    fi
+    for tag in latest stable prerelease; do
+      code="$(ghcr_manifest_code_retry "ghcr.io/${slug}:${tag}")"
+      case "$code" in
+        200) printf '  %-15s: %s ghcr.io/%s:%s -> 200 (pullable)\n' "image check" "${GREEN}✓${NC}" "$slug" "$tag" ;;
+        404) printf '  %-15s: - ghcr.io/%s:%s -> 404 (not published; advisory only)\n' "image check" "$slug" "$tag" ;;
+        401) printf '  %-15s: %s ghcr.io/%s:%s -> 401 (bad/insufficient token)\n' "image check" "${RED}✗${NC}" "$slug" "$tag" ;;
+        *)   printf '  %-15s: %s ghcr.io/%s:%s -> %s\n' "image check" "${RED}✗${NC}" "$slug" "$tag" "$code" ;;
+      esac
+    done
+    code="$(ghcr_manifest_code_retry "ghcr.io/${slug}-redis:7-alpine")"
+    printf '  %-15s: %s vendored redis manifest -> %s\n' "image check" "$([ "$code" = 200 ] && echo "${GREEN}✓${NC}" || echo "${YELLOW}!${NC}")" "$code"
+    if [ "$code" != "200" ]; then
+      printf '           %sredis will come from public.ecr.aws instead (anonymous, no Docker Hub)\n' ""
     fi
     printf '  %-15s: %s\n' "SESSION_SECRET set" "$([ -n "$(env_get SESSION_SECRET '')" ] && echo yes || echo NO)"
   else
@@ -1265,9 +1316,8 @@ Usage:
   sudo bash scripts/ubuntu.sh install         Full install (prompts)
   sudo bash scripts/ubuntu.sh install -y      Non-interactive install (--non-interactive also works)
   sudo bash scripts/ubuntu.sh update          Update to saved/default branch
-  sudo bash scripts/ubuntu.sh update -b main -c prerelease  QA candidate (pre-release image)
-  sudo bash scripts/ubuntu.sh update -b main -c stable        Last approved production image
-  sudo bash scripts/ubuntu.sh update -b main              stable channel
+  sudo bash scripts/ubuntu.sh update                      pull the newest ghcr.io/:latest
+  sudo bash scripts/ubuntu.sh update -b develop         any other branch
   sudo bash scripts/ubuntu.sh doctor          Read-only diagnostics (registries, auth, containers, nginx)
   sudo bash scripts/ubuntu.sh status          Container state + health endpoints
   sudo bash scripts/ubuntu.sh logs            Tail the deploy log
@@ -1276,8 +1326,8 @@ Usage:
   sudo bash scripts/ubuntu.sh --help
 
 Environment (in $ENV_FILE):
-  MODE=registry|build|auto      registry (default): pull from GHCR, no server build
-  RELEASE_CHANNEL=stable|prerelease   which GHCR tag to pull (prerelease = QA build)
+  IMAGE_TAG=latest (default)   which image tag to pull; IMAGE_PIN=<image:tag> to freeze
+  MODE=registry|build        chosen automatically by resolve_plan()
   GHCR_USERNAME / GHCR_TOKEN    PAT with read:packages for private GHCR packages
   REGISTRY_MIRROR_URL           optional; merged into daemon.json (never overwrites it)
 
@@ -1314,7 +1364,6 @@ main() {
       install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
-      -c|--channel) RELEASE_CHANNEL="${2:?--channel needs a value}"; export RELEASE_CHANNEL; shift 2 ;;
       --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
       --help|-h) usage; exit 0 ;;
       *) err "Unknown argument: $1"; usage; exit 2 ;;
@@ -1337,3 +1386,4 @@ main() {
 }
 
 main "$@"
+

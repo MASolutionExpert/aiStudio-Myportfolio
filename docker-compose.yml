@@ -7,11 +7,11 @@
 # image and a vendored Redis image into this account's GHCR namespace and the
 # server only pulls them (no server-side build, no docker.io, no hang).
 #
-#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:<tag>        (built by CI)
-#   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (vendored by CI)
-#   PULL_POLICY      missing (default) | always | never | build
-#   MODE=build with `portfolio-deploy` compiles the image on the server instead,
-#   using NODE_IMAGE (defaults to the AWS ECR Public mirror of node:22-bookworm).
+#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:latest       (built by CI on every push)
+#   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (mirrored by CI;
+#                    falls back to public.ecr.aws/docker/library/redis:7-alpine)
+#   NODE_IMAGE       only used when building locally (MODE=build)
+# `scripts/ubuntu.sh` writes the resolved values below into .env automatically.
 #
 # Deployed via `portfolio-deploy` (`scripts/ubuntu.sh`):
 #   - Binds app strictly to 127.0.0.1:${HOST_PORT:-3000}:3000 (zero public :3000)
@@ -21,7 +21,7 @@
 
 services:
   app:
-    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:stable}
+    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:latest}
     build:
       context: .
       dockerfile: Dockerfile

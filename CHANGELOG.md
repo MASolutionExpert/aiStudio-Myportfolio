@@ -4,8 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7] — 2026-12-02
+Rebuilt around the owner's requirement: **one branch (`main`), one script, one image tag, zero manual steps on the server.**
+
+### Added
+- **`resolve_plan()` decides the deploy path by running real `docker` commands**, never by probing the registry API: it authenticates to ghcr.io with whatever GitHub token is already reachable (`GH_TOKEN`, `GITHUB_TOKEN`, `GHCR_TOKEN`, the token typed for the git clone, or `gh auth token`), pulls `ghcr.io/<owner>/<repo>:latest`, and only if that fails builds the image locally on `public.ecr.aws` bases (Docker Hub as a last resort). A failed `compose up` in either mode retries once in the other mode automatically. Rationale: GHCR was observed answering `404` for a valid private manifest on some requests, so a curl-based pre-check cannot be trusted to pick the mode.
+- **`json_field()`** for JSON parsing in the installer (GitHub/GHCR responses are pretty-printed, so the previous `sed 's/.*"key":".../'` patterns silently returned empty, turning authenticated registry checks into anonymous 404s).
+- **Admin account is created during `install`** (`prompt_admin_bootstrap`: username, email, hidden 12+ char password stored as `ADMIN_BOOTSTRAP_*` in `.env` at 0600), so the public one-time setup form on `/admin/login` no longer has to be exposed on a fresh host.
+- `PULL_TIMEOUT` raised to 600s and every pull is bounded by `timeout`, so a stalled registry connection fails with a message instead of hanging the installer.
+
+### Changed
+- **Single branch and single pipeline.** `develop`, `prerelease.yml` and `release.yml` are gone; `.github/workflows/ci.yml` is now the entire pipeline: quality gate -> mirror `redis`/`node` into GHCR -> build & push `:latest`/`:vX.Y.Z`/`:sha-<commit>` -> boot the pushed image and assert `/api/readyz` -> rolling GitHub Release. AGENTS §4/§5 and the README deployment chapter rewritten to this contract; the registry probe in `doctor` is explicitly advisory and retried.
+- **Default image tag fixed to `:latest`.** The shipped installer requested `ghcr.io/…:stable`, a tag CI never publishes → exactly the `unauthorized` + `No such image` failure seen on the server.
+- Compose and `.env.example` defaults follow (`ghcr.io/…:latest`, `IMAGE_TAG`, `PULL_POLICY`); `RELEASE_CHANNEL`/channel vocabulary removed.
+
 ## [0.4.6] — 2026-12-02
-Pre-release on `develop` (`v0.4.6-pre.*`). Deployment + CI/CD rebuild: the installer no longer depends on Docker Hub, and repository-side changes actually reach the server.
+Deployment + CI/CD rebuild: no Docker Hub in the deploy path, and repository-side changes finally reach the server.
 
 ### Fixed
 - **`portfolio-deploy` never updated itself.** `ensure_global_command_synced()` compared `/usr/local/bin/portfolio-deploy` against `${BASH_SOURCE[0]}` — when launched *as* the global command, that is the same file, so `cmp` always matched and the installed copy was never refreshed. Every repo-side fix silently failed to land on the server. The global command is now a launcher that `exec`s the repository copy in `/opt/portfolio/scripts/ubuntu.sh`: one script on the machine, no drift (plus `portfolio-deploy sync-command`).
@@ -16,7 +30,7 @@ Pre-release on `develop` (`v0.4.6-pre.*`). Deployment + CI/CD rebuild: the insta
 - **`npm test` failed on a fresh clone** (`main.admin_users does not exist`) because no step created the schema; `pretest` now runs `prisma generate && prisma migrate deploy`.
 
 ### Changed
-- **Release model aligned with how this project is actually tested** (no staging box): `develop` = fast agent snapshots, CI-gated, publishes nothing; `main` = the **QA candidate**, promoted from `develop` when an agent finishes work, which now auto-builds a GitHub **Pre-Release** plus GHCR `:prerelease` images so the README bootstrap (`raw/main/scripts/ubuntu.sh`) can install it; **Stable** (`vX.Y.Z`, `:stable`/`:latest`) only after the owner confirms the pre-release on the server. AGENTS.md §4/§5 rewritten to match, and `release.yml` now refuses a stable tag whose commit has no pre-release tag.
+- *(superseded by the collapse above, kept for history)* **Release model aligned with how this project is actually tested** (no staging box): `develop` = fast agent snapshots, CI-gated, publishes nothing; `main` = the **QA candidate**, promoted from `develop` when an agent finishes work, which now auto-builds a GitHub **Pre-Release** plus GHCR `:prerelease` images so the README bootstrap (`raw/main/scripts/ubuntu.sh`) can install it; **Stable** (`vX.Y.Z`, `:stable`/`:latest`) only after the owner confirms the pre-release on the server. AGENTS.md §4/§5 rewritten to match, and `release.yml` now refuses a stable tag whose commit has no pre-release tag.
 - **`portfolio-deploy` resolves the image tag at run time** (`RELEASE_CHANNEL=auto|stable|prerelease`, optional `IMAGE_PIN`): a host installed before the first stable release no longer requests a `:stable` tag that does not exist yet.
 - **CI/CD rebuilt.** Shared `ci.yml`/`prerelease.yml`/`release.yml` gate into one reusable `.github/workflows/_quality.yml` (typecheck, lint, vitest, production build, compose validation with an explicit *no Docker Hub image* assertion, plus a boot-and-probe step over the real production server). `ci.yml` now runs on pushes to `develop`/`main` too — previously direct pushes bypassed CI entirely, so v0.4.4/v0.4.5 shipped ungated — and adds a Playwright E2E job and an image-build job.
 - **Release contract enforced by tooling (AGENTS §4/§5).** `develop` push => pre-release image + GitHub **Pre-Release**; `main` stable release only from a clean `vX.Y.Z` tag that must match `package.json`, with a guard refusing pre-release-suffixed tags and requiring the owner-approval checkbox on manual dispatch.

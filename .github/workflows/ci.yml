@@ -1,41 +1,46 @@
-name: CI — Quality, Security, E2E & Docker Build
+name: CI/CD — Quality, GHCR Image & Release
 
-# Triggers now cover the paths that actually happen. Previously CI only ran on
-# pull_request -> develop|main and pushes to feature|fix|chore branches; because this
-# repository has never merged a single pull request (all releases were direct pushes),
-# CI did not run at all for v0.4.4 and v0.4.5 and pushes to develop/main were never gated.
+# ONE branch (`main`), ONE workflow, ONE image tag (`latest`).
+# Push to main => test the code, publish a pullable image, prove the stack boots,
+# publish the release. No develop/QA/stable channels to keep straight.
 #
-# Role per branch (AGENTS §4): `develop` = agent snapshots / work-in-progress safety net,
-# `main` = QA candidate (pre-release) and the only source of stable releases. This job is
-# the quality gate for both; it publishes nothing.
+# Registry notes (why this file looks like this):
+#   * The app image is built here and pushed to GHCR so the Ubuntu server never needs
+#     Docker Hub or a compiler — `registry-1.docker.io` answers 403 to some hosts.
+#   * CI also mirrors upstream `redis` and `node` into GHCR so base images resolve from
+#     ghcr.io / public.ecr.aws (both usable) instead of Docker Hub.
+#   * `:latest` is always the tip of main; the version tag comes from package.json.
 
 on:
-  pull_request:
-    branches: [develop, main]
   push:
-    branches: [develop, main, 'feature/**', 'fix/**', 'chore/**']
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  packages: write
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY: ghcr.io
 
 jobs:
   quality:
     name: Quality Gate
     uses: ./.github/workflows/_quality.yml
     with:
-      db_label: ci
+      db_label: main
 
   e2e:
     name: Playwright E2E against the production build
     runs-on: ubuntu-latest
     needs: quality
     timeout-minutes: 20
-    # Advisory on the first run of this job: set to false once the suite is proven green.
+    # Advisory: flip to false once the suite has been observed green on main.
     continue-on-error: true
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -56,8 +61,7 @@ jobs:
         env:
           NODE_ENV: production
         run: npm run build
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium
       - name: Boot Next.js and run the E2E suite
         run: |
           set -euo pipefail
@@ -74,22 +78,178 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  docker:
-    name: Docker image build (no push)
+  vendor-images:
+    # Only on main: keep anonymous-free, Docker-Hub-free base images available.
+    name: Mirror redis & node into GHCR
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     needs: quality
-    timeout-minutes: 20
+    timeout-minutes: 15
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sync images (skip when already present)
+        run: |
+          set -euo pipefail
+          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          sync() {
+            local src="$1" dst="$2"
+            if docker manifest inspect "$dst" >/dev/null 2>&1; then
+              echo "already vendored: $dst"; return 0
+            fi
+            echo "vendoring $src -> $dst"
+            docker pull --platform linux/amd64 "$src"
+            docker tag "$src" "$dst"
+            docker push "$dst"
+          }
+          sync docker.io/library/redis:7-alpine          "ghcr.io/${SLUG}-redis:7-alpine"
+          sync docker.io/library/node:22-bookworm        "ghcr.io/${SLUG}-base/node:22-bookworm"
+
+  image:
+    name: Build & push GHCR image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs: [quality, vendor-images]
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      image: ${{ steps.meta.outputs.image }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve names
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          SHORT="$(git rev-parse --short HEAD)"
+          BASE="ghcr.io/${SLUG}-base/node:22-bookworm"
+          if docker manifest inspect "$BASE" >/dev/null 2>&1; then NODE_IMG="$BASE"; else NODE_IMG="public.ecr.aws/docker/library/node:22-bookworm"; fi
+          {
+            echo "version=${VERSION}"
+            echo "slug=${SLUG}"
+            echo "short=${SHORT}"
+            echo "node_image=${NODE_IMG}"
+            echo "tag=v${VERSION}"
+            echo "image=ghcr.io/${SLUG}:v${VERSION}"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          push: false
-          load: true
+          push: true
           build-args: |
-            NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm
-          tags: portfolio-smoke:ci
+            NODE_IMAGE=${{ steps.meta.outputs.node_image }}
+          labels: |
+            org.opencontainers.image.version=v${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.slug }}:latest
+            ghcr.io/${{ steps.meta.outputs.slug }}:v${{ steps.meta.outputs.version }}
+            ghcr.io/${{ steps.meta.outputs.slug }}:sha-${{ steps.meta.outputs.short }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Boot the pushed image with Compose (no Docker Hub, no build)
+        env:
+          IMAGE: ghcr.io/${{ steps.meta.outputs.slug }}:latest
+          REDIS: ghcr.io/${{ steps.meta.outputs.slug }}-redis:7-alpine
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          if ! docker pull "$REDIS"; then
+            REDIS="public.ecr.aws/docker/library/redis:7-alpine"
+            docker pull "$REDIS"
+          fi
+          docker pull "${IMAGE%%:*}:v${{ steps.meta.outputs.version }}"
+          cat > .env.smoke <<EOF
+          NODE_ENV=production
+          PORT=3000
+          HOST_PORT=3000
+          APP_URL=https://portfolio.example.com
+          SESSION_SECRET=ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD=ci-placeholder-redis-password
+          AUTO_SEED=true
+          MODE=registry
+          PORTFOLIO_IMAGE=${IMAGE}
+          REDIS_IMAGE=${REDIS}
+          PULL_POLICY=always
+          EOF
+          cleanup() {
+            docker compose --env-file .env.smoke logs --tail=60 || true
+            docker compose --env-file .env.smoke down -v --remove-orphans || true
+            rm -f .env.smoke
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env.smoke config --quiet
+          docker compose --env-file .env.smoke up -d --no-build
+          for i in $(seq 1 45); do
+            READY="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
+            if printf '%s' "$READY" | grep -q '"status":"ready"'; then
+              echo "readyz PASSED: $READY"
+              curl -fsS -o /dev/null -w 'GET /          -> %{http_code}\n' http://127.0.0.1:3000/
+              curl -fsS -o /dev/null -w 'GET /contact     -> %{http_code}\n' http://127.0.0.1:3000/contact
+              curl -fsS -o /dev/null -w 'GET /admin/login -> %{http_code}\n' http://127.0.0.1:3000/admin/login
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::stack never became ready"
+          exit 1
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs: image
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish rolling release for this version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.image.outputs.tag }}
+          IMAGE: ${{ needs.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          NOTES="$(mktemp)"
+          {
+            echo "## ${TAG}"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Pullable image: \`ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):latest\`"
+            echo "- Versioned image: \`${IMAGE}\`"
+            echo
+            echo "Install / upgrade on Ubuntu:"
+            echo '```bash'
+            echo 'curl -fsSL https://raw.githubusercontent.com/'"${GITHUB_REPOSITORY}"'/main/scripts/ubuntu.sh -o /tmp/pd.sh'
+            echo 'sudo bash /tmp/pd.sh install      # or: sudo portfolio-deploy update'
+            echo '```'
+            echo
+            sed -n "/^## \[${VERSION}\]/,/^## \[/p" CHANGELOG.md | sed '1d;$d' | head -n 160
+          } > "$NOTES"
+          git tag -f "$TAG" >/dev/null 2>&1
+          git push -f origin "refs/tags/$TAG" >/dev/null 2>&1 || true
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$NOTES" --latest
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --latest \
+              || gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES"
+          fi
+          rm -f "$NOTES"
