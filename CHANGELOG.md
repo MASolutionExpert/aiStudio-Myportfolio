@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] — 2026-12-02
+- Release v0.4.5 promoted to `main` as the stable release after owner testing and approval (تست شد, 2026-12-02).
+### Fixed
+- **`scripts/ubuntu.sh` rebuilt from the root** (same README commands, same Docker + Nginx + SSL method): the recurring `/usr/local/bin/portfolio-deploy: line N: docker: command not found` during compose validate/pull/build is impossible now — the script resolves the docker binary (PATH + `/usr/local/bin` + `/usr/bin` + `/snap/bin`), auto-installs Docker when missing (official signed-by apt repo → Ubuntu `docker.io` fallback → `get.docker.com` last resort), and verifies `docker compose version` and `docker info` in an idempotent `require_docker` preflight that every `run_docker`/`compose_cmd` call goes through, failing fast with an actionable message instead of a raw "command not found".
+
+### Changed
+- **Installer speed:** exactly one `apt-get update` per run (flag + lock file), and apt is skipped entirely on re-runs when all host packages and Docker are already present; fewer apt retries/timeouts, no long sleeps.
+- **Installer hardening:** UFW rules now detect the real sshd port (`ss`/`sshd_config`) before enabling so SSH is never locked out; swap is created only when RAM < 2GB and no swap exists; repo clone wizard keeps README Option A (SSH deploy key) and Option B (HTTPS PAT, token never persisted); global `portfolio-deploy` command is re-synced on every run; version markers stay at `0.4.4` (bump happens at release time).
+
 ## [0.4.4] — 2026-12-02
 ### Security
 - **Contact form race & enumeration fixes (`src/modules/contact/actions.ts`):** consultation creation now runs inside a single `prisma.$transaction` with a P2002 retry loop on the unique `code` (max 5 attempts), eliminating the code-generation race; duplicate submissions are deduplicated case-insensitively over the last 10 minutes; the honeypot field now fails silently (`{ success: true }`, no code) so bots cannot learn whether they were detected.
