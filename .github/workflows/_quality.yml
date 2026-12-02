@@ -1,0 +1,113 @@
+name: '_Reused: Quality Gate'
+
+# Single definition of "is this code good enough to ship", called by ci.yml,
+# prerelease.yml and release.yml. Previously each workflow duplicated its own copy of
+# these steps, so a gate could drift between QA and production without anyone noticing.
+
+on:
+  workflow_call:
+    inputs:
+      db_label:
+        description: 'Distinct ephemeral SQLite path suffix for this caller'
+        required: false
+        type: string
+        default: 'quality'
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Typecheck, Lint, Unit Tests, Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: file:/tmp/ci-${{ inputs.db_label }}.sqlite
+      STORAGE_ROOT: /tmp/ci-${{ inputs.db_label }}-storage
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate shell installers (syntax only)
+        run: |
+          sh -n scripts/docker-entrypoint.sh
+          sh -n scripts/backup.sh
+          sh -n scripts/restore-test.sh
+          bash -n scripts/ubuntu.sh
+          bash scripts/ubuntu.sh --version
+          bash scripts/ubuntu.sh --help
+
+      - name: Validate Compose manifest resolves without Docker Hub
+        env:
+          SESSION_SECRET: ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD: ci-placeholder-redis-password
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          # Fail the gate if the deploy manifest quietly points at docker.io again.
+          if docker compose -f docker-compose.yml config | grep -E 'image:\s+(docker\.io/)?(library/)?(redis|node)'; then
+            echo "::error::docker-compose.yml references a Docker Hub image; deploys break on networks where registry-1.docker.io returns 403."
+            exit 1
+          fi
+
+      - name: Apply Prisma migrations to the ephemeral CI database
+        run: |
+          mkdir -p "$STORAGE_ROOT"
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Vitest unit & integration suite
+        run: npm run test
+
+      - name: Production build with zero live services
+        env:
+          NODE_ENV: production
+          DATABASE_URL: file:/tmp/build-placeholder.sqlite
+        run: npm run build
+
+      - name: Boot the built server and probe the public contract
+        env:
+          NODE_ENV: production
+          DATABASE_URL: file:/tmp/ci-${{ inputs.db_label }}.sqlite
+          PORT: '3000'
+          APP_URL: http://127.0.0.1:3000
+          SESSION_SECRET: ci-placeholder-session-secret-32chars
+        run: |
+          set -euo pipefail
+          (npm run start >/tmp/next-start.log 2>&1 &)
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/healthz | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:3000/api/readyz  | grep -q '"status":"ready"'
+          curl -fsS -o /dev/null -w 'GET /            -> %{http_code}\n' http://127.0.0.1:3000/
+          curl -fsS -o /dev/null -w 'GET /contact     -> %{http_code}\n' http://127.0.0.1:3000/contact
+          curl -fsS -o /dev/null -w 'GET /robots.txt  -> %{http_code}\n' http://127.0.0.1:3000/robots.txt
+          curl -fsS -o /dev/null -w 'GET /sitemap.xml -> %{http_code}\n' http://127.0.0.1:3000/sitemap.xml
+          # The styleguide is a development-only surface and must 404 in production.
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/styleguide)"
+          if [ "$code" != "404" ]; then echo "::error::/styleguide returned $code, expected 404 in production"; exit 1; fi
+          # Admin must not render without a session.
+          curl -fsS -o /dev/null -w 'GET /admin       -> %{http_code} (redirect)\n' http://127.0.0.1:3000/admin
+          # Security headers must survive the production server.
+          curl -fsSI http://127.0.0.1:3000/ | grep -qi 'content-security-policy'
+          curl -fsSI http://127.0.0.1:3000/ | grep -qi 'x-content-type-options: nosniff'
+          pkill -f 'next start' || true

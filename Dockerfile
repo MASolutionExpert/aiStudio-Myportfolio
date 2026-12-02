@@ -1,11 +1,21 @@
-# =============================================================================
-# Production Multi-Stage Dockerfile
-# Zero `apt-get` calls — uses official `node:22-bookworm` with OpenSSL 3,
-# CA certificates, and setpriv pre-installed so builds NEVER hang or fail on
-# blocked/throttled Debian APT mirrors during Ubuntu Server deployments.
-# =============================================================================
+# Portfolio — Multi-stage image with zero `apt-get` and zero hard docker.io dependency.
+#
+# `node:22-bookworm` already ships OpenSSL 3, CA certificates and `setpriv`, so the
+# build NEVER hangs on blocked/throttled Debian mirrors during Ubuntu deployments.
+#
+# Base image source is a BUILD ARG because Docker Hub (registry-1.docker.io) returns
+# `403 Forbidden` from many restricted networks / cloud regions. Options, in order of
+# preference (all verified by `portfolio-deploy doctor`):
+#
+#   1) ghcr.io/<owner>/portfolio-base/node:22-bookworm  (mirrored by CI -> works everywhere GitHub works)
+#   2) public.ecr.aws/docker/library/node:22-bookworm   (AWS ECR Public mirror of Docker Hub library)
+#   3) node:22-bookworm                                 (plain Docker Hub)
+#
+# Normal deployments do not build on the server at all: CI publishes the finished app
+# image to GHCR and the server only pulls it (see scripts/ubuntu.sh, MODE=registry).
 
-FROM node:22-bookworm AS base
+ARG NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm
+FROM ${NODE_IMAGE} AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 

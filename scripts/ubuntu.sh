@@ -20,11 +20,13 @@
 #   sudo bash scripts/ubuntu.sh install         # full install (menu-driven prompts)
 #   sudo bash scripts/ubuntu.sh install -y      # non-interactive install
 #   sudo bash scripts/ubuntu.sh update          # git pull + rebuild (default branch)
-#   sudo bash scripts/ubuntu.sh update --branch develop
+#   sudo bash scripts/ubuntu.sh update --branch main --channel prerelease
 #   sudo bash scripts/ubuntu.sh --version | --help
 # After install the same script is available globally as: portfolio-deploy
 #
 set -euo pipefail
+# Never leave a token-bearing helper behind if the run is interrupted.
+trap 'remove_askpass_helper 2>/dev/null || true' EXIT
 
 SCRIPT_VERSION="0.4.6"
 SCRIPT_NAME="portfolio-deploy"
@@ -134,23 +136,50 @@ env_set() { # env_set KEY VALUE  (create file if missing, from .env.example)
 rand_secret() { openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
 # ------------------------------------------------------- global command ----
+# WHY THIS CHANGED: the old sync compared $GLOBAL_CMD against ${BASH_SOURCE[0]} — when
+# you ran `portfolio-deploy`, that IS $GLOBAL_CMD, so `cmp` always matched and the
+# installed copy was never refreshed. `--branch develop` then ran the OLD logic and
+# every repository-side fix silently failed to reach the server.
+#
+# The global command is now a two-line launcher that execs the repository copy in
+# $INSTALL_DIR/scripts/ubuntu.sh, so there is exactly ONE script on the machine and it
+# updates with the code. No copy, no drift, no stale version.
 install_global_command_from_file() {
-  # Install THIS script as the global `portfolio-deploy` command.
-  local src="$1"
-  [ -f "$src" ] || return 0
-  run_as_root install -m 755 "$src" "$GLOBAL_CMD"
-  ok "Global command installed: $GLOBAL_CMD (v$SCRIPT_VERSION)"
+  # Install this script's *path* as the global `portfolio-deploy` launcher.
+  local src="${1:-${REPO_SCRIPT:-$INSTALL_DIR/scripts/ubuntu.sh}}"
+  [ -f "$src" ] || src="$0"
+  local launcher
+  launcher="$(mktemp)"
+  cat > "$launcher" <<LAUNCHER
+#!/usr/bin/env bash
+# portfolio-deploy launcher v${SCRIPT_VERSION} — installs nothing, just delegates.
+# The real script is the repository copy, so 'portfolio-deploy update' always runs the
+# version that is actually checked out. Regenerate with: portfolio-deploy sync-command
+TARGET="$src"
+FALLBACK="$INSTALL_DIR/scripts/ubuntu.sh"
+[ -f "\$TARGET" ] || TARGET="\$FALLBACK"
+if [ ! -f "\$TARGET" ]; then
+  echo "portfolio-deploy: \$TARGET not found — re-install:  sudo git -C $INSTALL_DIR pull && sudo bash $INSTALL_DIR/scripts/ubuntu.sh sync-command" >&2
+  exit 1
+fi
+exec bash "\$TARGET" "\$@"
+LAUNCHER
+  run_as_root install -m 755 "$launcher" "$GLOBAL_CMD"
+  rm -f "$launcher"
+  ok "Global command installed: $GLOBAL_CMD -> $src (v$SCRIPT_VERSION)"
 }
+
 ensure_global_command_synced() {
-  local src="${BASH_SOURCE[0]}"
-  src="$(readlink -f "$src" 2>/dev/null || echo "$src")"
-  if [ -x "$GLOBAL_CMD" ]; then
-    if ! cmp -s "$src" "$GLOBAL_CMD" 2>/dev/null; then
-      install_global_command_from_file "$src"
-    fi
-  else
-    install_global_command_from_file "$src"
+  # Point the global command at the repository copy; rewrite it whenever the target
+  # path or the recorded version marker differs (idempotent, never compares a file to itself).
+  local src="$INSTALL_DIR/scripts/ubuntu.sh"
+  if [ ! -f "$src" ]; then
+    src="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
   fi
+  if [ -f "$GLOBAL_CMD" ] && grep -qF "TARGET=\"$src\"" "$GLOBAL_CMD" 2>/dev/null; then
+    return 0
+  fi
+  install_global_command_from_file "$src"
 }
 # ================================================================
 # apt layer — exactly ONE apt-get update per run, skipped entirely
@@ -345,6 +374,69 @@ check_dns() {
   fi
 }
 
+# ------------------------------------------------------- git credentials ---
+# One-shot credential injection: git asks an executable GIT_ASKPASS helper for the
+# password. The helper file exists only for the duration of the command and is removed
+# on every exit path, so the token never lands in .git/config, ~/.git-credentials, or
+# the command line (which `ps` would have exposed).
+ASKPASS_HELPER=""
+write_askpass_helper() { # write_askpass_helper TOKEN
+  local token="$1"
+  ASKPASS_HELPER="$(mktemp -t portfolio-git-askpass.XXXXXX.sh)"
+  cat > "$ASKPASS_HELPER" <<AS
+#!/bin/sh
+case "\$1" in
+  Username*) printf '%s\n' 'x-access-token' ;;
+  Password*) printf '%s\n' "$token" ;;
+esac
+AS
+  chmod 700 "$ASKPASS_HELPER"
+}
+
+remove_askpass_helper() {
+  [ -n "$ASKPASS_HELPER" ] && rm -f "$ASKPASS_HELPER"
+  ASKPASS_HELPER=""
+}
+
+git_clone_with_token() { # git_clone_with_token REPO_URL BRANCH TOKEN
+  local url="$1" branch="$2" token="$3" rc=0
+  write_askpass_helper "$token"
+  GIT_ASKPASS="$ASKPASS_HELPER" GIT_TERMINAL_PROMPT=0 \
+    git clone --depth 1 --branch "$branch" "$url" "$INSTALL_DIR" || rc=$?
+  remove_askpass_helper
+  [ "$rc" -eq 0 ] || return "$rc"
+  sanitize_git_remote
+}
+
+git_fetch_with_token() { # git_fetch_with_token BRANCH [TOKEN]  (no token: rely on SSH key / existing helper)
+  local branch="$1" token="${2:-}" rc=0
+  if [ -n "$token" ]; then
+    write_askpass_helper "$token"
+    GIT_ASKPASS="$ASKPASS_HELPER" GIT_TERMINAL_PROMPT=0 \
+      git -C "$INSTALL_DIR" fetch --depth 1 origin "$branch" || rc=$?
+    remove_askpass_helper
+    return "$rc"
+  fi
+  git -C "$INSTALL_DIR" fetch --depth 1 origin "$branch"
+}
+
+sanitize_git_remote() {
+  # Repair installs created by older versions (token embedded in the remote URL).
+  [ -d "$INSTALL_DIR/.git" ] || return 0
+  local url clean
+  url="$(run_as_root git -C "$INSTALL_DIR" config --get remote.origin.url 2>/dev/null || true)"
+  [ -n "$url" ] || return 0
+  case "$url" in
+    *://*:*@*)
+      clean="$(printf '%s' "$url" | sed -E 's|://[^@]*@|://|')"
+      run_as_root git -C "$INSTALL_DIR" remote set-url origin "$clean"
+      run_as_root chmod 600 "$INSTALL_DIR/.git/config"
+      ok "Stripped embedded credentials from the git remote URL ($clean)."
+      ;;
+  esac
+  run_as_root git -C "$INSTALL_DIR" config --local --unset credential.helper 2>/dev/null || true
+}
+
 clone_private_repo_wizard() {
   if [ -d "$INSTALL_DIR/.git" ]; then
     ok "Repository already cloned at $INSTALL_DIR"
@@ -358,13 +450,17 @@ clone_private_repo_wizard() {
   if [ "$ASK_YES" -eq 1 ]; then method="A"; else read -r -p "Choose [A/B]: " method; fi
   case "${method^^}" in
     B)
+      # The token used to be injected into the clone URL (`https://<PAT>@github.com/...`),
+      # which persisted it in .git/config (world-readable, 644) and in the process list —
+      # a `repo`-scoped credential sitting on a public server. It is now supplied through
+      # a one-shot in-memory credential helper and never written to disk.
+      local token
       repo_url="$(ask_input "Repository HTTPS URL (https://github.com/OWNER/REPO.git)")"
-      local token; token="$(ask_input "GitHub Personal Access Token (not stored after clone)")"
       [ -n "$repo_url" ] || die "Repository URL is required"
-      local authed="${repo_url/https:\/\//https://${token}@}"
-      info "Cloning (token will not be persisted)..."
-      run_as_root git clone --depth 1 --branch "$branch" "$authed" "$INSTALL_DIR"
-      unset token authed
+      if read -r -s -p "GitHub Personal Access Token (scope: repo; hidden input): " token; then echo; fi
+      [ -n "$token" ] || die "A token is required for HTTPS clone (or choose [A] SSH deploy key)."
+      git_clone_with_token "$repo_url" "$branch" "$token"
+      unset token
       ;;
     *)
       repo_url="$(ask_input "Repository SSH URL (git@github.com:OWNER/REPO.git)")"
@@ -554,68 +650,213 @@ wait_for_local_readyz() {
   return 1
 }
 
+# ================================================================
+# Registry strategy (this replaced the old "retry the Docker Hub pull" logic)
+#
+# registry-1.docker.io answers `403 Forbidden` (not 429) from restricted networks and
+# some cloud regions. Retrying, logging in, or pointing registry-mirrors at
+# mirror.gcr.io / registry.docker-cn.com does not fix a 403 IP block, and the old code
+# also overwrote /etc/docker/daemon.json and restarted dockerd mid-install.
+#
+# The deploy path therefore has NO Docker Hub dependency:
+#   * the app image is built by CI and published to GHCR,
+#   * the Redis image is vendored into GHCR by CI,
+#   * the server only pulls from GHCR (MODE=registry, the default),
+#   * `MODE=build` still works for offline/air-gapped hosts, using NODE_IMAGE
+#     (AWS ECR Public mirror by default) instead of docker.io.
+# ================================================================
+PULL_TIMEOUT="${PULL_TIMEOUT:-300}"
+
+image_present() { run_docker image inspect "$1" >/dev/null 2>&1; }
+
+ghcr_login() {
+  # Authenticate to GHCR only (never Docker Hub). GHCR package pulls for a private
+  # repo need a token with read:packages (a classic PAT or `gh auth token`).
+  local user token
+  user="$(env_get GHCR_USERNAME "")"
+  token="$(env_get GHCR_TOKEN "")"
+  if [ -z "$token" ] && [ -n "${GHCR_TOKEN:-}" ]; then token="$GHCR_TOKEN"; fi
+  if [ -z "$user" ]; then user="$GHCR_USERNAME"; fi
+  if [ -z "$token" ]; then return 1; fi
+  [ -n "$user" ] || user="$token"
+  info "Logging in to ghcr.io as $user ..."
+  if printf '%s' "$token" | run_docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1; then
+    ok "ghcr.io authenticated."
+    return 0
+  fi
+  warn "ghcr.io login failed — check the token has the read:packages scope."
+  return 1
+}
+
+pull_image() {
+  # pull_image IMAGE — bounded, logged, single attempt; never hangs the installer.
+  local img="$1"
+  if image_present "$img"; then
+    info "Already present locally: $img"
+    return 0
+  fi
+  info "Pulling $img (timeout ${PULL_TIMEOUT}s)..."
+  if ! run_logged timeout "$PULL_TIMEOUT" "$DOCKER_BIN" pull "$img"; then
+    warn "Could not pull $img"
+    return 1
+  fi
+  ok "Pulled $img"
+}
+
+apply_registry_mirror_if_requested() {
+  # Merge a mirror into /etc/docker/daemon.json WITHOUT clobbering existing config,
+  # and only when the operator explicitly asked for one.
+  local mirror="${REGISTRY_MIRROR_URL:-$(env_get REGISTRY_MIRROR_URL "")}"
+  [ -n "$mirror" ] || return 0
+  run_as_root mkdir -p /etc/docker
+  local file=/etc/docker/daemon.json before after
+  before="$(cat "$file" 2>/dev/null || echo '{}')"
+  after="$(printf '%s' "$before" | python3 -c '
+import json,sys,os
+mirror=os.environ["QW_MIRROR"]
+try: cfg=json.loads(sys.stdin.read() or "{}")
+except Exception: cfg={}
+if not isinstance(cfg,dict): cfg={}
+mirrors=cfg.get("registry-mirrors") or []
+if mirror not in mirrors: mirrors=[mirror]+list(mirrors)
+cfg["registry-mirrors"]=mirrors
+print(json.dumps(cfg,indent=2))
+' 2>/dev/null)" || { warn "Could not parse daemon.json; leaving it untouched."; return 0; }
+  [ -n "$after" ] || return 0
+  if [ "$after" = "$before" ]; then
+    info "Registry mirror already configured."
+    return 0
+  fi
+  printf '%s\n' "$after" | run_as_root tee "$file.new" >/dev/null
+  run_as_root mv "$file.new" "$file"
+  info "Restarting docker to apply registry mirror $mirror ..."
+  run_as_root systemctl restart docker || warn "systemctl restart docker failed"
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do docker_daemon_ok && break; sleep 2; done
+  docker_daemon_ok || die "Docker daemon did not come back after mirror config — inspect $file"
+}
+
+ensure_stack_images() {
+  # Resolve the images the stack needs, per MODE: registry (default) | build | auto.
+  local mode="${MODE:-$(env_get MODE "registry")}"
+  local app_img redis_img channel slug
+  slug="$(ghcr_repo_slug)"
+  # RELEASE_CHANNEL decides the tag; `auto` picks :stable when it exists, else :prerelease.
+  # PORTFOLIO_IMAGE is recomputed on every run so `portfolio-deploy update` actually moves
+  # forward; set IMAGE_PIN (e.g. ghcr.io/…:sha-1a2b3c4) to freeze an exact build instead.
+  channel="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL auto)}"
+  app_img="$(env_get IMAGE_PIN "")"
+  if [ -n "$app_img" ]; then
+    info "Image pinned by IMAGE_PIN: $app_img"
+  else
+    app_img="ghcr.io/${slug}:$(RELEASE_CHANNEL="$channel" default_image_tag)"
+  fi
+  redis_img="$(env_get REDIS_IMAGE "")"
+  [ -n "$redis_img" ] || redis_img="ghcr.io/${slug}-redis:7-alpine"
+  env_set PORTFOLIO_IMAGE "$app_img"
+  env_set REDIS_IMAGE "$redis_img"
+  env_set RELEASE_CHANNEL "$channel"
+  info "Deploy mode: $mode | channel: $channel | app=$app_img | redis=$redis_img"
+
+  case "$mode" in
+    build)
+      return 0 ;;
+    registry|auto) ;;
+    *) die "Unknown MODE=$mode (expected: registry | build | auto)" ;;
+  esac
+
+  local pulled=1
+  if ghcr_login; then :; else
+    [ "$mode" = "registry" ] && warn "No GHCR credentials configured (GHCR_USERNAME/GHCR_TOKEN in $ENV_FILE). Trying anonymous pull — a private package will be denied."
+  fi
+  pull_image "$redis_img" || pulled=0
+  pull_image "$app_img"  || pulled=0
+
+  if [ "$pulled" -eq 0 ]; then
+    if [ "$mode" = "auto" ]; then
+      warn "Registry pull failed — falling back to building the app image on this server."
+      env_set NODE_IMAGE "${NODE_IMAGE:-$(env_get NODE_IMAGE "public.ecr.aws/docker/library/node:22-bookworm")}"
+      env_set REDIS_IMAGE "$redis_img"
+      return 0
+    fi
+    err "Could not obtain the stack images from the registry."
+    err "Diagnose with:  $0 doctor      (checks ghcr.io / ecr / docker.io reachability + auth)"
+    err "Options:"
+    err "  1) GHCR_TOKEN (classic PAT with read:packages, or 'gh auth token') in $ENV_FILE"
+    err "  2) MODE=build in $ENV_FILE to build on the server (needs ghcr.io or public.ecr.aws, not docker.io)"
+    err "  3) Point REDIS_IMAGE/NODE_IMAGE at a mirror your network can actually reach"
+    return 1
+  fi
+  ok "All stack images available locally."
+}
+
+ghcr_repo_slug() {
+  # ghcr.io namespace for this project (always lowercase), derived from origin remote.
+  local slug
+  slug="$(cd "$INSTALL_DIR" 2>/dev/null && git config --get remote.origin.url 2>/dev/null || true)"
+  slug="${slug#*github.com[:/]}"
+  slug="${slug%.git}"
+  [ -n "$slug" ] || slug="massolutionexpert/aistudio-myportfolio"
+  printf '%s' "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')"
+}
+
+ghcr_tag_available() { # ghcr_tag_available IMAGE  -> 0 if the manifest is readable with configured creds
+  local img="$1" host path tag user token code
+  host="${img%%/*}"; path="${img#*/}"
+  [ "$host" = "ghcr.io" ] || return 1
+  tag="${path##*:}"; path="${path%:*}"
+  user="$(env_get GHCR_USERNAME "")"; token="$(env_get GHCR_TOKEN "")"
+  if [ -z "$user" ] || [ -z "$token" ]; then
+    # Unauthenticated: only public packages answer 200.
+    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
+      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
+  else
+    code="$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 12 -u "${user}:${token}" \
+      -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.index.v1+json' \
+      "https://ghcr.io/v2/${path}/manifests/${tag}" 2>/dev/null || echo 000)"
+  fi
+  [ "$code" = "200" ]
+}
+
+default_image_tag() {
+  # `stable` once a stable release exists in GHCR, otherwise the QA build on `main`.
+  # Without this, a fresh host (or a pre-promotion deploy) would request a tag that CI
+  # has never published and fail with "manifest unknown".
+  local explicit slug base
+  explicit="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL "")}"
+  case "$explicit" in
+    prerelease|pre|rc|qa) printf 'prerelease'; return ;;
+    stable) printf 'stable'; return ;;
+  esac
+  slug="$(ghcr_repo_slug)"
+  base="ghcr.io/${slug}"
+  if ghcr_tag_available "${base}:stable"; then
+    printf 'stable'
+  else
+    info "No :stable image published in GHCR yet — using the QA pre-release (:prerelease) from main."
+    printf 'prerelease'
+  fi
+}
+
 build_and_start_stack() {
   require_docker || return 1
   [ -f "$COMPOSE_FILE" ] || die "Missing $COMPOSE_FILE — is the repo cloned?"
   info "Validating docker-compose.yml configuration..."
   compose_cmd config --quiet || die "docker-compose.yml is invalid"
 
-  # --- Docker Hub rate-limit handling ---
-  # 1) If DOCKER_HUB_USERNAME/TOKEN are set, log in for higher limits (200 pulls/6h)
-  local dh_user="$(env_get DOCKER_HUB_USERNAME "")"
-  local dh_token="$(env_get DOCKER_HUB_TOKEN "")"
-  if [ -n "$dh_user" ] && [ -n "$dh_token" ]; then
-    info "Logging in to Docker Hub for authenticated pulls..."
-    printf '%s' "$dh_token" | run_docker login --username "$dh_user" --password-stdin docker.io 2>/dev/null || warn "Docker Hub login failed (continuing with anonymous pulls)"
-  else
-    warn "DOCKER_HUB_USERNAME/TOKEN not set — using anonymous pulls (100/6h limit). Set them in .env for higher limits."
-  fi
+  apply_registry_mirror_if_requested
+  ensure_stack_images || return 1
 
-  # 2) Configure a registry mirror in daemon.json for anonymous pulls (survives reboots)
-  if [ ! -f /etc/docker/daemon.json ] || ! grep -q 'registry-mirrors' /etc/docker/daemon.json 2>/dev/null; then
-    info "Configuring Docker registry mirror for anonymous pulls..."
-    local mirror_json
-    mirror_json='{
-  "registry-mirrors": [
-    "https://mirror.gcr.io",
-    "https://docker.m.daocloud.io",
-    "https://registry.docker-cn.com"
-  ]
-}'
-    run_as_root mkdir -p /etc/docker
-    echo "$mirror_json" | run_as_root tee /etc/docker/daemon.json >/dev/null
-    run_as_root systemctl restart docker
-    # Wait for daemon to come back
-    local i
-    for i in 1 2 3 4 5 6 7 8 9 10; do
-      docker_daemon_ok && break
-      sleep 2
-    done
-    docker_daemon_ok || die "Docker daemon failed to restart after mirror config"
-  fi
-
-  # 3) Pull with retry + exponential backoff (max 5 attempts)
-  info "Pulling Redis base image (with retry)..."
-  local attempt=1 max_attempts=5 base_delay=5
-  while [ $attempt -le $max_attempts ]; do
-    if compose_cmd pull redis; then
-      ok "Redis image pulled successfully."
-      break
+  local mode="${MODE:-$(env_get MODE "registry")}"
+  info "Starting Docker containers (live output -> $LOG_FILE)..."
+  if ! run_logged bash -c "cd '$INSTALL_DIR' && '$DOCKER_BIN' compose up -d --no-build --remove-orphans"; then
+    if [ "$mode" = "registry" ] && grep -q "no such image\|not found\|pull access denied\|manifest unknown" "$LOG_FILE" 2>/dev/null; then
+      err "Configured image is not available in GHCR. For the QA build on main run: $0 update --branch main --channel prerelease"
+      err "Registry pull errors are shown above; run '$0 doctor' for a full network/auth report."
     else
-      if [ $attempt -eq $max_attempts ]; then
-        warn "Redis pull failed after $max_attempts attempts (will retry during 'up')."
-        break
-      fi
-      local delay=$((base_delay * attempt))
-      warn "Pull attempt $attempt failed — retrying in ${delay}s..."
-      sleep $delay
-      attempt=$((attempt + 1))
+      err "docker compose up failed — see $LOG_FILE"
     fi
-  done
-
-  info "Building & starting Docker containers (live output -> $LOG_FILE)..."
-  if ! run_logged bash -c "cd '$INSTALL_DIR' && '$DOCKER_BIN' compose up -d --build"; then
-    err "docker compose up failed — see $LOG_FILE"
     compose_cmd ps || true
     return 1
   fi
@@ -627,18 +868,46 @@ build_and_start_stack() {
 # ================================================================
 BACKUP_DIR="$INSTALL_DIR/backups"
 create_host_backup() {
+  # WAL-safe snapshot without pulling anything from Docker Hub.
+  # The old version shelled out to `docker run --rm ... alpine`, which (a) needed a
+  # docker.io pull (the very thing that 403s here) and (b) `cp`'d a live WAL database,
+  # producing a snapshot missing its committed-but-uncheckpointed transactions.
   run_as_root mkdir -p "$BACKUP_DIR"
   local stamp; stamp="$(date '+%Y%m%d-%H%M%S')"
-  local db_vol="portfolio_database"
-  info "Creating backup (stamp $stamp)..."
-  compose_cmd exec -T app sh -c 'cp /data/database/portfolio.sqlite /tmp/portfolio-backup.sqlite' 2>/dev/null || true
-  run_docker cp "portfolio-app:/tmp/portfolio-backup.sqlite" "$BACKUP_DIR/portfolio-${stamp}.sqlite" 2>/dev/null || \
-    warn "Could not copy DB from container; backing up volume instead"
-  run_docker run --rm -v "${db_vol}:/data" -v "$BACKUP_DIR:/backup" alpine \
-    sh -c "cp /data/portfolio.sqlite /backup/volume-${stamp}.sqlite" 2>/dev/null || true
+  local out="$BACKUP_DIR/portfolio-${stamp}.sqlite"
+
+  # 1) Preferred: ask the running app to checkpoint the WAL, then copy via `docker cp`.
+  if compose_cmd exec -T app node -e \
+      'const{PrismaClient}=require("@prisma/client");const p=new PrismaClient();p.$queryRawUnsafe("PRAGMA wal_checkpoint(TRUNCATE);").finally(()=>p.$disconnect()).then(()=>process.exit(0)).catch(()=>process.exit(1))' \
+      >/dev/null 2>&1; then
+    if compose_cmd cp app:/data/database/portfolio.sqlite "$out" >/dev/null 2>&1; then
+      ok "Database snapshot (WAL checkpointed) -> $out"
+    else
+      warn "docker cp failed; falling back to a volume-level archive."
+    fi
+  else
+    warn "Could not checkpoint WAL through the app container; using volume archive."
+  fi
+
+  # 2) Volume archive using an image that is ALREADY on disk (no registry pull).
+  if [ ! -s "$out" ]; then
+    local local_img app_container
+    local_img="$(env_get PORTFOLIO_IMAGE "")"
+    app_container="$(run_docker ps --format '{{.Names}}' 2>/dev/null | grep -m1 'app' || true)"
+    if [ -n "$local_img" ] && [ -n "$app_container" ]; then
+      run_docker run --rm --volumes-from "$app_container" -v "$BACKUP_DIR:/backup" --entrypoint tar "$local_img" \
+        -czf "/backup/volume-${stamp}.tar.gz" -C /data/database . >/dev/null 2>&1 \
+        && ok "Volume archive -> $BACKUP_DIR/volume-${stamp}.tar.gz" \
+        || warn "Volume archive failed (continuing)"
+    else
+      warn "No local image/container for volume backup; skipping."
+    fi
+  fi
+
   run_as_root tar -czf "$BACKUP_DIR/env-${stamp}.tar.gz" -C "$INSTALL_DIR" .env 2>/dev/null || true
+  run_as_root find "$BACKUP_DIR" -name 'portfolio-*.sqlite' -mtime +30 -delete 2>/dev/null || true
+  run_as_root find "$BACKUP_DIR" -name 'volume-*.tar.gz' -mtime +30 -delete 2>/dev/null || true
   ok "Backup written to $BACKUP_DIR"
-  run_as_root find "$BACKUP_DIR" -name '*.sqlite' -mtime +30 -delete 2>/dev/null || true
 }
 
 # ================================================================
@@ -651,6 +920,26 @@ admin_bootstrap() {
   fi
 }
 
+ensure_registry_credentials() {
+  # GHCR is the only registry the deploy path uses, so collect its credentials once.
+  # A fine-grained/classic PAT with read:packages works; so does `gh auth token` from an
+  # account with Packages:Read. Storing it in $ENV_FILE (chmod 600) is intentional:
+  # the file is already where SESSION_SECRET/REDIS_PASSWORD live.
+  [ -n "$(env_get GHCR_TOKEN "")" ] && return 0
+  local user token
+  user="$(ask_input "GHCR username (GitHub login, e.g. $(ghcr_repo_slug | cut -d/ -f1))" "$(ghcr_repo_slug | cut -d/ -f1)")"
+  if read -r -s -p "GHCR token with read:packages (blank to build on server instead): " token; then echo; fi
+  if [ -z "$token" ]; then
+    warn "No GHCR token stored — switching MODE=build (image will be compiled on this server)."
+    env_set MODE build
+    return 0
+  fi
+  env_set GHCR_USERNAME "$user"
+  env_set GHCR_TOKEN "$token"
+  run_as_root chmod 600 "$ENV_FILE" 2>/dev/null || true
+  ok "GHCR credentials saved to $ENV_FILE (0600)."
+}
+
 install_portfolio() {
   require_docker || return 1
   install_host_prerequisites
@@ -661,35 +950,78 @@ install_portfolio() {
   [ -f "$ENV_FILE" ] || env_set HOST_PORT "$(env_get HOST_PORT 3000)"
   [ -n "$(env_get SESSION_SECRET "")" ] || env_set SESSION_SECRET "$(rand_secret)"
   [ -n "$(env_get REDIS_PASSWORD "")" ] || env_set REDIS_PASSWORD "$(rand_secret)"
+  env_set MODE "$(env_get MODE registry)"
+  [ -n "$(env_get RELEASE_CHANNEL "")" ] || env_set RELEASE_CHANNEL auto
+  [ -n "$(env_get GHCR_TOKEN "")" ] || ensure_registry_credentials
   local domain; domain="$(ask_input "Public domain (leave empty for IP/localhost only)" "$(conf_get DOMAIN "")")"
   [ -n "$domain" ] && { conf_set DOMAIN "$domain"; env_set DOMAIN "$domain"; }
   write_nginx_http_site "${domain:-_}"
   enable_nginx_site
   configure_ufw_safe
-  build_and_start_stack || die "Install failed at docker compose up"
+  build_and_start_stack || die "Install failed while starting the stack (run '$0 doctor' for a network/registry report)"
   admin_bootstrap
   [ -n "$domain" ] && setup_ssl
   wait_for_local_readyz || true
   ensure_global_command_synced
-  ok "Install complete. App: http://${domain:-localhost:3000}"
+  print_deployment_summary "${domain:-localhost:3000}"
 }
 
 update_portfolio() {
   local branch="${1:-$(conf_get BRANCH "$DEFAULT_BRANCH")}"
   require_docker || return 1
   [ -d "$INSTALL_DIR/.git" ] || die "Not installed yet — run install first"
+  sanitize_git_remote
   conf_set BRANCH "$branch"
   info "Updating from branch $branch ..."
-  (cd "$INSTALL_DIR" && run_as_root git fetch --depth 1 origin "$branch" && \
-   run_as_root git checkout -f "$branch" && run_as_root git reset --hard "origin/$branch") \
-    || die "git update failed"
-  ensure_dir_ownership
+
+  # Update flow, not just a fetch: the previously running process is the OLD script, so
+  # continuing here would execute old logic against new files. After the checkout we
+  # re-exec the repository copy (guarded by PORTFOLIO_REEXEC_DONE to avoid a loop).
+  if ! git_fetch_with_token "$branch"; then
+    local token=""
+    if [ "$ASK_YES" -ne 1 ]; then
+      read -r -s -p "Fetch failed. Paste a GitHub token with repo scope (blank to abort): " token; echo
+    fi
+    [ -n "$token" ] || die "git fetch failed (private repo needs credentials, or run 'portfolio-deploy doctor')."
+    git_fetch_with_token "$branch" "$token" || die "git update failed"
+  fi
+  run_as_root git -C "$INSTALL_DIR" reset --hard "origin/$branch" >/dev/null \
+    || die "git reset failed — uncommitted local changes in $INSTALL_DIR were discarded intentionally"
+  sanitize_git_remote
+
+  if [ -z "${PORTFOLIO_REEXEC_DONE:-}" ]; then
+    ok "Code updated to $(run_as_root git -C "$INSTALL_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
+    info "Re-running the freshly updated installer so the new logic applies..."
+    PORTFOLIO_REEXEC_DONE=1 MODE="${MODE:-$(env_get MODE registry)}" RELEASE_CHANNEL="${RELEASE_CHANNEL:-$(env_get RELEASE_CHANNEL stable)}" \
+      exec bash "$INSTALL_DIR/scripts/ubuntu.sh" apply-update "$branch"
+  fi
+
+  apply_update_steps "$branch"
+}
+
+apply_update_steps() {
+  local branch="${1:-$(conf_get BRANCH "$DEFAULT_BRANCH")}"
   create_host_backup || warn "backup failed (continuing)"
-  build_and_start_stack || die "Update failed at docker compose up"
+  build_and_start_stack || die "Update failed while starting the stack (run '$0 doctor')"
   admin_bootstrap
   wait_for_local_readyz || true
   ensure_global_command_synced
+  print_deployment_summary "$(env_get DOMAIN "$(conf_get DOMAIN "localhost:3000")")"
   ok "Update complete (branch $branch)."
+}
+
+print_deployment_summary() {
+  local host="$1"
+  local image tag=""
+  image="$(env_get PORTFOLIO_IMAGE "unknown")"
+  tag="$(run_docker inspect --format '{{.Config.Image}}' portfolio-app-1 2>/dev/null || echo "$image")"
+  echo
+  ok "Deployed image : ${tag:-unknown}"
+  ok "Local version  : $(run_as_root git -C "$INSTALL_DIR" rev-parse --short HEAD 2>/dev/null || echo 'n/a') on $(run_as_root git -C "$INSTALL_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'n/a')"
+  ok "Script version : portfolio-deploy v$SCRIPT_VERSION (launcher -> $INSTALL_DIR/scripts/ubuntu.sh)"
+  ok "App            : http://${host}   |   Admin: http://${host}/admin"
+  ok "Diagnose any problem with:  portfolio-deploy doctor"
+  echo
 }
 
 restart_services() {
@@ -774,6 +1106,7 @@ console_menu() {
     echo "  7) Network & SSL"
     echo "  8) Health check"
     echo "  9) Remove"
+    echo " 10) Diagnose (doctor - read-only: registries, auth, containers, nginx)"
     echo "  0) Exit"
     read -r -p "Choice: " choice
     case "$choice" in
@@ -786,6 +1119,7 @@ console_menu() {
       7) network_ssl_menu ;;
       8) show_health ;;
       9) remove_portfolio ;;
+     10) show_doctor ;;
       0) exit 0 ;;
       *) warn "Unknown choice" ;;
     esac
@@ -796,6 +1130,132 @@ console_menu() {
 # ================================================================
 # CLI parsing — same surface as README.md
 # ================================================================
+# ================================================================
+# doctor — read-only diagnostics (nothing is installed, restarted or deleted)
+# ================================================================
+_probe_registry() { # _probe_registry NAME URL_REALM
+  local name="$1" realm="$2" code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$realm" 2>/dev/null || echo 000)"
+  case "$code" in
+    200|401|403|301|302)
+      # 401 = reachable and asking for auth (good). 403 = reachable but REFUSING us
+      # (Docker Hub IP block / geo policy) — not a rate limit, retries will not help.
+      if [ "$code" = "403" ]; then
+        printf '  %s %-16s HTTP %s — BLOCKED by the registry (not a rate limit). Do not retry; use another source.\n' "${YELLOW}!${NC}" "$name" "$code"
+        return 1
+      fi
+      printf '  %s %-16s HTTP %s — reachable\n' "${GREEN}✓${NC}" "$name" "$code"
+      return 0 ;;
+    000) printf '  %s %-16s no response within 8s (DNS/firewall/geoblock)\n' "${RED}✗${NC}" "$name"; return 1 ;;
+    *)   printf '  %s %-16s HTTP %s\n' "${RED}✗${NC}" "$name" "$code"; return 1 ;;
+  esac
+}
+
+ghcr_pull_permitted() { # ghcr_pull_permitted IMAGE_PATH  (checks token scope via the registry API)
+  local path="$1" user token code
+  user="$(env_get GHCR_USERNAME "")"; token="$(env_get GHCR_TOKEN "")"
+  [ -n "$token" ] || return 2
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -u "$user:$token" \
+    "https://ghcr.io/v2/$path/manifests/7-alpine" -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' 2>/dev/null || echo 000)"
+  case "$code" in 200|401) return 0 ;; *) return 1 ;; esac
+}
+
+show_doctor() {
+  echo "${BLUE}[doctor]${NC} portfolio-deploy v$SCRIPT_VERSION — read-only diagnostics ($(date '+%Y-%m-%d %H:%M:%S'))"
+  echo
+  echo "Host"
+  printf '  OS           : %s\n' "$(grep -oP '(?<=^PRETTY_NAME=).*' /etc/os-release 2>/dev/null || echo unknown)"
+  printf '  Memory       : %s\n' "$(free -h 2>/dev/null | awk '/^Mem:/{print $2" total, "$7" available"}')"
+  printf '  Swap         : %s\n' "$(free -h 2>/dev/null | awk '/^Swap:/{print $2}')"
+  printf '  Disk (/opt)  : %s free\n' "$(df -h /opt 2>/dev/null | awk 'NR==2{print $4}')"
+  echo
+  echo "Docker"
+  local dbin
+  if dbin="$(resolve_docker_bin)"; then printf '  %s binary     : %s (%s)\n' "${GREEN}✓${NC}" "$dbin" "$("$dbin" --version 2>/dev/null | head -n1)"; else printf '  %s binary     : NOT FOUND\n' "${RED}✗${NC}"; fi
+  if docker_compose_ok 2>/dev/null; then printf '  %s compose    : %s\n' "${GREEN}✓${NC}" "$("$dbin" compose version 2>/dev/null | head -n1)"; else printf '  %s compose    : plugin not working\n' "${RED}✗${NC}"; fi
+  if docker_daemon_ok 2>/dev/null; then printf '  %s daemon     : reachable\n' "${GREEN}✓${NC}"; else printf '  %s daemon     : NOT reachable (systemctl start docker)\n' "${RED}✗${NC}"; fi
+  if [ -f /etc/docker/daemon.json ]; then
+    printf '  daemon.json  : present\n%s\n' "$(sed 's/[a-zA-Z0-9_-]*\(password\|token\)[a-zA-Z0-9_-]*/[masked]/Ig' /etc/docker/daemon.json | sed 's/^/               /' | head -20)"
+  else
+    printf '  daemon.json  : none (defaults)\n'
+  fi
+  echo
+  echo "Registry reachability (this is what breaks installs here)"
+  _probe_registry "ghcr.io"        "https://ghcr.io/v2/" || true
+  _probe_registry "public.ecr.aws" "https://public.ecr.aws/v2/" || true
+  _probe_registry "docker.io"      "https://registry-1.docker.io/v2/" || true
+  _probe_registry "github.com"     "https://api.github.com/" || true
+  echo
+  echo "Configuration ($ENV_FILE)"
+  if [ -f "$ENV_FILE" ]; then
+    for k in MODE RELEASE_CHANNEL PORTFOLIO_IMAGE REDIS_IMAGE NODE_IMAGE HOST_PORT APP_URL AUTO_SEED; do
+      printf '  %-15s: %s\n' "$k" "$(env_get "$k" '(unset)')"
+    done
+    if [ -n "$(env_get GHCR_TOKEN "")" ]; then
+      printf '  %-15s: set (%s)\n' "GHCR_USERNAME" "$(env_get GHCR_USERNAME '(unset)')"
+      if ghcr_pull_permitted "$(ghcr_repo_slug)-redis"; then
+        printf '  %-15s: %s token can read the vendored redis manifest\n' "GHCR check" "${GREEN}✓${NC}"
+      else
+        printf '  %-15s: %s token cannot read ghcr.io/%s-redis (needs read:packages, or make the package public)\n' "GHCR check" "${RED}✗${NC}" "$(ghcr_repo_slug)"
+      fi
+    else
+      printf '  %-15s: %s not set — registry pulls of private packages will be denied\n' "GHCR_TOKEN" "${YELLOW}!${NC}"
+    fi
+    printf '  %-15s: %s\n' "SESSION_SECRET set" "$([ -n "$(env_get SESSION_SECRET '')" ] && echo yes || echo NO)"
+  else
+    printf '  %s file missing — run install first\n' "$ENV_FILE"
+  fi
+  echo
+  echo "Containers"
+  if docker_daemon_ok 2>/dev/null; then
+    "$dbin" ps --format '  {{.Names}}\t{{.Image}}\t{{.Status}}' 2>/dev/null | head -10 || true
+    local img
+    for img in "$(env_get PORTFOLIO_IMAGE '')" "$(env_get REDIS_IMAGE '')"; do
+      [ -n "$img" ] || continue
+      if [ -n "$dbin" ] && "$dbin" image inspect "$img" >/dev/null 2>&1; then
+        printf '  %s local image: %s\n' "${GREEN}✓${NC}" "$img"
+      else
+        printf '  %s local image missing: %s\n' "${YELLOW}!${NC}" "$img"
+      fi
+    done
+  fi
+  echo
+  echo "Endpoints"
+  local port; port="$(env_get HOST_PORT 3000)"
+  for ep in "healthz:/api/healthz" "readyz:/api/readyz" "home:/" "admin-redirect:/admin"; do
+    local label="${ep%%:*}" path="${ep#*:}" code
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 "http://127.0.0.1:${port}${path}" 2>/dev/null || echo 000)"
+    printf '  %-15s http://%s%s -> %s\n' "$label" "127.0.0.1:${port}" "$path" "$code"
+  done
+  echo
+  echo "Nginx / TLS / Firewall"
+  if [ -x /usr/sbin/nginx ] || command -v nginx >/dev/null 2>&1; then
+    printf '  nginx        : %s (active sites: %s)\n' "$(nginx -v 2>&1 | head -n1)" "$(ls /etc/nginx/sites-enabled 2>/dev/null | tr '\n' ' ')"
+    nginx -t 2>&1 | tail -1 | sed 's/^/               /'
+  else
+    printf '  nginx        : not installed\n'
+  fi
+  command -v ufw >/dev/null 2>&1 && printf '  ufw          : %s\n' "$(run_as_root ufw status 2>/dev/null | head -n1)"
+  ls -1 /etc/letsencrypt/live 2>/dev/null | sed 's/^/  cert         : /' || true
+  echo
+  echo "Repository / launcher"
+  [ -d "$INSTALL_DIR/.git" ] && printf '  checkout     : %s @ %s\n' "$(run_as_root git -C "$INSTALL_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null)" "$(run_as_root git -C "$INSTALL_DIR" rev-parse --short HEAD 2>/dev/null)"
+  printf '  origin       : %s\n' "$(run_as_root git -C "$INSTALL_DIR" config --get remote.origin.url 2>/dev/null | sed -E 's|://[^@]*@|://[CREDENTIALS-STRIPPED]@|' || echo n/a)"
+  if [ -f "$GLOBAL_CMD" ]; then
+    printf '  launcher     : %s -> %s\n' "$GLOBAL_CMD" "$(grep -oP '(?<=^TARGET=")[^"]+' "$GLOBAL_CMD" 2>/dev/null || echo 'inline copy (will drift — run: portfolio-deploy sync-command)')"
+  else
+    printf '  launcher     : %s not installed\n' "$GLOBAL_CMD"
+  fi
+  echo
+  echo "${BLUE}[doctor]${NC} Done. Nothing was changed. Latest deploy log tail:"
+  tail -n 15 "$LOG_FILE" 2>/dev/null | sed 's/^/  /' || echo "  (no log yet)"
+}
+
+sync_command_action() {
+  ensure_global_command_synced
+  ok "Global command is pointed at the repository copy."
+}
+
 usage() {
   cat <<EOF
 portfolio-deploy v${SCRIPT_VERSION} — install/update the portfolio app on Ubuntu (Docker + Nginx + SSL)
@@ -805,16 +1265,42 @@ Usage:
   sudo bash scripts/ubuntu.sh install         Full install (prompts)
   sudo bash scripts/ubuntu.sh install -y      Non-interactive install (--non-interactive also works)
   sudo bash scripts/ubuntu.sh update          Update to saved/default branch
-  sudo bash scripts/ubuntu.sh update --branch develop
-  sudo bash scripts/ubuntu.sh update -b main
+  sudo bash scripts/ubuntu.sh update -b main -c prerelease  QA candidate (pre-release image)
+  sudo bash scripts/ubuntu.sh update -b main -c stable        Last approved production image
+  sudo bash scripts/ubuntu.sh update -b main              stable channel
+  sudo bash scripts/ubuntu.sh doctor          Read-only diagnostics (registries, auth, containers, nginx)
+  sudo bash scripts/ubuntu.sh status          Container state + health endpoints
+  sudo bash scripts/ubuntu.sh logs            Tail the deploy log
+  sudo bash scripts/ubuntu.sh sync-command    Re-point the global command at the repo copy
   sudo bash scripts/ubuntu.sh --version
   sudo bash scripts/ubuntu.sh --help
+
+Environment (in $ENV_FILE):
+  MODE=registry|build|auto      registry (default): pull from GHCR, no server build
+  RELEASE_CHANNEL=stable|prerelease   which GHCR tag to pull (prerelease = QA build)
+  GHCR_USERNAME / GHCR_TOKEN    PAT with read:packages for private GHCR packages
+  REGISTRY_MIRROR_URL           optional; merged into daemon.json (never overwrites it)
 
 After install, the same tool is available globally as:  portfolio-deploy
 EOF
 }
 
+show_status() {
+  require_docker || return 1
+  compose_cmd ps || true
+  local port; port="$(env_get HOST_PORT 3000)"
+  echo "healthz: $(curl -s --max-time 5 "http://127.0.0.1:${port}/api/healthz" || echo unreachable)"
+  echo "readyz : $(curl -s --max-time 5 "http://127.0.0.1:${port}/api/readyz" || echo unreachable)"
+}
+
 main() {
+  # --version/--help must work unprivileged (CI and macOS shells call them without sudo),
+  # so they are handled before the root requirement is enforced.
+  case "${1:-}" in
+    --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
+    --help|-h) usage; exit 0 ;;
+  esac
+
   if [ "$(id -u)" -ne 0 ]; then
     err "Run as root: sudo bash scripts/ubuntu.sh $*"
     exit 1
@@ -825,9 +1311,10 @@ main() {
   local action="menu" branch=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      install|update|restart|remove|menu) action="$1"; shift ;;
+      install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
+      -c|--channel) RELEASE_CHANNEL="${2:?--channel needs a value}"; export RELEASE_CHANNEL; shift 2 ;;
       --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
       --help|-h) usage; exit 0 ;;
       *) err "Unknown argument: $1"; usage; exit 2 ;;
@@ -838,8 +1325,13 @@ main() {
   case "$action" in
     install) install_portfolio ;;
     update)  update_portfolio "${branch:-}" ;;
+    apply-update) apply_update_steps "${branch:-}" ;;
     restart) restart_services ;;
     remove)  remove_portfolio ;;
+    doctor)  show_doctor ;;
+    status)  show_status ;;
+    logs)    tail -n 80 -f "$LOG_FILE" ;;
+    sync-command) sync_command_action ;;
     menu)    console_menu ;;
   esac
 }

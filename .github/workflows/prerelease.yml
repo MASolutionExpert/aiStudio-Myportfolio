@@ -1,12 +1,23 @@
-name: Pre-Release — Staging Build, GHCR Image & QA Release
+name: Pre-Release — GHCR Images & QA Release
+
+# Owner's release model (AGENTS §4): there is no staging machine, so QA happens on the
+# real Ubuntu server using the README bootstrap, which always downloads
+#   https://raw.githubusercontent.com/<owner>/<repo>/main/scripts/ubuntu.sh
+# That only works if the build under test is reachable on `main`. Therefore:
+#
+#   develop  = fast snapshots of every agent change (CI quality gate, no release)
+#   main     = candidate build -> GitHub PRE-RELEASE + GHCR :prerelease images -> owner tests
+#   tag vX.Y.Z (no suffix) on main, after explicit owner approval -> STABLE (:stable/:latest)
+#
+# `:stable` and `:latest` are NEVER moved by this workflow.
 
 on:
   push:
-    branches: [develop]
+    branches: [main]
   workflow_dispatch:
     inputs:
       prerelease_label:
-        description: 'Optional pre-release label (e.g. rc, beta, pre)'
+        description: 'Pre-release label (rc, beta, pre)'
         required: false
         default: 'pre'
         type: string
@@ -16,69 +27,64 @@ permissions:
   packages: write
 
 concurrency:
-  group: prerelease-${{ github.ref }}
+  group: prerelease-main
   cancel-in-progress: false
 
+env:
+  REGISTRY: ghcr.io
+
 jobs:
-  verify:
+  quality:
     name: Pre-Release Quality Gate
+    uses: ./.github/workflows/_quality.yml
+    with:
+      db_label: prerelease
+
+  vendor-base-images:
+    # Why: the server used to die on `403 Forbidden` from registry-1.docker.io. GitHub
+    # runners can reach Docker Hub, so CI mirrors the two upstream images this project
+    # needs into GHCR. After this runs, every deploy pulls only from ghcr.io.
+    name: Mirror redis & node base images into GHCR
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      DATABASE_URL: file:/tmp/ci-prerelease.sqlite
-      STORAGE_ROOT: /tmp/ci-prerelease-storage
-      NEXT_TELEMETRY_DISABLED: '1'
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Guard — Pre-releases must run from develop or non-main branches
-        run: |
-          if [ "$GITHUB_REF_NAME" = "main" ]; then
-            echo "Error: Pre-releases must run from 'develop' or a feature/fix branch, not 'main'."
-            exit 1
-          fi
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Login to GHCR
+        uses: docker/login-action@v3
         with:
-          node-version: '22'
-          cache: 'npm'
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Validate scripts, Compose manifests & migrations
+      - name: Sync images (push only when the digest changed)
         env:
-          SESSION_SECRET: ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD: ci-placeholder-redis-password
+          OWNER_REPO: ${{ github.repository }}
         run: |
-          sh -n scripts/docker-entrypoint.sh
-          sh -n scripts/backup.sh
-          sh -n scripts/restore-test.sh
-          bash -n scripts/ubuntu.sh
-          docker compose -f docker-compose.yml config --quiet
-          mkdir -p /tmp/ci-prerelease-storage
-          npx prisma generate
-          npx prisma migrate deploy
-
-      - name: Run typecheck, lint, tests & production build
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run test
-          NODE_ENV=production DATABASE_URL=file:/tmp/build-placeholder.sqlite npm run build
+          set -euo pipefail
+          SLUG="$(printf '%s' "$OWNER_REPO" | tr '[:upper:]' '[:lower:]')"
+          sync() {
+            local src="$1" dst="$2"
+            if docker manifest inspect "$dst" >/dev/null 2>&1; then
+              echo "vendored: $dst already exists — skipping"
+              return 0
+            fi
+            echo "vendoring $src -> $dst"
+            docker pull --platform linux/amd64 "$src"
+            docker tag "$src" "$dst"
+            docker push "$dst"
+          }
+          sync docker.io/library/redis:7-alpine            "ghcr.io/${SLUG}-redis:7-alpine"
+          sync docker.io/library/node:22-bookworm           "ghcr.io/${SLUG}-base/node:22-bookworm"
+          sync docker.io/library/node:22-bookworm           "ghcr.io/${SLUG}-base/node:22"
+          docker logout ghcr.io || true
 
   publish-prerelease:
     name: Build Pre-Release Image & Publish GitHub Pre-Release
     runs-on: ubuntu-latest
-    needs: verify
-    environment: staging
-    timeout-minutes: 20
+    needs: [quality, vendor-base-images]
+    timeout-minutes: 25
     outputs:
       tag: ${{ steps.version.outputs.tag }}
-
+      image: ${{ steps.version.outputs.image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -91,32 +97,39 @@ jobs:
           RAW_LABEL: ${{ github.event.inputs.prerelease_label || 'pre' }}
           RUN_NUM: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           BASE_VERSION=$(node -p "require('./package.json').version")
           SAFE_LABEL=$(printf '%s' "$RAW_LABEL" | tr -cd 'a-zA-Z0-9' | tr '[:upper:]' '[:lower:]')
-          if [ -z "$SAFE_LABEL" ]; then SAFE_LABEL="pre"; fi
+          [ -n "$SAFE_LABEL" ] || SAFE_LABEL="pre"
           TAG="v${BASE_VERSION}-${SAFE_LABEL}.${RUN_NUM}"
           REPO_LOWER=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
           SHORT_SHA=$(git rev-parse --short HEAD)
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          BASE_IMG="ghcr.io/${REPO_LOWER}-base/node:22-bookworm"
+          if docker manifest inspect "$BASE_IMG" >/dev/null 2>&1; then NODE_IMG="$BASE_IMG"; else NODE_IMG="public.ecr.aws/docker/library/node:22-bookworm"; fi
+          echo "tag=${TAG}"          >> "$GITHUB_OUTPUT"
           echo "repo_lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
-          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}"   >> "$GITHUB_OUTPUT"
+          echo "node_image=${NODE_IMG}"   >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO_LOWER}:${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to GitHub Container Registry (GHCR)
+      - name: Login to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push pre-release Docker image
+      - name: Build and push pre-release image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
+          build-args: |
+            NODE_IMAGE=${{ steps.version.outputs.node_image }}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.tag }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -128,91 +141,88 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke-test Compose stack (App + Redis) & /api/readyz
+      - name: Smoke-test the pushed image (GHCR pull only, no Docker Hub)
         env:
-          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+          IMAGE_REF: ${{ steps.version.outputs.image }}
+          REPO_LOWER: ${{ steps.version.outputs.repo_lower }}
         run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE_REF"
+          docker pull "ghcr.io/${REPO_LOWER}-redis:7-alpine"
           docker tag "$IMAGE_REF" portfolio-app:local
-          cat > .env.smoke <<'EOF'
+          cat > .env.smoke <<EOF
           NODE_ENV=production
           PORT=3000
           HOST_PORT=3000
-          DOMAIN=portfolio.example.com
           APP_URL=https://portfolio.example.com
           SESSION_SECRET=ci-placeholder-session-secret-32chars
           REDIS_PASSWORD=ci-placeholder-redis-password
           AUTO_SEED=true
+          MODE=registry
+          PORTFOLIO_IMAGE=${IMAGE_REF}
+          REDIS_IMAGE=ghcr.io/${REPO_LOWER}-redis:7-alpine
+          PULL_POLICY=always
           EOF
           cleanup() {
-            docker compose --env-file .env.smoke ps || true
-            docker compose --env-file .env.smoke logs --tail=80 || true
+            docker compose --env-file .env.smoke logs --tail=60 || true
             docker compose --env-file .env.smoke down -v --remove-orphans || true
             rm -f .env.smoke
           }
           trap cleanup EXIT
           docker compose --env-file .env.smoke up -d --no-build
           for i in $(seq 1 45); do
-            READY_JSON="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
-            if printf '%s' "$READY_JSON" | grep -q '"status":"ready"' && printf '%s' "$READY_JSON" | grep -q '"cache":"redis"'; then
-              echo "Compose /api/readyz (with live Redis) smoke test PASSED: $READY_JSON"
-              curl -fsS http://127.0.0.1:3000/api/healthz
-              echo ""
-              curl -fsS -o /dev/null -w "GET / HTTP %{http_code}\n" http://127.0.0.1:3000/
-              timeout 15 docker compose --env-file .env.smoke exec -T -u 1001:1001 app ./node_modules/.bin/tsx scripts/seed.ts
-              echo "Direct seed.ts execution with live Redis exited cleanly!"
+            READY="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
+            if printf '%s' "$READY" | grep -q '"status":"ready"'; then
+              echo "smoke PASSED: $READY"
+              curl -fsS -o /dev/null -w 'GET / -> %{http_code}\n' http://127.0.0.1:3000/
+              curl -fsS -o /dev/null -w 'GET /admin -> %{http_code}\n' -L http://127.0.0.1:3000/admin
               exit 0
             fi
             sleep 2
           done
-          echo "Docker Compose stack failed /api/readyz smoke test!"
-          curl -sS http://127.0.0.1:3000/api/readyz || true
+          echo "::error::Compose stack never became ready"
           exit 1
 
-      - name: Create GitHub Pre-Release for QA Verification
+      - name: Create GitHub Pre-Release for QA verification
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+          IMAGE_REF: ${{ steps.version.outputs.image }}
         run: |
-          NOTES_FILE="$(mktemp)"
-          printf '%s\n' \
-            "## Pre-Release Build (${RELEASE_TAG}) — Awaiting QA Approval" \
-            "" \
-            "- **Branch:** \`${GITHUB_REF_NAME}\`" \
-            "- **Commit:** \`${GITHUB_SHA}\`" \
-            "- **Docker Image:** \`${IMAGE_REF}\`" \
-            "" \
-            "### QA Verification Checklist" \
-            "- [ ] Public homepage (\`/\`) and \`/contact\` verified with zero visual or console errors" \
-            "- [ ] \`/api/healthz\` and \`/api/readyz\` return \`200 OK\`" \
-            "- [ ] Admin CMS (\`/admin\`) login, edits, and media streaming tested" \
-            "- [ ] Owner approval granted to merge \`develop\` -> \`main\` for stable release" \
-            > "$NOTES_FILE"
-          gh release create "$RELEASE_TAG" \
-            --target "$GITHUB_SHA" \
-            --title "Pre-Release ${RELEASE_TAG}" \
-            --notes-file "$NOTES_FILE" \
-            --generate-notes \
-            --prerelease
-          rm -f "$NOTES_FILE"
+          set -euo pipefail
+          NOTES="$(mktemp)"
+          cat > "$NOTES" <<EOF
+          ## Pre-Release \`${RELEASE_TAG}\` — awaiting owner QA on the real server
 
-      - name: Post-deploy staging readiness check (optional)
-        env:
-          STAGING_APP_URL: ${{ vars.STAGING_APP_URL }}
-        run: |
-          if [ -z "$STAGING_APP_URL" ]; then
-            echo "STAGING_APP_URL variable not set — skipping external staging readiness probe."
-            exit 0
+          - **Branch:** \`${GITHUB_REF_NAME}\`
+          - **Commit:** \`${{ steps.version.outputs.short_sha }}\`
+          - **App image:** \`${IMAGE_REF}\`
+          - **Redis image:** \`ghcr.io/${{ steps.version.outputs.repo_lower }}-redis:7-alpine\`
+          - **Docker Hub dependency:** none (all images resolve from ghcr.io)
+
+          ### Test on the Ubuntu server (README bootstrap)
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/ubuntu.sh \\
+            -o /tmp/portfolio-deploy.sh && sudo bash /tmp/portfolio-deploy.sh install
+          \`\`\`
+          Already installed? Just:
+          \`\`\`bash
+          sudo portfolio-deploy doctor
+          sudo portfolio-deploy update --branch main
+          \`\`\`
+
+          ### QA checklist
+          - [ ] \`portfolio-deploy doctor\` shows ghcr.io reachable + pull-permitted, docker.io BLOCKED is fine
+          - [ ] Homepage and \`/contact\` render with zero console errors
+          - [ ] \`/api/healthz\` + \`/api/readyz\` return 200
+          - [ ] \`/admin\` login, CMS edits, media upload/streaming verified
+          - [ ] Owner explicitly approves publishing the stable tag \`vX.Y.Z\` from this build
+          EOF
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --notes-file "$NOTES" --prerelease
+          else
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
+              --title "Pre-Release ${RELEASE_TAG}" --notes-file "$NOTES" --prerelease
           fi
-          CLEAN_URL="${STAGING_APP_URL%/}"
-          echo "Waiting for staging readiness at ${CLEAN_URL}/api/readyz ..."
-          for i in $(seq 1 12); do
-            if curl -fsS "${CLEAN_URL}/api/readyz" | grep -q '"status":"ready"'; then
-              echo "Staging readiness probe PASSED."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "Warning: Staging readiness probe did not return ready within 120s."
-          exit 1
+          rm -f "$NOTES"

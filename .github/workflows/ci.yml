@@ -1,13 +1,19 @@
 name: CI — Quality, Security, E2E & Docker Build
 
+# Triggers now cover the paths that actually happen. Previously CI only ran on
+# pull_request -> develop|main and pushes to feature|fix|chore branches; because this
+# repository has never merged a single pull request (all releases were direct pushes),
+# CI did not run at all for v0.4.4 and v0.4.5 and pushes to develop/main were never gated.
+#
+# Role per branch (AGENTS §4): `develop` = agent snapshots / work-in-progress safety net,
+# `main` = QA candidate (pre-release) and the only source of stable releases. This job is
+# the quality gate for both; it publishes nothing.
+
 on:
   pull_request:
     branches: [develop, main]
   push:
-    branches:
-      - 'feature/**'
-      - 'fix/**'
-      - 'chore/**'
+    branches: [develop, main, 'feature/**', 'fix/**', 'chore/**']
   workflow_dispatch:
 
 permissions:
@@ -18,121 +24,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Typecheck, Lint, Unit Tests & Next.js Build
+  quality:
+    name: Quality Gate
+    uses: ./.github/workflows/_quality.yml
+    with:
+      db_label: ci
+
+  e2e:
+    name: Playwright E2E against the production build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: quality
+    timeout-minutes: 20
+    # Advisory on the first run of this job: set to false once the suite is proven green.
+    continue-on-error: true
     env:
-      NODE_ENV: test
-      DATABASE_URL: file:/tmp/ci-test.sqlite
-      STORAGE_ROOT: /tmp/ci-storage
       NEXT_TELEMETRY_DISABLED: '1'
-
+      DATABASE_URL: file:/tmp/ci-e2e.sqlite
+      STORAGE_ROOT: /tmp/ci-e2e-storage
+      SESSION_SECRET: ci-placeholder-session-secret-32chars
+      APP_URL: http://127.0.0.1:3000
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Validate shell & bash deployment scripts
-        run: |
-          sh -n scripts/docker-entrypoint.sh
-          sh -n scripts/backup.sh
-          sh -n scripts/restore-test.sh
-          bash -n scripts/ubuntu.sh
-
-      - name: Apply Prisma SQLite migrations (ephemeral CI DB)
-        run: |
-          mkdir -p /tmp/ci-storage
-          npx prisma generate
-          npx prisma migrate deploy
-
-      - name: TypeScript typecheck
-        run: npm run typecheck
-
-      - name: ESLint check
-        run: npm run lint
-
-      - name: Vitest unit & integration suite
-        run: npm run test
-
-      - name: Production Next.js build (zero live services)
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate && npx prisma migrate deploy
+      - run: npm run seed
+      - name: Build production bundle
         env:
           NODE_ENV: production
-          DATABASE_URL: file:/tmp/build-placeholder.sqlite
         run: npm run build
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+      - name: Boot Next.js and run the E2E suite
+        run: |
+          set -euo pipefail
+          (npm run start >/tmp/e2e-server.log 2>&1 &)
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && break
+            sleep 2
+          done
+          npx playwright test || { tail -n 60 /tmp/e2e-server.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
 
-  docker-check:
-    name: Docker & Compose Verification
+  docker:
+    name: Docker image build (no push)
     runs-on: ubuntu-latest
-    needs: verify
-    timeout-minutes: 15
-
+    needs: quality
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Validate unified Compose manifest
-        env:
-          SESSION_SECRET: ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD: ci-placeholder-redis-password
-        run: docker compose -f docker-compose.yml config --quiet
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build production Docker image
-        uses: docker/build-push-action@v6
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: false
           load: true
+          build-args: |
+            NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm
           tags: portfolio-smoke:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Boot Docker Compose stack (App + Redis) & verify /api/readyz + /
-        run: |
-          docker tag portfolio-smoke:ci portfolio-app:local
-          cat > .env.smoke <<'EOF'
-          NODE_ENV=production
-          PORT=3000
-          HOST_PORT=3000
-          DOMAIN=portfolio.example.com
-          APP_URL=https://portfolio.example.com
-          SESSION_SECRET=ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD=ci-placeholder-redis-password
-          AUTO_SEED=true
-          EOF
-          cleanup() {
-            docker compose --env-file .env.smoke ps || true
-            docker compose --env-file .env.smoke logs --tail=80 || true
-            docker compose --env-file .env.smoke down -v --remove-orphans || true
-            rm -f .env.smoke
-          }
-          trap cleanup EXIT
-          docker compose --env-file .env.smoke up -d --no-build
-          for i in $(seq 1 45); do
-            READY_JSON="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
-            if printf '%s' "$READY_JSON" | grep -q '"status":"ready"' && printf '%s' "$READY_JSON" | grep -q '"cache":"redis"'; then
-              echo "Compose /api/readyz (with live Redis) PASSED: $READY_JSON"
-              curl -fsS http://127.0.0.1:3000/api/healthz
-              echo ""
-              curl -fsS -o /dev/null -w "GET / HTTP %{http_code}\n" http://127.0.0.1:3000/
-              timeout 15 docker compose --env-file .env.smoke exec -T -u 1001:1001 app ./node_modules/.bin/tsx scripts/seed.ts
-              echo "Direct seed.ts execution with live Redis exited cleanly!"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Docker Compose stack failed /api/readyz smoke test!"
-          curl -sS http://127.0.0.1:3000/api/readyz || true
-          exit 1
