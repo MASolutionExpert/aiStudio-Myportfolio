@@ -1,14 +1,24 @@
-name: Stable Release — Production Main Build & GHCR Image
+name: Stable Release — Production Image & GitHub Release
+
+# Contract (AGENTS.md §4/§5): this workflow runs ONLY for an explicit stable tag on
+# `main` (`vX.Y.Z`, no `-pre.` suffix) or a manual dispatch by the owner. Agents never
+# trigger it. Promotion order is always: develop -> pre-release -> owner tests on the
+# real server -> merge develop into main -> push tag vX.Y.Z -> this workflow.
 
 on:
   push:
-    branches: [main]
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Optional SemVer version override (e.g. 1.0.0; defaults to package.json version)'
+        description: 'SemVer to release (defaults to package.json version)'
         required: false
         type: string
+      confirm_owner_approved:
+        description: 'I (the owner) verified the pre-release on the production server'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: write
@@ -18,212 +28,139 @@ concurrency:
   group: production-release-main
   cancel-in-progress: false
 
+env:
+  REGISTRY: ghcr.io
+
 jobs:
-  verify:
+  quality:
     name: Production Quality Gate
+    uses: ./.github/workflows/_quality.yml
+    with:
+      db_label: prod
+
+  release:
+    name: Publish Stable Image & Release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    needs: quality
+    timeout-minutes: 25
     env:
-      DATABASE_URL: file:/tmp/ci-prod.sqlite
-      STORAGE_ROOT: /tmp/ci-prod-storage
-      NEXT_TELEMETRY_DISABLED: '1'
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Guard — Stable releases must run from main
-        run: |
-          if [ "$GITHUB_REF_NAME" != "main" ]; then
-            echo "Error: Stable production releases may only run from the 'main' branch."
-            exit 1
-          fi
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Validate scripts, Compose manifests & migrations
-        env:
-          SESSION_SECRET: ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD: ci-placeholder-redis-password
-        run: |
-          sh -n scripts/docker-entrypoint.sh
-          sh -n scripts/backup.sh
-          sh -n scripts/restore-test.sh
-          bash -n scripts/ubuntu.sh
-          docker compose -f docker-compose.yml config --quiet
-          mkdir -p /tmp/ci-prod-storage
-          npx prisma generate
-          npx prisma migrate deploy
-
-      - name: Run typecheck, lint, tests & production build
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run test
-          NODE_ENV=production DATABASE_URL=file:/tmp/build-placeholder.sqlite npm run build
-
-  release-and-deploy:
-    name: Publish Stable Release & Deploy Production
-    runs-on: ubuntu-latest
-    needs: verify
-    environment: production
-    timeout-minutes: 20
-
+      RAW_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.event.inputs.release_version }}
+      CONFIRMED: ${{ github.event.inputs.confirm_owner_approved }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
 
-      - name: Resolve stable SemVer tag
-        id: version
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.release_version }}
+      - name: Guard — stable releases only from main, with a clean SemVer tag
         run: |
-          RAW_VER="$INPUT_VERSION"
-          if [ -z "$RAW_VER" ]; then
-            RAW_VER=$(node -p "require('./package.json').version")
-          fi
-          CLEAN_VER="${RAW_VER#v}"
-          if ! printf '%s' "$CLEAN_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Error: Stable release version must match SemVer X.Y.Z (got: $CLEAN_VER)"
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "main" ] \
+             && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Refusing to release a tag that is not on main."
             exit 1
           fi
-          TAG="v${CLEAN_VER}"
-          REPO_LOWER=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          TAG_EXISTS="false"
-          if git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
-            TAG_EXISTS="true"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$CONFIRMED" != "true" ]; then
+            echo "::error::Manual releases require the owner approval checkbox."
+            exit 1
           fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "tag_exists=${TAG_EXISTS}" >> "$GITHUB_OUTPUT"
-          echo "repo_lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
-          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          case "$RAW_VERSION" in
+            *-*) echo "Note: '$RAW_VERSION' carries a pre-release suffix; publishing it as stable is not allowed." && exit 1 ;;
+          esac
+
+      - name: Resolve version & image names
+        id: meta
+        run: |
+          set -euo pipefail
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          VERSION="${RAW_VERSION}"
+          case "$VERSION" in
+            v*) VERSION="${VERSION#v}" ;;
+            "") VERSION="$PKG_VERSION" ;;
+          esac
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag v${VERSION} does not match package.json ${PKG_VERSION}. Bump package.json in the release PR."
+            exit 1
+          fi
+          SLUG=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          echo "version=${VERSION}"  >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}"     >> "$GITHUB_OUTPUT"
+          echo "slug=${SLUG}"        >> "$GITHUB_OUTPUT"
+          if docker manifest inspect "ghcr.io/${SLUG}-redis:7-alpine" >/dev/null 2>&1 \
+             && docker manifest inspect "ghcr.io/${SLUG}-base/node:22-bookworm" >/dev/null 2>&1; then
+            echo "node_image=ghcr.io/${SLUG}-base/node:22-bookworm" >> "$GITHUB_OUTPUT"
+          else
+            echo "node_image=public.ecr.aws/docker/library/node:22-bookworm" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to GitHub Container Registry (GHCR)
+      - name: Login to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push stable production Docker image
+      - name: Build and push stable image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
+          build-args: |
+            NODE_IMAGE=${{ steps.meta.outputs.node_image }}
           labels: |
-            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+            org.opencontainers.image.version=v${{ steps.meta.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           tags: |
-            ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
-            ghcr.io/${{ steps.version.outputs.repo_lower }}:latest
-            ghcr.io/${{ steps.version.outputs.repo_lower }}:sha-${{ steps.version.outputs.short_sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            ghcr.io/${{ steps.meta.outputs.slug }}:v${{ steps.meta.outputs.version }}
+            ghcr.io/${{ steps.meta.outputs.slug }}:stable
+            ghcr.io/${{ steps.meta.outputs.slug }}:latest
 
-      - name: Smoke-test Compose stack (App + Redis) & /api/readyz
-        env:
-          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+      - name: Verify the stable image can be pulled without Docker Hub
         run: |
-          docker pull "$IMAGE_REF"
-          docker tag "$IMAGE_REF" portfolio-app:local
-          cat > .env.smoke <<'EOF'
-          NODE_ENV=production
-          PORT=3000
-          HOST_PORT=3000
-          DOMAIN=portfolio.example.com
-          APP_URL=https://portfolio.example.com
-          SESSION_SECRET=ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD=ci-placeholder-redis-password
-          AUTO_SEED=true
-          EOF
-          cleanup() {
-            docker compose --env-file .env.smoke ps || true
-            docker compose --env-file .env.smoke logs --tail=80 || true
-            docker compose --env-file .env.smoke down -v --remove-orphans || true
-            rm -f .env.smoke
-          }
-          trap cleanup EXIT
-          docker compose --env-file .env.smoke up -d --no-build
-          for i in $(seq 1 45); do
-            READY_JSON="$(curl -fsS http://127.0.0.1:3000/api/readyz 2>/dev/null || true)"
-            if printf '%s' "$READY_JSON" | grep -q '"status":"ready"' && printf '%s' "$READY_JSON" | grep -q '"cache":"redis"'; then
-              echo "Production Compose /api/readyz (with live Redis) PASSED: $READY_JSON"
-              curl -fsS http://127.0.0.1:3000/api/healthz
-              echo ""
-              curl -fsS -o /dev/null -w "GET / HTTP %{http_code}\n" http://127.0.0.1:3000/
-              timeout 15 docker compose --env-file .env.smoke exec -T -u 1001:1001 app ./node_modules/.bin/tsx scripts/seed.ts
-              echo "Direct seed.ts execution with live Redis exited cleanly!"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Production Docker Compose stack failed /api/readyz smoke test!"
-          curl -sS http://127.0.0.1:3000/api/readyz || true
-          exit 1
+          set -euo pipefail
+          docker pull "ghcr.io/${{ steps.meta.outputs.slug }}:stable"
+          docker pull "ghcr.io/${{ steps.meta.outputs.slug }}-redis:7-alpine"
+          docker image inspect "ghcr.io/${{ steps.meta.outputs.slug }}:stable" >/dev/null
+          echo "Stable image verified in GHCR."
 
-      - name: Publish Stable GitHub Release
-        if: steps.version.outputs.tag_exists == 'false'
+      - name: Publish GitHub Stable Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          REPO_LOWER: ${{ steps.version.outputs.repo_lower }}
-          IMAGE_REF: ghcr.io/${{ steps.version.outputs.repo_lower }}:${{ steps.version.outputs.tag }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          SLUG: ${{ steps.meta.outputs.slug }}
+          IMAGE: ghcr.io/${{ steps.meta.outputs.slug }}:v${{ steps.meta.outputs.version }}
         run: |
-          NOTES_FILE="$(mktemp)"
-          printf '%s\n' \
-            "## Stable Production Release ${RELEASE_TAG}" \
-            "" \
-            "- **Branch:** \`main\`" \
-            "- **Commit:** \`${GITHUB_SHA}\`" \
-            "- **Docker Image:** \`${IMAGE_REF}\`" \
-            "- **Latest Tag:** \`ghcr.io/${REPO_LOWER}:latest\`" \
-            > "$NOTES_FILE"
-          gh release create "$RELEASE_TAG" \
-            --target "$GITHUB_SHA" \
-            --title "Release ${RELEASE_TAG}" \
-            --notes-file "$NOTES_FILE" \
-            --generate-notes \
-            --latest
-          rm -f "$NOTES_FILE"
-
-      - name: Skip duplicate release tag notice
-        if: steps.version.outputs.tag_exists == 'true'
-        env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          echo "Tag ${RELEASE_TAG} already exists. Bump package.json version before merging to main to create a new GitHub Release tag."
-
-      - name: Post-deploy production readiness check (optional)
-        env:
-          PROD_APP_URL: ${{ vars.PROD_APP_URL }}
-        run: |
-          if [ -z "$PROD_APP_URL" ]; then
-            echo "PROD_APP_URL variable not set — skipping external readiness probe."
-            exit 0
+          set -euo pipefail
+          NOTES="$(mktemp)"
+          {
+            echo "## Stable ${TAG}"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- App image: \`${IMAGE}\` (plus \`:stable\` / \`:latest\`)"
+            echo "- Redis image: \`ghcr.io/${SLUG}-redis:7-alpine\`"
+            echo
+            echo "### Upgrade the server"
+            echo '```bash'
+            echo 'sudo portfolio-deploy doctor'
+            echo 'sudo portfolio-deploy update --branch main'
+            echo '```'
+            echo
+            sed -n "/^## \[v\?${VERSION}/,/^## \[/p" CHANGELOG.md | sed '1d;$d' | head -n 120
+          } > "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$NOTES" --latest
+          else
+            # Older gh releases may not support --latest combined with create.
+            gh release create "$TAG" --target "$GITHUB_SHA" \
+              --title "${TAG}" --notes-file "$NOTES" --latest \
+              || gh release create "$TAG" --target "$GITHUB_SHA" \
+                   --title "${TAG}" --notes-file "$NOTES"
           fi
-          CLEAN_URL="${PROD_APP_URL%/}"
-          echo "Waiting for production readiness at ${CLEAN_URL}/api/readyz ..."
-          for i in $(seq 1 12); do
-            if curl -fsS "${CLEAN_URL}/api/readyz" | grep -q '"status":"ready"'; then
-              echo "Production readiness probe PASSED."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "Warning: Production readiness probe did not return ready within 120s."
-          exit 1
+          rm -f "$NOTES"

@@ -20,9 +20,12 @@ test.describe('Healthz & Smoke Suite (V2)', () => {
     expect(body.checks.storage).toBe('ok');
   });
 
-  test('GET /styleguide returns 200', async ({ request }) => {
+  test('GET /styleguide is not exposed in production (404)', async ({ request }) => {
+    // app/styleguide/page.tsx calls notFound() when NODE_ENV=production and
+    // APP_ENV!=development. The suite runs against the production build, so the
+    // previous assertion (200) could never pass — this pins the intended contract.
     const response = await request.get('http://127.0.0.1:3000/styleguide');
-    expect(response.status()).toBe(200);
+    expect(response.status()).toBe(404);
   });
 
   test('GET / loads homepage with 200, renders sections, JSON-LD schema, and owner name', async ({ request }) => {
