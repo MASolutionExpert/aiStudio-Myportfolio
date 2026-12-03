@@ -18,8 +18,7 @@ ensure_swap_if_low_ram() {
     return 0
   fi
   if [ "${ASK_YES:-0}" -eq 1 ]; then create="Y"; else
-    printf '%s' "Less than 2.4 GB RAM and no swap: the Node build can be killed. Create a 2 GB /swapfile? [Y/n] "
-    read -r ans; ans="${ans:-Y}"
+    ui_read ans "Less than 2.4 GB RAM and no swap: create a 2 GB /swapfile? [Y/n] " 0 "Y"
     case "$ans" in [Yy]*) create=1 ;; *) create="" ;; esac
   fi
   [ -n "$create" ] || { warn "Skipping swap; a large build may fail on this size of VM."; return 0; }
@@ -67,7 +66,7 @@ configure_ufw_safe() {
   if [ "${ASK_YES:-0}" -eq 1 ]; then
     run_as_root ufw --force enable >/dev/null 2>&1 || true
   else
-    printf '%s' "Enable the firewall now? [Y/n] "; read -r a; a="${a:-Y}"
+    ui_read a "Enable the firewall now? [Y/n] " 0 "Y"
     case "$a" in [Yy]*) run_as_root ufw --force enable >/dev/null 2>&1 || true ;; *) warn "UFW left disabled." ;; esac
   fi
   run_as_root ufw status numbered 2>/dev/null | head -n 8 | sed 's/^/    /' || true
@@ -131,7 +130,7 @@ issue_certificate() { # issue_certificate DOMAIN EMAIL
 }
 
 create_host_backup() {
-  require_runtime || return 1
+  detect_runtime || return 1
   run_as_root mkdir -p "$BACKUP_DIR"
   local stamp out
   stamp="$(date -u +%Y%m%d-%H%M%S)"

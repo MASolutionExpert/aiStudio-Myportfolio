@@ -74,16 +74,19 @@ banner() {
   printf '%s\n' "${C_CYA}  └${BOX_INNER}┘${C_RST}"
 }
 
-pause_key() {
+pause_key() {   # fallback; lib/menu.sh replaces this with the tty-aware version
   [ "${ASK_YES:-0}" -eq 1 ] && return 0
-  printf '\n%s' "${C_DIM}Press Enter to continue (q to quit menu)…${C_RST}"
-  local k; IFS= read -r -n1 k || true; printf '\n'
-  [ "$k" = "q" ] && exit 0
+  local k=""
+  ui_read k "${C_DIM}Press Enter to continue (q quits)…${C_RST}" 0 "" || return 0
+  [ "$k" = "q" ] && return 200
   return 0
 }
 
 # ------------------------------------------------------------ privileges ----
 require_root() {
+  # CI/test hook: exercises the menu and read-only actions without root. Destructive paths
+  # still fail on their own (apt, docker, systemctl) — this only skips the upfront check.
+  [ "${PORTFOLIO_ALLOW_UNPRIVILEGED:-0}" = "1" ] && return 0
   if [ "$(id -u)" -ne 0 ]; then
     die "This command needs root. Re-run with sudo:  sudo bash scripts/ubuntu.sh $*"
   fi

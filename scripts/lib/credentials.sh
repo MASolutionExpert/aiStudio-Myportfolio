@@ -30,6 +30,25 @@ token_store() { # token_store TOKEN  — 0600 file; never logs the value
   ok "Token stored in $CREDENTIALS_FILE (root:root 0600)."
 }
 
+token_persist_if_missing() {
+  # Cache the token for future runs when it only lived in the environment (the one-line
+  # bootstrap exports GH_TOKEN). Validated first, so a bad token is never written to disk.
+  local t
+  t="$(token_load || true)"
+  [ -n "$t" ] || return 0
+  if [ -r "$CREDENTIALS_FILE" ] && grep -q '^GH_TOKEN=' "$CREDENTIALS_FILE" 2>/dev/null; then
+    return 0
+  fi
+  if token_validate "$t"; then
+    token_store "$t"
+    ok "Token cached for future runs (nothing more to type)."
+  else
+    warn "Token could not be verified; nothing stored."
+    return 1
+  fi
+  return 0
+}
+
 token_forget() {
   if [ -f "$CREDENTIALS_FILE" ]; then
     # Best effort overwrite so a deleted secret is not trivially recoverable.
@@ -60,13 +79,15 @@ token_load() { # prints the token, or returns 1
 
 token_ask() { # token_ask — hidden prompt, verify, store; returns 0 with a usable token
   local attempt=1 token=""
+  if [ "${ASK_YES:-0}" -eq 1 ] && [ "$(tty_dev)" = "-" ]; then
+    die "Non-interactive run with no terminal: export GH_TOKEN (or put GHCR_TOKEN in $ENV_FILE) first."
+  fi
   while :; do
     printf '%s' "${C_YEL}GitHub token is required (hidden input — it is never shown, never written to a log, and stored 0600).${C_RST}"$'\n'
     hint "Needed scopes: Contents: Read-only (repository) and Packages: Read (registry image)."
     hint "Create one at github.com -> your avatar -> Settings -> Developer settings ->"
     hint "Personal access tokens -> Fine-grained tokens -> Generate new token."
-    if ! IFS= read -r -s -e -p "${C_CYL}Token (paste and press Enter, blank to abort): ${C_RST}" token; then echo; fi
-    echo
+    ui_secret token "Token (paste and press Enter, blank to abort): " || token=""
     if [ -z "$token" ]; then
       warn "No token supplied."
       return 1

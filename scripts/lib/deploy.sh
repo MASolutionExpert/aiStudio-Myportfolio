@@ -96,7 +96,7 @@ NODE_ECR="public.ecr.aws/docker/library/node:22-bookworm"
 
 # ------------------------------------------------------------ start ---------
 compose_up() {
-  require_runtime || return 1
+  detect_runtime || return 1
   local flags=("--remove-orphans")
   [ "$(config_get MODE registry)" = "build" ] && flags+=("--build")
   info "Starting the stack (mode=$(config_get MODE registry)) ... output -> $LOG_FILE"

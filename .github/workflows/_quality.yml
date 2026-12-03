@@ -52,6 +52,23 @@ jobs:
           # menu arithmetic, JSON parsing. No root, docker, network or database needed.
           bash scripts/ubuntu.sh selftest
 
+      - name: Console session smoke test (drives the real menu loop)
+        run: |
+          # A menu whose functions silently vanished from a truncated source, and a hot redraw
+          # loop on stray key bytes, both reached the owner's server. bash -n cannot see either,
+          # so run an actual session with scripted keystrokes and assert sane behaviour.
+          set -uo pipefail
+          printf '2\n4\nq\n' > /tmp/console-keys     # Status(read-only), Doctor, then quit
+          PORTFOLIO_ALLOW_UNPRIVILEGED=1 LOG_FILE=/tmp/portfolio.log INSTALL_DIR=/tmp/no-installyet \
+            bash -c 'PORTFOLIO_UI_TTY=/dev/fd/9 bash scripts/ubuntu.sh' 9</tmp/console-keys \
+              >/tmp/console.log 2>&1 </dev/null || true
+          echo "--- last console lines ---"; tail -n 20 /tmp/console.log
+          grep -q "deployment console" /tmp/console.log            || { echo "::error::menu never rendered"; exit 1; }
+          grep -qE "command not found|syntax error|unbound variable|bad substitution" /tmp/console.log \
+            && { echo "::error::the console raised an internal error"; exit 1; }
+          renders=$(grep -c "deployment console" /tmp/console.log || true)
+          [ "${renders:-0}" -le 25 ] || { echo "::error::hot redraw loop ($renders repaints)"; exit 1; }
+
       - name: Lint every documented command (README + generated release notes)
         run: |
           # Documentation is never compiled, and a wrong `read` form or an Authorization-less

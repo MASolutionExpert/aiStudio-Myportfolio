@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.5.0
+# portfolio-deploy-version: 0.5.1
 # portfolio-deploy — Ubuntu installer / operations console for the Portfolio CMS.
 #
 # One entry point for everything:
@@ -20,7 +20,7 @@
 #   4. The installed console is a launcher to this file, so repo updates apply at once.
 #   5. Never write the token into a git remote URL, a log line, or argv.
 
-SCRIPT_VERSION="0.5.0"
+SCRIPT_VERSION="0.5.1"
 SCRIPT_NAME="portfolio-deploy"
 
 set -euo pipefail
@@ -39,23 +39,27 @@ ASK_YES=0
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --------------------------------------------------------------- libs -------
+# Sourcing order matters: later modules may reference earlier ones at call time, and a
+# module that prints or returns at source time would silently truncate this list.
+
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
 # shellcheck source=lib/image.sh
 . "$here/lib/image.sh"
 # shellcheck source=lib/credentials.sh
 . "$here/lib/credentials.sh"
-# shellcheck source=lib/deploy.sh
-. "$here/lib/deploy.sh"
 # shellcheck source=lib/infra.sh
 . "$here/lib/infra.sh"
+# shellcheck source=lib/deploy.sh
+. "$here/lib/deploy.sh"
 # shellcheck source=lib/actions.sh
 . "$here/lib/actions.sh"
+# shellcheck source=lib/doctor.sh
+. "$here/lib/doctor.sh"
 # shellcheck source=lib/menu.sh
 . "$here/lib/menu.sh"
 # shellcheck source=lib/selftest.sh
 . "$here/lib/selftest.sh"
-
 run_logged() { # run_logged CMD… — tee output to the log, preserve exit status
   "$@" 2>&1 | tee -a "$LOG_FILE"
   return "${PIPESTATUS[0]}"
@@ -118,6 +122,7 @@ main() {
   done
   export ASK_YES
 
+  printf "[dbg] post-source menu_run=%s action=%s\n" "$(type -t menu_run || echo NONE)" "${1:-none}" >&2
   setup_log
   banner
   case "$action" in

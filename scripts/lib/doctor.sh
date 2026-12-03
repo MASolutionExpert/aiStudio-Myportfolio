@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # lib/doctor.sh — read-only diagnostics. Nothing is installed, restarted, pulled or deleted.
+# Invariant, enforced by selftest "module contract": this file must contain no run_as_root and
+# no require_runtime, because "look at the system" must never be able to change it.
 #
 # Design rule: where possible the report uses the same real commands the deploy path uses
 # (docker, curl) rather than hand-rolled registry probing, because GHCR has been observed
@@ -45,7 +47,7 @@ action_doctor() {
   fi
   if [ -f /etc/docker/daemon.json ]; then
     _mark ok "daemon.json" "present"
-    run_as_root cat /dev/null 2>/dev/null; sed 's/^/      /' /etc/docker/daemon.json 2>/dev/null | head -n 8
+    sed 's/^/      /' /etc/docker/daemon.json 2>/dev/null | head -n 8
   else
     _mark ok "daemon.json" "defaults (no mirrors configured)"
   fi
@@ -104,7 +106,7 @@ action_doctor() {
   else
     _mark warn "console launcher" "not installed"
   fi
-  require_runtime >/dev/null 2>&1 && compose_cmd ps --format '{{.Name}} {{.Status}} {{.Image}}' 2>/dev/null | sed 's/^/  /' | head -n 6
+  detect_runtime && compose_cmd ps --format '{{.Name}} {{.Status}} {{.Image}}' 2>/dev/null | sed 's/^/  /' | head -n 6
 
   _section "Endpoints"
   local port; port="$(config_get HOST_PORT 3000)"
@@ -139,7 +141,7 @@ action_doctor() {
     _mark warn "certificate" "none for '${cert:-no domain}'"
   fi
   if command -v ufw >/dev/null 2>&1; then
-    _mark ok "ufw" "$(run_as_root ufw status 2>/dev/null | head -n1)"
+    _mark ok "ufw" "$(ufw status 2>/dev/null | head -n1)"
   else
     _mark warn "ufw" "not installed"
   fi

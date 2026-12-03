@@ -89,6 +89,38 @@ selftest_run() {
   st_assert "compact key" "abc" "$(_json_field token <<<"$compact")"
   st_assert "missing key is empty" "" "$(_json_field nope <<<"$compact")"
 
+  st_sandbox "module contract (no side effects when sourced, all functions present)"
+  local libdir root; root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"; libdir="$root/scripts/lib"
+  local lib noise missing
+  for lib in common image credentials deploy infra actions menu doctor selftest; do
+    [ -f "$libdir/$lib.sh" ] || { ST_FAIL=$((ST_FAIL+1)); printf '  %s lib/%s.sh missing\n' "${C_RED}✗${C_RST}" "$lib"; continue; }
+    # 1) sourcing must print nothing (a stray top-level printf/return here once broke the menu)
+    noise="$(bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/$lib.sh'" 2>/dev/null)"
+    st_assert "lib/$lib.sh sources silently" "" "$noise"
+    # 2) its public functions must actually exist afterwards
+    missing=""
+    case "$lib" in
+      menu) for f in tty_dev ui_read ui_secret ask_confirm menu_render_text menu_select menu_run; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/menu.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      actions) for f in action_install action_update action_status action_logs action_database action_network action_token action_rollback action_containers action_edit_env action_uninstall install_cli_launcher; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/image.sh'; . '$libdir/credentials.sh'; . '$libdir/deploy.sh'; . '$libdir/infra.sh'; . '$libdir/actions.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      doctor) for f in action_doctor action_repair_compose; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/image.sh'; . '$libdir/credentials.sh'; . '$libdir/deploy.sh'; . '$libdir/actions.sh'; . '$libdir/doctor.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      credentials) for f in token_store token_load token_ask token_validate token_persist_if_missing token_forget credentials_summary; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/menu.sh'; . '$libdir/credentials.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      image) for f in docker_compose_ok detect_runtime pull_image install_compose_from_github compose_cmd; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/image.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      deploy) for f in config_get config_set resolve_images image_plan update_sources deployment_summary; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/menu.sh'; . '$libdir/credentials.sh'; . '$libdir/image.sh'; . '$libdir/deploy.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      common) for f in redact info ok err die banner require_root ask_confirm_pause; do
+              case "$f" in ask_confirm_pause) continue ;; esac
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+      infra) for f in install_host_prerequisites configure_ufw_safe write_nginx_site issue_certificate create_host_backup; do
+              bash -c "set -euo pipefail; . '$libdir/common.sh'; . '$libdir/image.sh'; . '$libdir/infra.sh'; type -t '$f' >/dev/null" 2>/dev/null || missing="$missing $f"; done ;;
+    esac
+    st_assert "lib/$lib.sh exposes its API" "clean" "${missing:-clean}"
+  done
+
   printf '\n%s\n' "${C_BLD}selftest${C_RST}: ${C_GRN}${ST_PASS} passed${C_RST}, ${C_RED}${ST_FAIL} failed${C_RST}"
   [ "$ST_FAIL" -eq 0 ]
 }

@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] — 2026-12-03
+The v0.5.0 console was unusable: it printed nothing and quit on Enter. Root cause found and fixed, and now impossible to ship silently.
+
+### Fixed
+- **Every menu function vanished at source time.** While adding a test hook, two lines (`if [ -n "${PORTFOLIO_UI_TTY:-}" ]; … return 0; fi`) landed **above** `tty_dev() {` and therefore executed while the file was being sourced: the `return 0` ended the sourcing of `lib/menu.sh` immediately, so `menu_render_text`, `menu_select`, `menu_run` … were never defined. The observed symptoms were exactly what the owner reported: only the banner appeared, Enter fell through to the outer shell, and dispatch failed with `menu_run: command not found`. The hook now lives inside `tty_dev()`.
+- **Hot redraw loop** (401 repaints) on arrow keys / stray bytes: `menu_read_key` treated EOF and unknown keys identically. Exit codes are now `0 = recognised`, `1 = stray byte (consume, do not repaint)`, `2 = EOF/no terminal (stop)`, plus a draw guard and a repaint flag so the screen is not rebuilt per keystroke.
+- **`lib/doctor.sh` and read-only actions could install Docker.** They called `require_runtime()`, which runs `apt-get`. New `detect_runtime()` performs discovery only; `doctor`, `status`, `logs`, `db`, `rollback`, `containers`, `edit`, `uninstall` and `create_host_backup` use it, and doctor now contains **zero** `run_as_root`/`require_runtime` references (asserted by selftest).
+- **`token_persist_if_missing()` did not exist** — the function landed in the wrong file during the v0.5.0 patching, so `ensure_sources` (step 3 of install) would have died with `command not found` under `set -e`. Implemented in `lib/credentials.sh` and covered by the new contract test.
+- **Non-interactive runs could block on a prompt**: `token_ask` now fails fast with instructions when there is no terminal and no `GH_TOKEN`.
+- **Sourcing order** was wrong (`menu` before `actions`), so dispatch referenced not-yet-loaded modules; the list is now `common → image → credentials → infra → deploy → actions → doctor → menu → selftest`.
+
+### Added
+- **Selftest module contract** (41 assertions total): every `scripts/lib/*.sh` must (a) print nothing when sourced, (b) expose its documented functions afterwards, (c) keep the doctor invariant of no privileged calls. The first version of this test caught the missing token function immediately.
+- **CI console session test**: a real menu loop is driven with scripted keystrokes (`PORTFOLIO_UI_TTY=/dev/fd/9`) and asserted to render, to contain no `command not found` / `syntax error` / `unbound variable`, and to stay below a repaint budget — the class of failure `bash -n` can never see.
+- `scripts/check-readme.sh` accepts fd paths so generated release notes can be linted directly.
+
 ## [0.5.0] — 2026-12-03
 The installer was rebuilt from the root as a modular tool with one guided flow, after four consecutive on-server failures that all traced back to my own assumptions (wrong image tag, no login, uninformative error text, a repair path that could reinstall Docker, and documented commands that were invalid bash).
 

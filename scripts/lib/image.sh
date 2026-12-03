@@ -99,6 +99,13 @@ resolve_docker_bin() {
   return 1
 }
 
+detect_runtime() {
+  # Read-only discovery: no apt, no install, no daemon start. Used by doctor/status/logs.
+  DOCKER_BIN="$(resolve_docker_bin || true)"
+  docker_compose_ok || true
+  [ -n "$DOCKER_BIN" ]
+}
+
 docker_daemon_ok() { local b; b="$(resolve_docker_bin)" || return 1; "$b" info >/dev/null 2>&1; }
 
 start_docker_daemon() {

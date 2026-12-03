@@ -34,7 +34,7 @@ extract_blocks() { # extract_blocks SOURCE_FILE OUTPUT_PREFIX
 }
 
 for f in "${FILES[@]}"; do
-  [ -f "$f" ] || continue
+  [ -r "$f" ] || { printf '\e[31m✗\e[m unreadable input: %s\n' "$f"; FAIL=1; continue; }
   base="$(basename "$f" | tr -c 'a-zA-Z0-9' '_')"
   extract_blocks "$f" "$base"
   for block in "$TMP/$base".*; do

@@ -80,15 +80,15 @@ ask_domain_and_tls() {
   local ans
   DOMAIN="$(read_state domain "")"
   if [ "${ASK_YES:-0}" -eq 1 ]; then DOMAIN="${DOMAIN:-}"; TLS="${TLS:-0}"; return 0; fi
-  printf '%s' "${C_CYL}Public domain (blank = IP only) [${DOMAIN:-none}]: ${C_RST}"; read -r ans
-  [ -n "$ans" ] && DOMAIN="$ans"
+  ui_read ans "Public domain (blank = IP only) [${DOMAIN:-none}]: " 0 ""
+  [ -n "${ans:-}" ] && DOMAIN="$ans"
   [ -n "$DOMAIN" ] && write_state domain "$DOMAIN"
   TLS=0
   if [ -n "$DOMAIN" ]; then
     printf '%s\n' "  1) HTTP only for now     2) HTTPS with Let's Encrypt     3) HTTPS with my own certificate"
-    printf '%s' "${C_CYL}Choose [1/2/3] (default 2): ${C_RST}"; read -r ans
+    ui_read ans "Choose [1/2/3] (default 2): " 0 "2"
     case "${ans:-2}" in
-      2) TLS=1; printf '%s' "Email for Let's Encrypt notices [admin@${DOMAIN}]: "; read -r SSL_EMAIL; SSL_EMAIL="${SSL_EMAIL:-admin@${DOMAIN}}";
+      2) TLS=1; ui_read SSL_EMAIL "Email for Let's Encrypt notices [admin@${DOMAIN}]: " 0 ""; SSL_EMAIL="${SSL_EMAIL:-admin@${DOMAIN}}";
          [ -n "${SSL_EMAIL:-}" ] && write_state ssl_email "$SSL_EMAIL" ;;
       3) TLS=1; warn "Put your cert/key under /etc/letsencrypt/live/${DOMAIN}/ then choose 'Domain and HTTPS' from the menu."; ;;
       *) TLS=0 ;;
@@ -109,14 +109,13 @@ prompt_admin_account() {
   fi
   local user email pass pass2
   printf '%s\n' "${C_CYL}Administrator account (created automatically on first boot).${C_RST}"
-  printf '%s' "  username [admin]: "; read -r user; user="${user:-admin}"
-  printf '%s' "  email    [admin@example.com]: "; read -r email; email="${email:-admin@example.com}"
+  ui_read user "  username [admin]: " 0 "admin"
+  ui_read email "  email    [admin@example.com]: " 0 "admin@example.com"
   while :; do
-    if ! IFS= read -r -s -p "  password [Enter = skip, use the web setup form]: " pass; then echo; fi
-    echo
+    ui_secret pass "  password [Enter = skip, use the web setup form]: " || pass=""
     [ -z "$pass" ] && { warn "Skipped. Until you claim it, /admin/login shows the first-run setup form to anyone who reaches the site."; return 0; }
     if [ "${#pass}" -lt 12 ]; then warn "Use at least 12 characters."; continue; fi
-    IFS= read -r -s -p "  repeat password: " pass2; echo
+    ui_secret pass2 "  repeat password: " || pass2=""
     [ "$pass" = "$pass2" ] && break
     warn "Passwords did not match, try again."
   done
@@ -145,7 +144,8 @@ action_update() {
 }
 
 action_status() {
-  require_runtime || return 1
+  # read-only: must never install or start anything
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   printf '%s\n' "${C_BLD}Containers${C_RST}"
   compose_cmd ps 2>&1 | sed 's/^/  /'
   printf '\n%s\n' "${C_BLD}Endpoints${C_RST}"
@@ -164,11 +164,12 @@ action_status() {
 }
 
 action_logs() {
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   local sub
   printf '%s\n' "  1) application (follow)   2) application (last 80)   3) nginx access/error"
   printf '%s\n' "  4) installer log          5) redis"
-  printf '%s' "${C_CYL}Pick [1-5]: ${C_RST}"; read -r sub
-  require_runtime || return 1
+  ui_read sub "Pick from the list above: " 0 ""
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   case "$sub" in
     1) compose_cmd logs -f --tail=80 app ;;
     2) compose_cmd logs --tail=80 app | sed 's/^/  /' ;;
@@ -183,18 +184,18 @@ action_database() {
   local sub
   printf '%s\n' "  1) create backup (WAL-safe)  2) list backups       3) integrity check"
   printf '%s\n' "  4) restore from a backup     5) table row counts"
-  printf '%s' "${C_CYL}Pick [1-5]: ${C_RST}"; read -r sub
+  ui_read sub "${C_CYL}Pick [1-5]: ${C_RST}" 0 ""
   case "$sub" in
     1) create_host_backup && ls -1 "$BACKUP_DIR" | tail -n 5 ;;
     2) ls -lh "$BACKUP_DIR" 2>/dev/null | tail -n 12 ;;
-    3) require_runtime && compose_cmd exec -T app node -e '
+    3) detect_runtime && compose_cmd exec -T app node -e '
         const{PrismaClient}=require("@prisma/client");const p=new PrismaClient();
         p.$queryRawUnsafe("PRAGMA integrity_check;").then(r=>{console.log("integrity:",JSON.stringify(r));return p.$disconnect()}).catch(async e=>{console.error(String(e));await p.$disconnect();process.exit(1)})' ;;
-    4) local f; printf '%s' "archive path: "; read -r f; [ -f "$f" ] || { err "not found"; return 1; }
+    4) local f; ui_read f "archive path: " 0 ""; [ -f "$f" ] || { err "not found"; return 1; }
        ask_confirm "Stop the app and restore ${f}?" N || return 0
        ensure_secrets; compose_cmd stop app || true
        bash "$INSTALL_DIR/scripts/restore-test.sh" "$f" || warn "restore script reported a problem" ;;
-    5) require_runtime && compose_cmd exec -T app node -e '
+    5) detect_runtime && compose_cmd exec -T app node -e '
         const{PrismaClient}=require("@prisma/client");const p=new PrismaClient();
         (async()=>{for(const t of ["admin_users","pages","projects","media_assets","consultation_requests","audit_events","admin_sessions","rate_limit_buckets"]){
           try{const c=await p.$queryRawUnsafe("SELECT COUNT(*) AS n FROM "+t);console.log("  "+t+": "+(c[0]?.n ?? c[0]?.COUNT ?? "?"))}catch(e){console.log("  "+t+": n/a")}}
@@ -207,11 +208,11 @@ action_network() {
   local sub
   printf '%s\n' "  1) change domain / re-apply nginx      2) issue or renew TLS (Let's Encrypt)"
   printf '%s\n' "  3) firewall status and rules           4) verify DNS points here"
-  printf '%s' "${C_CYL}Pick [1-4]: ${C_RST}"; read -r sub
+  ui_read sub "Pick from the list above: " 0 ""
   case "$sub" in
     1) DOMAIN=""; ask_domain_and_tls; write_nginx_site "${DOMAIN:-_}" "${TLS:-0}"
        [ "${TLS:-0}" = 1 ] && issue_certificate "$DOMAIN" "${SSL_EMAIL:-admin@${DOMAIN}}" ;;
-    2) local d; d="$(read_state domain)"; [ -n "$d" ] || { printf "domain: "; read -r d; }
+    2) local d; d="$(read_state domain)"; [ -n "$d" ] || ui_read d "domain: " 0 "" 
        local e; e="$(read_state ssl_email "admin@${d}")"; issue_certificate "$d" "$e" ;;
     3) run_as_root ufw status verbose 2>/dev/null | head -n 20; ss -Htlnp 2>/dev/null | awk '{print "  "$4}' | head -n 10 ;;
     4) local d; d="$(read_state domain)"; [ -n "$d" ] || { err "no domain recorded"; return 1; }
@@ -227,11 +228,10 @@ action_token() {
   printf '%s\n' "  Current: $(credentials_summary)"
   printf '%s\n' "  1) replace the stored token        2) verify it again"
   printf '%s\n' "  3) remove it from this server      4) cancel"
-  local sub; printf '%s' "${C_CYL}Pick [1-4]: ${C_RST}"; read -r sub
+  local sub; ui_read sub "${C_CYL}Pick [1-4]: ${C_RST}" 0 ""
   case "$sub" in
     1) local t
-       if ! IFS= read -r -s -e -p "New token (hidden): " t; then echo; fi
-       echo
+       ui_secret t "New token (hidden): " || t=""
        [ -n "$t" ] || { warn "Empty, nothing changed."; return 0; }
        if token_validate "$t"; then token_store "$t"; ok "Replaced."; else err "Rejected; the old token is untouched."; fi ;;
     2) local t; t="$(token_load || true)"; [ -n "$t" ] || { err "No token to verify."; return 1; }
@@ -242,11 +242,11 @@ action_token() {
 }
 
 action_rollback() {
-  require_runtime || return 1
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   local list; list="$("$DOCKER_BIN" images --format '{{.Repository}}:{{.Tag}} {{.ID}} {{.CreatedSince}}' | grep -E 'aistudio-myportfolio|portfolio-app' | head -n 6)"
   [ -n "$list" ] || { err "No local application images found."; return 1; }
   printf '%s\n' "Available images:"; printf '  %s\n' $list
-  printf '%s' "Type the full repo:tag to roll back to: "; read -r pick
+  ui_read pick "Type the full repo:tag to roll back to: " 0 "" 
   [ -n "$pick" ] || { info "Cancelled."; return 0; }
   "$DOCKER_BIN" image inspect "$pick" >/dev/null 2>&1 || { err "Unknown image $pick"; return 1; }
   config_set PORTFOLIO_IMAGE "$pick"
@@ -257,8 +257,8 @@ action_rollback() {
 action_containers() {
   local sub
   printf '%s\n' "  1) restart   2) stop   3) start   4) shell in the app container   5) prune old images"
-  printf '%s' "${C_CYL}Pick [1-5]: ${C_RST}"; read -r sub
-  require_runtime || return 1
+  ui_read sub "${C_CYL}Pick [1-5]: ${C_RST}" 0 ""
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   case "$sub" in
     1) compose_cmd restart && wait_for_ready ;;
     2) compose_cmd stop ;;
@@ -274,12 +274,12 @@ action_edit_env() {
   [ -f "$ENV_FILE" ] || ensure_secrets
   printf '%s\n' "Editing $ENV_FILE (mode $(stat -c '%a' "$ENV_FILE" 2>/dev/null))"
   "$ed" "$ENV_FILE" || { warn "editor failed"; return 1; }
-  require_runtime || return 1
+  detect_runtime || { err "Docker is not available; run Install first."; return 1; }
   ask_confirm "Apply the new settings now (recreate containers)?" Y && { compose_cmd up -d --no-build; wait_for_ready; }
 }
 
 action_uninstall() {
-  require_runtime || return 1
+  detect_runtime || { err "Docker is not available; nothing to remove."; return 1; }
   printf '%s\n' "${C_RED}This removes containers, the nginx site and (optionally) ALL data.${C_RST}"
   ask_confirm "First create a final backup?" Y && create_host_backup
   ask_confirm "Stop and remove the containers?" N || return 0
