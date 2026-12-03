@@ -49,6 +49,19 @@ jobs:
           bash scripts/ubuntu.sh --version
           bash scripts/ubuntu.sh --help
 
+      - name: Verify version consistency (package.json == installer marker)
+        run: |
+          # CI derives the image tag and the GitHub Release from package.json, while the
+          # server sees SCRIPT_VERSION. When they drift, a commit publishes an image under
+          # the previous version (happened at 5f62ada), so make it a hard gate.
+          set -euo pipefail
+          PKG="$(node -p "require('./package.json').version")"
+          MARKER="$(sed -n 's/^# portfolio-deploy-version: //p' scripts/ubuntu.sh | head -n1)"
+          SCRIPTVAR="$(sed -n 's/^SCRIPT_VERSION="\(.*\)"$/\1/p' scripts/ubuntu.sh | head -n1)"
+          echo "package.json=$PKG  marker=$MARKER  SCRIPT_VERSION=$SCRIPTVAR"
+          [ "$PKG" = "$MARKER" ] || { echo "::error::scripts/ubuntu.sh header ($MARKER) != package.json ($PKG)"; exit 1; }
+          [ "$PKG" = "$SCRIPTVAR" ] || { echo "::error::SCRIPT_VERSION ($SCRIPTVAR) != package.json ($PKG)"; exit 1; }
+
       - name: Lint every documented command (README + generated release notes)
         run: |
           # Docs are not compiled: a wrong `read` form or a raw URL without an Authorization
