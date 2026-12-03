@@ -6,79 +6,48 @@ Port `3000` is **never** exposed publicly to the internet in production: contain
 
 ---
 
-## Ubuntu Server Deployment — One Command (Private GitHub Repo + `portfolio-deploy`)
+## Ubuntu Server Deployment — two steps, as root
 
-Works on a fresh Ubuntu `22.04` / `24.04` VPS. Point your domain `A` record at the server first.
-Everything below is done by the script: Docker, the image, Nginx, SSL, firewall, backups,
-initial admin. No manual `docker login`, no hand-edited `.env`.
+Written for Ubuntu `22.04` / `24.04` (run the commands as `root`). Point your domain `A` record at the server first.
+The script then does everything: Docker, image, Nginx, SSL, firewall, backups, first admin.
 
-### The command
-
-This repository is **private**, so `raw.githubusercontent.com` answers **404** (GitHub hides
-private files instead of returning 401). Every bootstrap must therefore send a token — exactly
-one token, reused later for `git clone` and `docker login ghcr.io`:
+### 1. Create a deploy key and add it to the repository
 
 ```bash
-read -rs "GH?GitHub token (Contents: Read-only + Packages: Read): " && echo
-curl -fsSL -H "Authorization: Bearer $GH" \
-  https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/ubuntu.sh \
-  -o /tmp/pd.sh && sudo bash /tmp/pd.sh install --token "$GH"; unset GH
+ssh-keygen -t ed25519 -C "portfolio-deploy" -f /root/.ssh/github_portfolio -N ""
+cat /root/.ssh/github_portfolio.pub
 ```
 
-<details>
-<summary>Alternative: clone the repo instead of downloading one file</summary>
+Copy the printed line, then open **`MASolutionExpert/aiStudio-Myportfolio` → Settings →
+Deploy keys → Add deploy key**, paste it, keep **“Allow write access” OFF**, click **Add key**.
+
+### 2. Clone and install (one command)
 
 ```bash
-read -rs "GH?GitHub token (Contents: Read-only + Packages: Read): " && echo
-sudo git -c credential.helper= -c "credential.helper=!f(){ echo username=x-access-token; echo password=\"$GH\"; };f" \
-  clone --depth 1 https://github.com/MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio
-cd /opt/portfolio && sudo bash scripts/ubuntu.sh install --token "$GH"; unset GH
+GIT_SSH_COMMAND="ssh -i /root/.ssh/github_portfolio -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio && cd /opt/portfolio && bash scripts/ubuntu.sh install
 ```
-The helper is passed with `-c`, so the token is never written to `.git/config`.
 
-Already installed? Upgrade with:
+The wizard then asks a few questions — public domain (or blank for IP only), SSL mode and the
+Let's Encrypt e-mail, then the admin username, e-mail and password. Everything else is automatic.
+Re-running the same command later upgrades the app; `bash /opt/portfolio/scripts/ubuntu.sh` opens
+the menu.
+
+### Optional, faster: pull the prebuilt image instead of building it
+
+A deploy key can read the repository but not GitHub Packages, so step 2 builds the image on the
+server (a few minutes). To pull the finished image from GHCR instead, add a token with
+**Packages: Read** (classic PAT with `read:packages`, or a fine-grained token) to the same command:
 
 ```bash
-sudo portfolio-deploy update      # pulls the newest image built from main
-sudo portfolio-deploy doctor      # read-only report if anything fails
+cd /opt/portfolio && bash scripts/ubuntu.sh install --token PASTE_YOUR_TOKEN_HERE
 ```
 
-### The one thing you provide: a GitHub token
-
-The repository is private and so is the container image, so the installer needs one token.
-It uses it for **both** the git clone and `docker login ghcr.io` — you are never asked twice.
-
-Create it at **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens**,
-scoped to `aiStudio-Myportfolio` only, with:
-
-| Permission | Why |
-|---|---|
-| **Contents: Read-only** | clone the repo |
-| **Packages: Read** | pull `ghcr.io/massolutionexpert/aistudio-myportfolio` |
-
-A classic PAT with `repo` + `read:packages` works identically. You can also `export GH_TOKEN=...`
-before running the command so it is never typed, or pass an SSH deploy key instead — in that case
-there is no package token, so the script automatically **builds the image on the server** instead
-(slower, still zero manual steps; use `MODE=build`).
-
-<details>
-<summary>Option A — SSH deploy key only (image is built on the server)</summary>
+Already installed? Then just:
 
 ```bash
-ssh-keygen -t ed25519 -C "ubuntu-portfolio-deploy" -f ~/.ssh/github_portfolio -N ""
-cat <<'EOF' >> ~/.ssh/config
-Host github.com
-  HostName github.com
-  User git
-  IdentityFile ~/.ssh/github_portfolio
-  IdentitiesOnly yes
-EOF
-chmod 600 ~/.ssh/config
-cat ~/.ssh/github_portfolio.pub        # add as a read-only Deploy key in GitHub
-git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio
-cd /opt/portfolio && sudo bash scripts/ubuntu.sh install
+portfolio-deploy update      # pulls :latest, or rebuilds if no registry access
+portfolio-deploy doctor      # read-only report when something looks wrong
 ```
-</details>
 
 ### Why Docker Hub never appears in this flow
 

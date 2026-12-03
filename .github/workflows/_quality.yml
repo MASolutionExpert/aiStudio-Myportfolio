@@ -40,15 +40,23 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Validate shell installers (syntax only)
+      - name: Validate installer scripts (syntax + CLI)
         run: |
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
-          bash scripts/release-notes.sh v0.0.0-test-placeholder ghcr.io/example/x:v0.0.0-test-placeholder >/dev/null
           bash -n scripts/ubuntu.sh
           bash scripts/ubuntu.sh --version
           bash scripts/ubuntu.sh --help
+
+      - name: Lint every documented command (README + generated release notes)
+        run: |
+          # Docs are not compiled: a wrong `read` form or a raw URL without an Authorization
+          # header only fails on the owner's server, so validate the wording in CI.
+          chmod +x scripts/check-readme.sh scripts/release-notes.sh
+          bash scripts/check-readme.sh README.md
+          bash scripts/release-notes.sh v9.9.9-qa ghcr.io/o/r:v9.9.9-qa o/r deadbeef > /tmp/notes.md
+          bash scripts/check-readme.sh /tmp/notes.md
 
       - name: Validate Compose manifest resolves without Docker Hub
         env:

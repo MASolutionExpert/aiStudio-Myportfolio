@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.7
+# portfolio-deploy-version: 0.4.8
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 # Never leave a token-bearing helper behind if the run is interrupted.
 trap 'remove_askpass_helper 2>/dev/null || true' EXIT
 
-SCRIPT_VERSION="0.4.7"
+SCRIPT_VERSION="0.4.8"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"
