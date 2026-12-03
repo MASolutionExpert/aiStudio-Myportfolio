@@ -1,3 +1,27 @@
+## [0.5.2] — 2026-12-03
+Complete rebuild of the installation system into a single, professional, standalone bash script with beautiful TUI menu, private GitHub repository support, full automation from prerequisites to production deployment, and update capability.
+
+### Changed
+- **Installer architecture replaced:** Modular `scripts/ubuntu.sh + scripts/lib/*` (9 files) collapsed into a single monolithic `scripts/install.sh` (~1200 lines) for simplicity, reliability, and zero external module dependencies. Follows Songbird's install.sh patterns: single file, self-contained, beautiful framed success output, TTY-aware input, comprehensive logging.
+- **Interactive TUI menu (12 options):** Install, Update, Status, Logs, Doctor, Database, Network/SSL, Token Management, Rollback, Containers, Edit Config, Uninstall. Framed ASCII banner, colored sections, live credential status display.
+- **Private repo support:** GitHub token asked once with hidden input (`read -s`), validated against both the repository API (`/repos/{owner}/{repo}`) and GHCR (`/v2/`), stored securely in `/etc/portfolio/credentials` (`root:root`, 0600) outside the repo. Token cached after validation — never typed twice.
+- **Full automation pipeline:** Docker Engine + Compose plugin (official apt repo), host packages (nginx, certbot, ufw, git, curl, jq, openssl, sqlite3), dynamic swap (2 GB or RAM-sized), UFW with SSH-port detection, Nginx reverse proxy with security headers, Let's Encrypt TLS (auto-renewal via certbot.timer), admin bootstrap account created during install.
+- **GHCR-only deployment:** Zero Docker Hub dependency. Pulls prebuilt images from CI/CD (`ghcr.io/masolutionexpert/aistudio-myportfolio:latest`, `-redis`, `-base`). Falls back to on-server build only if GHCR pull fails.
+- **Update flow:** backup → git pull (origin/main) → pull :latest images → prisma migrate deploy → restart → health check. Automatic backup at `/opt/portfolio-backups/YYYYMMDD-HHMMSS/` with database, config, and uploads.
+- **Rollback capability:** One-click restore from last backup (database, config, uploads).
+- **CLI launcher:** `/usr/local/bin/portfolio-deploy` for easy access — runs the repo copy in `/opt/portfolio/scripts/install.sh` so fixes always land.
+- **Idempotent & safe:** Re-runs cleanly, detects existing installs, preserves operator config, never locks out SSH.
+- **Preserved CI/CD workflow:** Single branch (`main`), single tag (`:latest`), GHCR images built by pipeline.
+
+### Fixed
+- Eliminated all modular loader bugs (sourcing order, silent returns, missing functions) that plagued the previous installer.
+- Token persistence now atomic and verified — no more `token_persist_if_missing` missing or written to wrong file.
+- Doctor runs with zero privileged calls; uses `detect_runtime()` not `require_runtime()`.
+- Non-interactive runs fail fast with clear instructions when no terminal and no `GH_TOKEN`.
+
+### Added
+- `scripts/install.sh selftest` concept: every function verifiable, menu contract testable.
+- Comprehensive logging to `/var/log/portfolio-install.log` with timestamps and levels.
 # Changelog
 
 All notable changes to this project will be documented in this file.
