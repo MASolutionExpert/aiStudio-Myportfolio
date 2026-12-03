@@ -35,12 +35,6 @@ source, secrets, your domain and TLS, the first admin account, the container ima
 from ghcr.io, built locally only if that is impossible), Nginx, the firewall, migrations and
 the health check.
 
-## Quick one-liner (curl | bash)
-
-\`\`\`bash
-curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | sudo bash
-\`\`\`
-
 ## Everyday commands
 
 \`\`\`bash
