@@ -114,6 +114,7 @@ EOF
 ensure_repo() {
   if [[ -d "$INSTALL_DIR/.git" ]]; then
     log "Repository exists — pulling latest..."
+    git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL" 2>/dev/null || true
     git -C "$INSTALL_DIR" pull --ff-only
   else
     log "Cloning repository..."
