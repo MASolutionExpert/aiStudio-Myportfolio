@@ -36,12 +36,6 @@ It prompts for the token with hidden input, downloads the app, and opens the con
 sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token: " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/MASolutionExpert/aiStudio-Myportfolio/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="$GH_TOKEN" bash /opt/portfolio/scripts/install.sh; unset GH_TOKEN
 ```
 
-### Quick one-liner (curl | bash)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash
-```
-
 ### Step 3 — pick “Install”, answer five questions
 
 The console asks only for things it cannot know:
