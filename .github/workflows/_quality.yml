@@ -1,8 +1,7 @@
 name: '_Reused: Quality Gate'
 
-# Single definition of "is this code good enough to ship", called by ci.yml,
-# prerelease.yml and release.yml. Previously each workflow duplicated its own copy of
-# these steps, so a gate could drift between QA and production without anyone noticing.
+# Single definition of "is this code good enough to ship", called by ci.yml.
+# All gates run in one job so a failure stops immediately (no hidden parallel drift).
 
 on:
   workflow_call:
@@ -53,13 +52,15 @@ jobs:
           bash scripts/install.sh selftest
 
       - name: Console session smoke test (drives the real menu loop)
+        env:
+          PORTFOLIO_ALLOW_UNPRIVILEGED: 'true'
         run: |
           # A menu whose functions silently vanished from a truncated source, and a hot redraw
           # loop on stray key bytes, both reached the owner's server. bash -n cannot see either,
           # so run an actual session with scripted keystrokes and assert sane behaviour.
           set -uo pipefail
           printf '2\n4\nq\n' > /tmp/console-keys     # Status(read-only), Doctor, then quit
-          PORTFOLIO_ALLOW_UNPRIVILEGED=1 LOG_FILE=/tmp/portfolio.log INSTALL_DIR=/tmp/no-installyet \
+          INSTALL_DIR=/tmp/no-installyet \
             bash -c 'PORTFOLIO_UI_TTY=/dev/fd/9 bash scripts/install.sh' 9</tmp/console-keys \
               >/tmp/console.log 2>&1 </dev/null || true
           echo "--- last console lines ---"; tail -n 20 /tmp/console.log

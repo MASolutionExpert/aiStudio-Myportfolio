@@ -220,6 +220,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Publish rolling release for this version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
