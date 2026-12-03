@@ -36,6 +36,14 @@ else
 fi
 CREDENTIALS_FILE="$INSTALL_DIR/.credentials"  # Kept for backwards compat, not used for tokens
 
+# One-liner installer mode (curl | bash)
+# Usage: curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
+ONE_LINER_MODE="${ONE_LINER:-false}"
+if [[ "${1:-}" == "--one-liner" ]]; then
+    ONE_LINER_MODE="true"
+    shift
+fi
+
 # =====================
 # LOGGING
 # =====================
@@ -127,6 +135,93 @@ confirm() {
     fi
     
     [[ "$input" =~ ^[Yy]$ ]]
+}
+
+# =====================
+# ONE-LINER DOWNLOAD (curl | bash mode)
+# =====================
+download_and_extract_repo() {
+    log_info "Downloading repository from GitHub..."
+    
+    local api_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/tarball/refs/heads/main"
+    local temp_dir
+    temp_dir=$(mktemp -d)
+    
+    # Public repo - no auth needed
+    if curl -fsSL "$api_url" | tar -xz --strip-components=1 -C "$temp_dir"; then
+        log_info "Repository downloaded to $temp_dir"
+        echo "$temp_dir"
+        return 0
+    else
+        log_error "Failed to download repository from GitHub"
+        rm -rf "$temp_dir"
+        return 1
+    fi
+}
+
+run_one_liner_install() {
+    log_info "=== One-liner Installation Mode ==="
+    
+    require_root
+    check_ubuntu
+    
+    # Download repo to temp location
+    local temp_repo
+    temp_repo=$(download_and_extract_repo) || exit 1
+    
+    # Run the installer from the downloaded repo
+    cd "$temp_repo"
+    INSTALL_DIR="$temp_repo"
+    CREDENTIALS_FILE="$INSTALL_DIR/.credentials"
+    
+    # Get minimal config non-interactively if possible
+    local domain="${DOMAIN:-}"
+    local email="${SSL_EMAIL:-}"
+    local admin_email="${ADMIN_EMAIL:-admin@example.com}"
+    local admin_password="${ADMIN_PASSWORD:-}"
+    
+    if [[ -z "$domain" ]]; then
+        log_warn "No DOMAIN provided, using IP/localhost. Set DOMAIN env var for production."
+    fi
+    
+    if [[ -z "$admin_password" ]]; then
+        admin_password=$(openssl rand -base64 16)
+        log_info "Generated admin password: $admin_password"
+    fi
+    
+    # System preparation
+    install_docker
+    install_compose
+    setup_swap
+    install_packages
+    configure_ufw
+    
+    # Deployment
+    setup_environment
+    create_docker_compose
+    setup_nginx
+    deploy_containers
+    run_migrations
+    create_admin_user
+    setup_ssl
+    health_check
+    
+    # Install CLI launcher
+    install_cli_launcher
+    
+    # Copy installer to final location
+    mkdir -p /opt/portfolio
+    cp -r "$temp_repo"/* /opt/portfolio/
+    cp -r "$temp_repo"/.[^.]* /opt/portfolio/ 2>/dev/null || true
+    
+    # Update INSTALL_DIR for final location
+    INSTALL_DIR="/opt/portfolio"
+    
+    # Final message
+    print_success
+    
+    log_info "Installation complete. You can now run: portfolio-deploy"
+    exit 0
 }
 
 # =====================
@@ -1096,6 +1191,10 @@ menu_uninstall() {
 main() {
     # Handle command line arguments
     case "${1:-}" in
+        --one-liner)
+            run_one_liner_install
+            return
+            ;;
         install)
             menu_install
             return
@@ -1140,17 +1239,27 @@ Portfolio CMS Professional Installer v1.0.0
 Usage: portfolio-deploy [command]
 
 Commands:
-  install       Run full installation (interactive)
-  update        Update to latest version
-  status        Show deployment status
-  logs [svc]    View logs (default: app)
-  doctor        Run diagnostics
-  backup        Create backup
-  rollback      Restore from last backup
-  uninstall     Remove everything
-  help          Show this help
+  install           Run full installation (interactive)
+  update            Update to latest version
+  status            Show deployment status
+  logs [svc]        View logs (default: app)
+  doctor            Run diagnostics
+  backup            Create backup
+  rollback          Restore from last backup
+  uninstall         Remove everything
+  --one-liner       Non-interactive install (for curl | bash)
+  help              Show this help
 
 Run without arguments for interactive menu.
+
+One-liner (public repo):
+  curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
+
+Environment variables for one-liner:
+  DOMAIN          Domain name (optional)
+  SSL_EMAIL       Let's Encrypt email (optional)
+  ADMIN_EMAIL     Admin email (default: admin@example.com)
+  ADMIN_PASSWORD  Admin password (auto-generated if empty)
 EOF
             return
             ;;

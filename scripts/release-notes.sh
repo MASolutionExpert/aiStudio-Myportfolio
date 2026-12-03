@@ -22,18 +22,32 @@ Commit \`${SHA:0:7}\` · image \`ghcr.io/${SLUG}:latest\` (also \`${TAG}\`)
 
 ## Install on a fresh Ubuntu 22.04 / 24.04 server
 
-Paste this **single line** as root. It asks for your GitHub token with hidden input (the
-token never appears in the command, in shell history values, or in any log), downloads the
-release, and opens the deploy console.
+Repository and GHCR packages are **public** — no token required.
+
+### Quick one-liner (non-interactive)
 
 \`\`\`bash
-sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token (Contents:Read + Packages:Read): " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer \$GH_TOKEN" https://api.github.com/repos/${REPO}/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="\$GH_TOKEN" bash /opt/portfolio/scripts/install.sh; unset GH_TOKEN
+# public-repo-ok
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
 \`\`\`
 
-Choose **1** (Install). The console then does, in order: host packages, Docker + Compose,
-source, secrets, your domain and TLS, the first admin account, the container image (pulled
-from ghcr.io, built locally only if that is impossible), Nginx, the firewall, migrations and
-the health check.
+Optional environment variables:
+
+\`\`\`bash
+# public-repo-ok
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo DOMAIN=example.com SSL_EMAIL=admin@example.com ADMIN_PASSWORD=yourpassword bash -s -- --one-liner
+\`\`\`
+
+### Interactive install (recommended for first time)
+
+\`\`\`bash
+git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
+cd aiStudio-Myportfolio
+sudo bash scripts/install.sh install
+\`\`\`
+
+Pick **1** (Install). The console asks for domain, email, admin account, then does everything:
+host packages, Docker + Compose, source, secrets, domain and TLS, admin account, container image (pulled from ghcr.io), Nginx, firewall, migrations and health check.
 
 ## Everyday commands
 
@@ -43,16 +57,8 @@ sudo portfolio-deploy update           # backup, git pull, pull :latest, migrate
 sudo portfolio-deploy doctor           # read-only diagnostics report
 sudo portfolio-deploy status           # containers, endpoints, versions
 sudo portfolio-deploy logs             # application / nginx / installer
-sudo portfolio-deploy token            # inspect, replace or remove the stored token
 sudo portfolio-deploy uninstall        # remove everything
 \`\`\`
-
-## Where the token lives
-
-\`/etc/portfolio/credentials\`, owned by \`root\`, mode \`0600\`, outside the repository so a git
-operation can never copy it into an image or a working tree. It is verified twice before being
-saved (repository read access and a ghcr.io pull credential) and it is never echoed, logged, or
-placed in a git remote URL. \`portfolio-deploy token\` lets you replace or shred it.
 
 ## Changelog
 MD

@@ -55,10 +55,15 @@ for f in "${FILES[@]}"; do
       FAIL=1
     fi
     # R3: private repos need an Authorization header on raw.githubusercontent URLs.
+    # Skip if block contains '# public-repo-ok' marker for public repositories.
     if grep -q 'raw.githubusercontent.com' "$block" && ! grep -q 'Authorization' "$block"; then
-      printf '\e[31m✗\e[0m %s : raw.githubusercontent.com without an Authorization header (private repo -> 404)\n' "$f"
-      grep -n 'raw.githubusercontent.com' "$block" | sed 's/^/   | /'
-      FAIL=1
+      if grep -q '# public-repo-ok' "$block"; then
+        : # OK: public repo, no auth needed
+      else
+        printf '\e[31m✗\e[0m %s : raw.githubusercontent.com without an Authorization header (private repo -> 404)\n' "$f"
+        grep -n 'raw.githubusercontent.com' "$block" | sed 's/^/   | /'
+        FAIL=1
+      fi
     fi
     # R4: never document a credential-bearing clone URL (it persists in .git/config).
     if grep -nE 'https://[A-Za-z0-9_.-]+:[^ ]*@' "$block" >/dev/null 2>&1; then
