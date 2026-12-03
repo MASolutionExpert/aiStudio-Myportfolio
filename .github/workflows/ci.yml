@@ -229,21 +229,8 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#v}"
           NOTES="$(mktemp)"
-          {
-            echo "## ${TAG}"
-            echo
-            echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Pullable image: \`ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):latest\`"
-            echo "- Versioned image: \`${IMAGE}\`"
-            echo
-            echo "Install / upgrade on Ubuntu:"
-            echo '```bash'
-            echo 'curl -fsSL https://raw.githubusercontent.com/'"${GITHUB_REPOSITORY}"'/main/scripts/ubuntu.sh -o /tmp/pd.sh'
-            echo 'sudo bash /tmp/pd.sh install      # or: sudo portfolio-deploy update'
-            echo '```'
-            echo
-            sed -n "/^## \[${VERSION}\]/,/^## \[/p" CHANGELOG.md | sed '1d;$d' | head -n 160
-          } > "$NOTES"
+          # Notes come from scripts/release-notes.sh so the markdown never fights YAML quoting.
+          bash scripts/release-notes.sh "$TAG" "$IMAGE" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$NOTES"
           git tag -f "$TAG" >/dev/null 2>&1
           git push -f origin "refs/tags/$TAG" >/dev/null 2>&1 || true
           if gh release view "$TAG" >/dev/null 2>&1; then

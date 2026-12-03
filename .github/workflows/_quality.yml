@@ -45,6 +45,7 @@ jobs:
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
+          bash scripts/release-notes.sh v0.0.0-test-placeholder ghcr.io/example/x:v0.0.0-test-placeholder >/dev/null
           bash -n scripts/ubuntu.sh
           bash scripts/ubuntu.sh --version
           bash scripts/ubuntu.sh --help

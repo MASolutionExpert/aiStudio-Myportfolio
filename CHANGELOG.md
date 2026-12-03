@@ -14,6 +14,8 @@ Rebuilt around the owner's requirement: **one branch (`main`), one script, one i
 - `PULL_TIMEOUT` raised to 600s and every pull is bounded by `timeout`, so a stalled registry connection fails with a message instead of hanging the installer.
 
 ### Changed
+- **Bootstrap download now documents the required token.** The repository is private, so `raw.githubusercontent.com` returns **404** (GitHub hides private files rather than answering 401); the README one-liner was missing the `Authorization: Bearer` header and failed with `curl: (22) ... 404`. Fixed in README, in the release notes, and in `scripts/release-notes.sh`.
+- **`scripts/release-notes.sh`** generates GitHub Release notes (with the exact install command) so the markdown no longer lives inside YAML block scalars, where an unindented heredoc terminator broke `bash -n`.
 - **Single branch and single pipeline.** `develop`, `prerelease.yml` and `release.yml` are gone; `.github/workflows/ci.yml` is now the entire pipeline: quality gate -> mirror `redis`/`node` into GHCR -> build & push `:latest`/`:vX.Y.Z`/`:sha-<commit>` -> boot the pushed image and assert `/api/readyz` -> rolling GitHub Release. AGENTS §4/§5 and the README deployment chapter rewritten to this contract; the registry probe in `doctor` is explicitly advisory and retried.
 - **Default image tag fixed to `:latest`.** The shipped installer requested `ghcr.io/…:stable`, a tag CI never publishes → exactly the `unauthorized` + `No such image` failure seen on the server.
 - Compose and `.env.example` defaults follow (`ghcr.io/…:latest`, `IMAGE_TAG`, `PULL_POLICY`); `RELEASE_CHANNEL`/channel vocabulary removed.

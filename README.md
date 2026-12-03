@@ -14,10 +14,27 @@ initial admin. No manual `docker login`, no hand-edited `.env`.
 
 ### The command
 
+This repository is **private**, so `raw.githubusercontent.com` answers **404** (GitHub hides
+private files instead of returning 401). Every bootstrap must therefore send a token — exactly
+one token, reused later for `git clone` and `docker login ghcr.io`:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/ubuntu.sh \
-  -o /tmp/pd.sh && sudo bash /tmp/pd.sh install
+read -rs "GH?GitHub token (Contents: Read-only + Packages: Read): " && echo
+curl -fsSL -H "Authorization: Bearer $GH" \
+  https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/ubuntu.sh \
+  -o /tmp/pd.sh && sudo bash /tmp/pd.sh install --token "$GH"; unset GH
 ```
+
+<details>
+<summary>Alternative: clone the repo instead of downloading one file</summary>
+
+```bash
+read -rs "GH?GitHub token (Contents: Read-only + Packages: Read): " && echo
+sudo git -c credential.helper= -c "credential.helper=!f(){ echo username=x-access-token; echo password=\"$GH\"; };f" \
+  clone --depth 1 https://github.com/MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio
+cd /opt/portfolio && sudo bash scripts/ubuntu.sh install --token "$GH"; unset GH
+```
+The helper is passed with `-c`, so the token is never written to `.git/config`.
 
 Already installed? Upgrade with:
 
