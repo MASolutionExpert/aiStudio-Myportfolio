@@ -32,15 +32,24 @@ Let's Encrypt e-mail, then the admin username, e-mail and password. Everything e
 Re-running the same command later upgrades the app; `bash /opt/portfolio/scripts/ubuntu.sh` opens
 the menu.
 
-### Optional, faster: pull the prebuilt image instead of building it
+### On networks where Docker Hub is blocked, one token is required
 
-A deploy key can read the repository but not GitHub Packages, so step 2 builds the image on the
-server (a few minutes). To pull the finished image from GHCR instead, add a token with
-**Packages: Read** (classic PAT with `read:packages`, or a fine-grained token) to the same command:
+Deploy keys can read the repository but **not** GitHub Packages, and if `registry-1.docker.io`
+answers 403 and `public.ecr.aws` times out, GHCR is the only reachable registry — so every base
+image (and the app image) must be authenticated. Give the installer a token with **Packages: Read**
+(classic PAT with `read:packages`, or a fine-grained token) once:
 
 ```bash
-cd /opt/portfolio && bash scripts/ubuntu.sh install --token PASTE_YOUR_TOKEN_HERE
+cd /opt/portfolio && bash scripts/ubuntu.sh login --token PASTE_YOUR_TOKEN_HERE
+cd /opt/portfolio && bash scripts/ubuntu.sh install
 ```
+
+`login` stores the credentials in `/opt/portfolio/.env` (mode 0600) and proves them with a real
+`docker login ghcr.io`; every later run needs no token. Prefer no token at all? Make the three
+packages public instead: your GitHub profile -> **Packages** -> `aistudio-myportfolio`,
+`aistudio-myportfolio-redis`, `aistudio-myportfolio-base` -> **Package settings** ->
+**Change visibility** -> Public. Note that the app image contains the application source, so this
+publishes it in practice.
 
 Already installed? Then just:
 
