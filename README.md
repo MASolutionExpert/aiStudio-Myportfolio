@@ -1,6 +1,6 @@
 # Mohammadreza Alborzi — Portfolio & Lightweight CMS
 
-Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — packaged for **private GitHub repository** deployment on **Ubuntu Server (`22.04` / `24.04`)** via the interactive **`portfolio-deploy`** console (`scripts/ubuntu.sh`).
+Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — packaged for **private GitHub repository** deployment on **Ubuntu Server (`22.04` / `24.04`)** via the interactive **`portfolio-deploy`** console (`scripts/install.sh`).
 
 Port `3000` is **never** exposed publicly to the internet in production: containers bind strictly to `127.0.0.1`, while **Nginx** + **Let's Encrypt SSL** (or your own TLS certificate) serve HTTPS cleanly on ports `80/443`.
 
@@ -33,7 +33,13 @@ A classic token with `repo` + `read:packages` works identically if you prefer.
 It prompts for the token with hidden input, downloads the app, and opens the console:
 
 ```bash
-sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token: " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/MASolutionExpert/aiStudio-Myportfolio/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="$GH_TOKEN" bash /opt/portfolio/scripts/ubuntu.sh; unset GH_TOKEN
+sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token: " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/MASolutionExpert/aiStudio-Myportfolio/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="$GH_TOKEN" bash /opt/portfolio/scripts/install.sh; unset GH_TOKEN
+```
+
+### Quick one-liner (curl | bash)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash
 ```
 
 ### Step 3 — pick “Install”, answer five questions
@@ -73,18 +79,18 @@ When it finishes you get a summary with the running image, commit, URL and the r
 ## Everyday operations
 
 ```bash
-sudo portfolio-deploy              # the console (13 items, arrow keys or number)
-sudo portfolio-deploy update       # backup → fetch → newest image → migrate → restart
+sudo portfolio-deploy              # the console (12 items, arrow keys or number)
+sudo portfolio-deploy update       # backup → git pull → pull :latest → migrate → restart
 sudo portfolio-deploy doctor       # read-only report: runtime, registries, auth, endpoints, nginx, TLS
 sudo portfolio-deploy status       # containers, endpoint codes, versions
 sudo portfolio-deploy logs         # application / nginx / installer logs
 sudo portfolio-deploy db           # backup, restore, PRAGMA integrity_check, row counts
 sudo portfolio-deploy net          # domain, TLS issue/renew, firewall, DNS-vs-IP check
 sudo portfolio-deploy token        # token status, replace, verify, remove
-sudo portfolio-deploy rollback     # switch back to a previously installed image
+sudo portfolio-deploy rollback     # restore from last backup
 sudo portfolio-deploy containers   # start / stop / restart / shell / prune
 sudo portfolio-deploy edit         # edit .env and re-apply
-sudo portfolio-deploy repair-compose   # repair compose only — never reinstalls Docker
+sudo portfolio-deploy uninstall    # remove everything
 ```
 
 ## Why Docker Hub is never required
@@ -112,16 +118,16 @@ Server default | `ghcr.io/massolutionexpert/aistudio-myportfolio:latest` | chang
 ## How the console is installed
 
 `install` writes a two-line launcher at `/usr/local/bin/portfolio-deploy` that executes
-`/opt/portfolio/scripts/ubuntu.sh`. There is only one copy of the installer on the machine, so
+`/opt/portfolio/scripts/install.sh`. There is only one copy of the installer on the machine, so
 `portfolio-deploy update` always runs the logic that is actually checked out — no stale copies,
 no version drift.
 
 Non-interactive use (CI, provisioners):
 
 ```bash
-sudo bash /opt/portfolio/scripts/ubuntu.sh install --non-interactive
-sudo bash /opt/portfolio/scripts/ubuntu.sh update
-sudo bash /opt/portfolio/scripts/ubuntu.sh doctor
+sudo bash /opt/portfolio/scripts/install.sh install
+sudo bash /opt/portfolio/scripts/install.sh update
+sudo bash /opt/portfolio/scripts/install.sh doctor
 ```
 
 ---

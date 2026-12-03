@@ -27,7 +27,7 @@ token never appears in the command, in shell history values, or in any log), dow
 release, and opens the deploy console.
 
 \`\`\`bash
-sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token (Contents:Read + Packages:Read): " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer \$GH_TOKEN" https://api.github.com/repos/${REPO}/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="\$GH_TOKEN" bash /opt/portfolio/scripts/ubuntu.sh; unset GH_TOKEN
+sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token (Contents:Read + Packages:Read): " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer \$GH_TOKEN" https://api.github.com/repos/${REPO}/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="\$GH_TOKEN" bash /opt/portfolio/scripts/install.sh; unset GH_TOKEN
 \`\`\`
 
 Choose **1** (Install). The console then does, in order: host packages, Docker + Compose,
@@ -35,16 +35,22 @@ source, secrets, your domain and TLS, the first admin account, the container ima
 from ghcr.io, built locally only if that is impossible), Nginx, the firewall, migrations and
 the health check.
 
+## Quick one-liner (curl | bash)
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | sudo bash
+\`\`\`
+
 ## Everyday commands
 
 \`\`\`bash
 sudo portfolio-deploy                  # the menu again
-sudo portfolio-deploy update           # backup, fetch, pull :latest, migrate, restart
+sudo portfolio-deploy update           # backup, git pull, pull :latest, migrate, restart
 sudo portfolio-deploy doctor           # read-only diagnostics report
 sudo portfolio-deploy status           # containers, endpoints, versions
 sudo portfolio-deploy logs             # application / nginx / installer
 sudo portfolio-deploy token            # inspect, replace or remove the stored token
-sudo portfolio-deploy repair-compose   # fix compose without touching Docker
+sudo portfolio-deploy uninstall        # remove everything
 \`\`\`
 
 ## Where the token lives
