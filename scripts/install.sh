@@ -16,8 +16,8 @@ NC='\033[0m'
 # =====================
 REPO_OWNER="MASolutionExpert"
 REPO_NAME="aiStudio-Myportfolio"
-INSTALL_DIR="/opt/portfolio"
-CREDENTIALS_FILE="/etc/portfolio/credentials"
+INSTALL_DIR=""
+CREDENTIALS_FILE=""
 COMPOSE_FILE="docker-compose.yml"
 ENV_FILE=".env"
 SERVICE_NAME="portfolio"
@@ -25,6 +25,16 @@ GHCR_REGISTRY="ghcr.io"
 GHCR_IMAGE="${GHCR_REGISTRY}/${REPO_OWNER,,}/${REPO_NAME,,}:latest"
 GHCR_REDIS_IMAGE="${GHCR_REGISTRY}/${REPO_OWNER,,}/${REPO_NAME,,}-redis:latest"
 LOG_FILE="/var/log/portfolio-install.log"
+
+# Auto-detect INSTALL_DIR from script location
+# This works when script is run from cloned repo (./scripts/install.sh) or from /opt/portfolio/scripts/install.sh
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/../docker-compose.yml" ]]; then
+    INSTALL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+else
+    INSTALL_DIR="/opt/portfolio"
+fi
+CREDENTIALS_FILE="$INSTALL_DIR/.credentials"  # Kept for backwards compat, not used for tokens
 
 # =====================
 # LOGGING
@@ -120,63 +130,22 @@ confirm() {
 }
 
 # =====================
-# CREDENTIAL MANAGEMENT
+# CREDENTIAL MANAGEMENT (Legacy - kept for backwards compatibility)
 # =====================
 load_credentials() {
     if [[ -f "$CREDENTIALS_FILE" ]]; then
         source "$CREDENTIALS_FILE"
-        log_debug "Loaded credentials from $CREDENTIALS_FILE"
+        log_debug "Loaded legacy credentials from $CREDENTIALS_FILE"
     fi
 }
 
 save_credentials() {
     mkdir -p "$(dirname "$CREDENTIALS_FILE")"
     cat > "$CREDENTIALS_FILE" <<EOF
-GITHUB_TOKEN="${GITHUB_TOKEN:-}"
-GITHUB_USER="${GITHUB_USER:-}"
+# Legacy credentials file - not used for tokens in public repo workflow
 EOF
     chmod 600 "$CREDENTIALS_FILE"
-    log_info "Credentials saved to $CREDENTIALS_FILE"
-}
-
-verify_github_token() {
-    local token="$1"
-    local repo="$2"
-    
-    log_info "Verifying GitHub token..."
-    
-    # Test token against repo
-    local response
-    response=$(curl -s -H "Authorization: token $token" \
-        "https://api.github.com/repos/$repo" 2>/dev/null || true)
-    
-    if echo "$response" | grep -q '"full_name"'; then
-        log_info "Token verified for repository: $repo"
-        return 0
-    fi
-    
-    log_error "Token verification failed for repository: $repo"
-    return 1
-}
-
-verify_ghcr_access() {
-    local token="$1"
-    local registry="$2"
-    
-    log_info "Verifying GHCR access..."
-    
-    # Test token against GHCR
-    local response
-    response=$(curl -s -H "Authorization: Bearer $token" \
-        "https://$registry/v2/" 2>/dev/null || true)
-    
-    if [[ -n "$response" ]]; then
-        log_info "GHCR access verified"
-        return 0
-    fi
-    
-    log_warn "GHCR access verification inconclusive (may still work)"
-    return 0
+    log_debug "Legacy credentials file created"
 }
 
 # =====================
@@ -274,12 +243,7 @@ configure_ufw() {
 clone_repo() {
     log_info "Cloning repository..."
     
-    local repo_url
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        repo_url="https://${GITHUB_TOKEN}@github.com/${REPO_OWNER}/${REPO_NAME}.git"
-    else
-        repo_url="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
-    fi
+    local repo_url="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
     
     if [[ -d "$INSTALL_DIR/.git" ]]; then
         log_info "Repository already exists, updating..."
@@ -451,12 +415,7 @@ deploy_containers() {
     
     cd "$INSTALL_DIR"
     
-    # Login to GHCR if token available
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${GITHUB_USER:-${REPO_OWNER}}" --password-stdin
-    fi
-    
-    # Pull latest images
+    # Pull latest images from public GHCR (no auth needed)
     docker compose pull
     
     # Start containers
@@ -581,10 +540,7 @@ update_deployment() {
     git fetch origin
     git reset --hard origin/main
     
-    # Pull latest images
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${GITHUB_USER:-${REPO_OWNER}}" --password-stdin
-    fi
+    # Pull latest images from public GHCR (no auth needed)
     docker compose pull
     
     # Restart containers
@@ -737,18 +693,6 @@ run_doctor() {
         log_warn "Install dir: $INSTALL_DIR not found"
     fi
     
-    # Check credentials
-    if [[ -f "$CREDENTIALS_FILE" ]]; then
-        log_info "Credentials file: exists"
-        if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-            log_info "GitHub token: configured"
-        else
-            log_warn "GitHub token: not set"
-        fi
-    else
-        log_warn "Credentials file: not found"
-    fi
-    
     # Check containers if deployed
     if [[ -d "$INSTALL_DIR" ]]; then
         cd "$INSTALL_DIR"
@@ -877,7 +821,6 @@ uninstall() {
         certbot delete --cert-name "$DOMAIN" --non-interactive 2>/dev/null || true
     fi
     
-    rm -f "$CREDENTIALS_FILE"
     rm -f /usr/local/bin/portfolio-deploy
     
     log_info "Uninstall complete"
@@ -890,22 +833,15 @@ show_menu() {
     clear
     echo -e "${BLUE}"
     cat <<'EOF'
-╔══════════════════════════════════════════════════════════════╗
+╔═══════════════════════════════════════════════════════════════╗
 ║           Portfolio CMS Professional Installer               ║
-║                     Version 1.0.0                            ║
+║                     Version 1.0.0 (public)                   ║
 ╚══════════════════════════════════════════════════════════════╝
 EOF
     echo -e "${NC}"
     
-    load_credentials
-    
     echo -e "${GREEN}Installation Directory:${NC} $INSTALL_DIR"
-    echo -e "${GREEN}Repository:${NC} $REPO_OWNER/$REPO_NAME"
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        echo -e "${GREEN}GitHub Token:${NC} Configured (${GITHUB_TOKEN:0:10}...)"
-    else
-        echo -e "${YELLOW}GitHub Token:${NC} Not configured"
-    fi
+    echo -e "${GREEN}Repository:${NC} $REPO_OWNER/$REPO_NAME (public)"
     if [[ -n "${DOMAIN:-}" ]]; then
         echo -e "${GREEN}Domain:${NC} $DOMAIN"
     fi
@@ -921,13 +857,12 @@ EOF
     echo -e "${BLUE}Configuration:${NC}"
     echo "  6) Database       - Manage database (backup/restore/migrate)"
     echo "  7) Network/SSL    - Configure Nginx & Let's Encrypt"
-    echo "  8) Tokens         - Manage GitHub/GHCR tokens"
-    echo "  9) Edit Config    - Edit .env file"
+    echo "  8) Edit Config    - Edit .env file"
     echo
     echo -e "${BLUE}Advanced:${NC}"
-    echo " 10) Rollback       - Restore from last backup"
-    echo " 11) Containers     - Container management (restart/stop/start)"
-    echo " 12) Uninstall      - Remove everything"
+    echo "  9) Rollback       - Restore from last backup"
+    echo " 10) Containers     - Container management (restart/stop/start)"
+    echo " 11) Uninstall      - Remove everything"
     echo
     echo -e "${BLUE}System:${NC}"
     echo "  0) Exit"
@@ -949,9 +884,6 @@ menu_install() {
         get_input "Admin email" ADMIN_EMAIL false "admin@example.com"
     fi
     get_input "Admin password (leave blank to generate)" ADMIN_PASSWORD true ""
-    
-    # Get GitHub token for private repo
-    manage_tokens
     
     # System preparation
     install_docker
@@ -1122,10 +1054,6 @@ ${BLUE}=== Network / SSL Management ===${NC}"
     esac
 }
 
-menu_tokens() {
-    manage_tokens
-}
-
 menu_edit_config() {
     edit_config
 }
@@ -1231,7 +1159,7 @@ EOF
     # Interactive menu
     while true; do
         show_menu
-        read -rp "Select option [0-12]: " choice
+        read -rp "Select option [0-11]: " choice
         
         case $choice in
             1) menu_install ;;
@@ -1241,11 +1169,10 @@ EOF
             5) menu_doctor ;;
             6) menu_database ;;
             7) menu_network_ssl ;;
-            8) menu_tokens ;;
-            9) menu_edit_config ;;
-            10) menu_rollback ;;
-            11) menu_containers ;;
-            12) menu_uninstall ;;
+            8) menu_edit_config ;;
+            9) menu_rollback ;;
+            10) menu_containers ;;
+            11) menu_uninstall ;;
             0) echo "Goodbye!"; exit 0 ;;
             *) log_error "Invalid option: $choice" ;;
         esac
