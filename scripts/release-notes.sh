@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Generate the GitHub Release notes body for a tag.
+# Generate the GitHub Release body (markdown) for a tag.
 #
-# Kept in the repository (instead of inline YAML) because a YAML block scalar cannot hold an
-# unindented heredoc terminator, and because docs commands need to be lint-checked by
-# scripts/check-readme.sh the same way the README is.
-#   verify with:  bash scripts/release-notes.sh v0.4.7 ghcr.io/owner/repo:v0.4.7 owner/repo <sha>
+# Lives in the repo instead of inline YAML because a YAML block scalar cannot contain an
+# unindented heredoc terminator, and because these commands must pass scripts/check-readme.sh
+#   verify:  bash scripts/release-notes.sh v0.5.0 ghcr.io/owner/repo:v0.5.0 owner/repo <sha>
 set -uo pipefail
 
 TAG="${1:?usage: release-notes.sh <tag> <image> <repo> [sha]}"
@@ -19,42 +18,50 @@ IMAGE="${IMAGE:-ghcr.io/${SLUG}:${TAG}}"
 cat <<MD
 ## ${TAG}
 
-- Commit: \`${SHA}\`
-- Image: \`ghcr.io/${SLUG}:latest\` (also \`${TAG}\`)
+Commit \`${SHA:0:7}\` · image \`ghcr.io/${SLUG}:latest\` (also \`${TAG}\`)
 
-### Install on Ubuntu 22.04 / 24.04
+## Install on a fresh Ubuntu 22.04 / 24.04 server
 
-**1. Add a read-only deploy key** (repository -> Settings -> Deploy keys -> Add deploy key) from:
-
-\`\`\`bash
-ssh-keygen -t ed25519 -C "portfolio-deploy" -f /root/.ssh/github_portfolio -N ""
-cat /root/.ssh/github_portfolio.pub
-\`\`\`
-
-**2. Clone and install:**
+Paste this **single line** as root. It asks for your GitHub token with hidden input (the
+token never appears in the command, in shell history values, or in any log), downloads the
+release, and opens the deploy console.
 
 \`\`\`bash
-GIT_SSH_COMMAND="ssh -i /root/.ssh/github_portfolio -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" git clone git@github.com:${REPO}.git /opt/portfolio && cd /opt/portfolio && bash scripts/ubuntu.sh install
+sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token (Contents:Read + Packages:Read): " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer \$GH_TOKEN" https://api.github.com/repos/${REPO}/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="\$GH_TOKEN" bash /opt/portfolio/scripts/ubuntu.sh; unset GH_TOKEN
 \`\`\`
 
-The wizard asks for the domain, the SSL choice and the first admin account; everything else
-(Docker, Nginx, firewall, backups, image) is automatic.
+Choose **1** (Install). The console then does, in order: host packages, Docker + Compose,
+source, secrets, your domain and TLS, the first admin account, the container image (pulled
+from ghcr.io, built locally only if that is impossible), Nginx, the firewall, migrations and
+the health check.
 
-### Upgrade later
+## Everyday commands
 
 \`\`\`bash
-portfolio-deploy update      # pulls ghcr.io/${SLUG}:latest, or rebuilds locally
-portfolio-deploy doctor      # read-only diagnostics
+sudo portfolio-deploy                  # the menu again
+sudo portfolio-deploy update           # backup, fetch, pull :latest, migrate, restart
+sudo portfolio-deploy doctor           # read-only diagnostics report
+sudo portfolio-deploy status           # containers, endpoints, versions
+sudo portfolio-deploy logs             # application / nginx / installer
+sudo portfolio-deploy token            # inspect, replace or remove the stored token
+sudo portfolio-deploy repair-compose   # fix compose without touching Docker
 \`\`\`
 
-### Changelog
+## Where the token lives
+
+\`/etc/portfolio/credentials\`, owned by \`root\`, mode \`0600\`, outside the repository so a git
+operation can never copy it into an image or a working tree. It is verified twice before being
+saved (repository read access and a ghcr.io pull credential) and it is never echoed, logged, or
+placed in a git remote URL. \`portfolio-deploy token\` lets you replace or shred it.
+
+## Changelog
 MD
 
 if [ -f "$(dirname "$0")/../CHANGELOG.md" ]; then
   awk -v ver="$VERSION" '
     started && /^```/ { exit }
-    started && /^## \[/ && $0 !~ "\[" ver "\]" { exit }
+    started && /^## \[/ && $0 !~ "\\[" ver "\\]" { exit }
     started { print }
-    $0 ~ "^## \[" ver "\]" { started = 1 }
+    $0 ~ "^## \\[" ver "\\]" { started = 1 }
   ' "$(dirname "$0")/../CHANGELOG.md"
 fi

@@ -6,121 +6,136 @@ Port `3000` is **never** exposed publicly to the internet in production: contain
 
 ---
 
-## Ubuntu Server Deployment — two steps, as root
+## Ubuntu Server Deployment
 
-Written for Ubuntu `22.04` / `24.04` (run the commands as `root`). Point your domain `A` record at the server first.
-The script then does everything: Docker, image, Nginx, SSL, firewall, backups, first admin.
+One command installs everything on a fresh **Ubuntu 22.04 / 24.04** server
+(64-bit, root access, ports 80/443 free, DNS `A` record pointing at the server).
 
-### 1. Create a deploy key and add it to the repository
+### Step 1 — create a GitHub token (once, ~1 minute)
 
-```bash
-ssh-keygen -t ed25519 -C "portfolio-deploy" -f /root/.ssh/github_portfolio -N ""
-cat /root/.ssh/github_portfolio.pub
-```
+The repository and its container images are private, so the installer needs one token that can
+read both.
 
-Copy the printed line, then open **`MASolutionExpert/aiStudio-Myportfolio` → Settings →
-Deploy keys → Add deploy key**, paste it, keep **“Allow write access” OFF**, click **Add key**.
+1. Click your avatar (top right) → **Settings**
+2. Left sidebar, bottom: **Developer settings** → **Personal access tokens** → **Fine-grained tokens**
+3. **Generate new token**
+4. Under **Repository access** choose **Only select repositories** → pick
+   `MASolutionExpert/aiStudio-Myportfolio`
+5. Under **Permissions → Repository permissions** set:
+   - **Contents**: Read-only  (to download the source)
+   - **Packages**: Read-only  (to pull the Docker image from ghcr.io)
+6. **Generate token** and copy it
 
-### 2. Clone and install (one command)
+A classic token with `repo` + `read:packages` works identically if you prefer.
 
-```bash
-GIT_SSH_COMMAND="ssh -i /root/.ssh/github_portfolio -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" git clone git@github.com:MASolutionExpert/aiStudio-Myportfolio.git /opt/portfolio && cd /opt/portfolio && bash scripts/ubuntu.sh install
-```
+### Step 2 — run this single line on the server
 
-The wizard then asks a few questions — public domain (or blank for IP only), SSL mode and the
-Let's Encrypt e-mail, then the admin username, e-mail and password. Everything else is automatic.
-Re-running the same command later upgrades the app; `bash /opt/portfolio/scripts/ubuntu.sh` opens
-the menu.
-
-### On networks where Docker Hub is blocked, one token is required
-
-Deploy keys can read the repository but **not** GitHub Packages, and if `registry-1.docker.io`
-answers 403 and `public.ecr.aws` times out, GHCR is the only reachable registry — so every base
-image (and the app image) must be authenticated. Give the installer a token with **Packages: Read**
-(classic PAT with `read:packages`, or a fine-grained token) once:
+It prompts for the token with hidden input, downloads the app, and opens the console:
 
 ```bash
-cd /opt/portfolio && bash scripts/ubuntu.sh login --token PASTE_YOUR_TOKEN_HERE
-cd /opt/portfolio && bash scripts/ubuntu.sh install
+sudo install -d -m 700 /opt/portfolio && read -r -s -p "GitHub token: " GH_TOKEN && echo && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/MASolutionExpert/aiStudio-Myportfolio/tarball/refs/heads/main | sudo tar -xz --strip-components=1 -C /opt/portfolio && sudo GH_TOKEN="$GH_TOKEN" bash /opt/portfolio/scripts/ubuntu.sh; unset GH_TOKEN
 ```
 
-`login` stores the credentials in `/opt/portfolio/.env` (mode 0600) and proves them with a real
-`docker login ghcr.io`; every later run needs no token. Prefer no token at all? Make the three
-packages public instead: your GitHub profile -> **Packages** -> `aistudio-myportfolio`,
-`aistudio-myportfolio-redis`, `aistudio-myportfolio-base` -> **Package settings** ->
-**Change visibility** -> Public. Note that the app image contains the application source, so this
-publishes it in practice.
+### Step 3 — pick “Install”, answer five questions
 
-Already installed? Then just:
+The console asks only for things it cannot know:
+
+| Question | Notes |
+|---|---|
+GitHub token | skipped automatically if `GH_TOKEN` was exported; stored once, see below |
+Public domain | leave empty to use the IP address / localhost |
+HTTPS | 1 = HTTP only, 2 = Let's Encrypt (recommended), 3 = your own certificate |
+Let's Encrypt email | only for option 2 |
+Admin username, email, password | password ≥ 12 chars; the account is created on first boot |
+
+Everything after that is automatic and idempotent:
+
+```
+host packages → Docker + Compose → git source → SESSION_SECRET / REDIS_PASSWORD
+→ image from ghcr.io (or a local build) → containers → migrations + seed
+→ Nginx reverse proxy → UFW (real SSH port, 80, 443) → TLS → /api/readyz check
+```
+
+When it finishes you get a summary with the running image, commit, URL and the recovery command.
+
+## Where your token is stored
+
+`/etc/portfolio/credentials` — owner `root`, mode **0600**, outside the repository directory.
+
+* read from a helper (`read -s`), never echoed, never placed in a command argument or a
+  `docker login` argv, and never written into `.git/config`
+* the installer redacts anything that looks like a token (PATs, JWTs, `URL://user:pass@`,
+  `*_TOKEN=`) before writing to `/var/log/portfolio-deploy.log`
+* verified twice before saving: repository read access, and a real ghcr.io pull credential
+* manage it from the console — **menu item 8 “GitHub access”**: show status, replace, re-verify,
+  or overwrite-and-delete it (`shred`)
+
+## Everyday operations
 
 ```bash
-portfolio-deploy update      # pulls :latest, or rebuilds if no registry access
-portfolio-deploy doctor      # read-only report when something looks wrong
+sudo portfolio-deploy              # the console (13 items, arrow keys or number)
+sudo portfolio-deploy update       # backup → fetch → newest image → migrate → restart
+sudo portfolio-deploy doctor       # read-only report: runtime, registries, auth, endpoints, nginx, TLS
+sudo portfolio-deploy status       # containers, endpoint codes, versions
+sudo portfolio-deploy logs         # application / nginx / installer logs
+sudo portfolio-deploy db           # backup, restore, PRAGMA integrity_check, row counts
+sudo portfolio-deploy net          # domain, TLS issue/renew, firewall, DNS-vs-IP check
+sudo portfolio-deploy token        # token status, replace, verify, remove
+sudo portfolio-deploy rollback     # switch back to a previously installed image
+sudo portfolio-deploy containers   # start / stop / restart / shell / prune
+sudo portfolio-deploy edit         # edit .env and re-apply
+sudo portfolio-deploy repair-compose   # repair compose only — never reinstalls Docker
 ```
 
-### Why Docker Hub never appears in this flow
+## Why Docker Hub is never required
 
-`registry-1.docker.io` answers **403 Forbidden** to some hosts (a refusal, not a rate limit —
-retries and mirrors cannot fix it). So:
+`registry-1.docker.io` answers **403 Forbidden** to some networks. That is a refusal, not a
+rate limit, so logins, mirrors and retry loops cannot fix it. This project therefore:
 
-- CI builds the app image and mirrors `redis` + `node` into **GHCR**; the server only pulls, it
-  does not compile (`MODE=registry`).
-- If GHCR authentication is impossible, the installer falls back to **`public.ecr.aws`** base
-  images and builds locally; Docker Hub is a last resort only if it actually answers.
-- `docker-compose.yml` contains no `docker.io` image, and CI fails if one is introduced.
+- builds the image in CI and publishes it to **ghcr.io** (`:latest`, `:vX.Y.Z`)
+- mirrors the `redis` and `node` base images into ghcr.io from CI as well
+- has the server **pull** (no compilation on your VPS) and fall back to a local build only if
+  the registry is unusable, using `public.ecr.aws` bases
+- contains a CI gate that fails if `docker-compose.yml` ever references a Docker Hub image again
 
-### Branches, tags and images
+## Branches, tags and images
 
 | Thing | Value | Notes |
 |---|---|---|
-Branch | **`main` only** | one branch, no develop/qa/stable channels
+Branch | **`main` only** | no develop/QA channels
 Image tags | `:latest`, `:vX.Y.Z`, `:sha-<commit>` | `:latest` is always the tip of `main`
-GitHub Release | `vX.Y.Z` from `package.json` | rolling, updated by CI on each push
-Server default | `PORTFOLIO_IMAGE=ghcr.io/…:latest` | override with `IMAGE_TAG` / `IMAGE_PIN` in `.env`
+GitHub Release | `vX.Y.Z` | rolling, published by CI on every push
+Server default | `ghcr.io/massolutionexpert/aistudio-myportfolio:latest` | change with `IMAGE_TAG` in `.env`
 
 ---
 
-### Interactive `portfolio-deploy` Operations Console
+## How the console is installed
 
-Once started, **`portfolio-deploy`** is installed globally to `/usr/local/bin/portfolio-deploy`, so you can open the management console anytime from **any directory**:
+`install` writes a two-line launcher at `/usr/local/bin/portfolio-deploy` that executes
+`/opt/portfolio/scripts/ubuntu.sh`. There is only one copy of the installer on the machine, so
+`portfolio-deploy update` always runs the logic that is actually checked out — no stale copies,
+no version drift.
+
+Non-interactive use (CI, provisioners):
 
 ```bash
-portfolio-deploy
+sudo bash /opt/portfolio/scripts/ubuntu.sh install --non-interactive
+sudo bash /opt/portfolio/scripts/ubuntu.sh update
+sudo bash /opt/portfolio/scripts/ubuntu.sh doctor
 ```
 
- **Console Options (`0-9`, plus `10` Diagnostics):**
- 1. **📥 Install / Reconfigure Portfolio:**
-    - Checks available RAM and offers a **2 GB `/swapfile`** on low-RAM VPSs (`< 2.4 GB`) so Next.js production builds never stall or OOM-freeze.
-    - Uses **IPv4-forced APT with DPkg lock timeouts** to install Docker Engine, Compose v2, Nginx, Certbot, UFW, and SQLite3 reliably.
-    - Stops conflicting port-80 daemons (such as default `apache2`) if detected before starting Nginx.
-    - Prompts cleanly for **Domain Name** (verifies DNS `A` record against public server IP), optional `www.`, **SSL Mode** (`Let's Encrypt Automatic HTTPS`, `Custom TLS cert files`, or `HTTP Only`), **SSL Email**, and **GHCR credentials** so private images can be pulled (`MODE=build` is offered if you skip it).
-    - Generates `SESSION_SECRET` & `REDIS_PASSWORD`, **pulls the prebuilt image from GHCR** (no Docker Hub, no build on the VPS), binds strictly to `127.0.0.1`, configures Nginx (`32MB` uploads + unbuffered HTTP Range media streaming), opens UFW on the *actual* sshd port + `80/443`, and issues HTTPS SSL.
- 2. **🔄 Update from Private GitHub:** Fetches `origin/main` using an in-memory credential helper (**the token is never written to `.git/config`**), creates a **WAL-safe SQLite + media backup**, checks out the commit, **re-executes the updated installer** so new logic actually applies, pulls the image and verifies `/api/readyz` with **zero data loss**.
- 3. **♻️ Restart Containers & Reload Nginx:** Clean restart + readiness probe.
- 4. **⚙️ Edit Settings (`.env`):** Guided quick editor (`DOMAIN`, `CACHE_TTL`, `UPLOAD_MAX_SIZE`, `MEDIA_PUBLIC_URL`, `AUTO_SEED`, `MODE`, `IMAGE_TAG`) or full `nano`/`vi` editor with automatic container apply and Nginx domain/port sync.
- 5. **🗃️ Database & Backups Menu:** Inspect SQLite table counts & media storage size, create SHA-256 verified backups in `./backups/`, verify integrity, restore cleanly from an archive, or run Prisma migrations/seed.
- 6. **🌐 Network, SSL & Server Resources Menu:** Issue/renew Let's Encrypt SSL (preserving `www.` SAN when configured), check/create a 2 GB swapfile, prune unused Docker cache, and audit UFW/listening ports.
- 7. **📋 Logs Menu:** View installer log (`/var/log/portfolio-deploy.log`), Next.js app logs, **live follow (`Ctrl+C` returns cleanly to menu)**, Redis logs, and Nginx access/error logs.
- 8. **🩺 System Health & Diagnostics:** Live `/api/healthz`, `/api/readyz`, HTTPS probe, listening port audit (confirms `:3000` is NOT bound publicly), SSL certificate expiry, and RAM/disk usage.
- 9. **🗑️ Remove Portfolio Stack:** Safe teardown (with optional final backup and explicit confirmation before removing persistent Docker volumes).
- 10. **🔬 Doctor (read-only):** Registry reachability with an explicit `docker.io: 403 = BLOCKED, not rate-limited` verdict, GHCR token scope check, daemon/compose state, container + local image inventory, endpoint probes, Nginx `configtest`, UFW and cert list, git/launcher drift check. **Run this before reporting an install failure.**
+---
 
- #### Direct CLI Mode (Optional / Automation)
- ```bash
- sudo bash scripts/ubuntu.sh install                   # Direct guided install
- sudo bash scripts/ubuntu.sh install --non-interactive # Unattended install reading ./.env
- sudo bash scripts/ubuntu.sh update                    # pull the newest :latest from GHCR
- sudo bash scripts/ubuntu.sh doctor                    # Read-only diagnostics
- sudo bash scripts/ubuntu.sh status                    # Containers + health endpoints
- ```
+## First administrator
 
- ---
+The install wizard asks for the admin username, email and password and stores them as
+`ADMIN_BOOTSTRAP_*` in `/opt/portfolio/.env` (0600); the account is created by the container on
+first boot. Sign in at **`https://your-domain.com/admin/login`**.
 
- ## First-Run Admin Access
- 1. During `portfolio-deploy install` the wizard asks for the **admin username, email and password** and stores them as `ADMIN_BOOTSTRAP_*` in `/opt/portfolio/.env` (0600). The account is then created by the container on boot — sign in at **`https://yourdomain.com/admin/login`**.
- 2. If you leave the password blank (or pre-set `ADMIN_BOOTSTRAP_PASSWORD` yourself), the same bootstrap applies.
- 3. **Security note:** if no bootstrap password exists, `/admin/login` exposes a **First-Run Setup** form to the public internet until somebody claims it (it locks permanently afterwards). On a public host always use step 1, otherwise an automated scanner can reach the site before you do and become the administrator.
-
+If `ADMIN_BOOTSTRAP_PASSWORD` is empty, `/admin/login` instead shows a **one-time setup form**
+that stays open to the public internet until someone claims it (it locks permanently afterwards).
+On a public host always set the password during install, otherwise a scanner can reach the site
+before you do.
 
 ---
 
@@ -133,7 +148,7 @@ push ──▶ main ──▶ ci.yml: quality gate ──▶ GHCR :latest / :vX.
 ```
 
 ```bash
-npm run release:bump -- 0.4.0   # Updates package.json, package-lock.json & CHANGELOG.md
+npm run release:bump -- 0.5.0   # Updates package.json, package-lock.json & CHANGELOG.md
 npm run deploy:verify           # Runs typecheck, lint, vitest, and production build
 ```
 

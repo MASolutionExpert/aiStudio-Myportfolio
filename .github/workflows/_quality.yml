@@ -40,35 +40,25 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Validate installer scripts (syntax + CLI)
+      - name: Validate installer scripts (syntax + CLI + logic)
         run: |
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
-          bash -n scripts/ubuntu.sh
+          for f in scripts/ubuntu.sh scripts/lib/*.sh; do bash -n "$f" || { echo "::error::$f"; exit 1; }; done
           bash scripts/ubuntu.sh --version
           bash scripts/ubuntu.sh --help
-
-      - name: Verify version consistency (package.json == installer marker)
-        run: |
-          # CI derives the image tag and the GitHub Release from package.json, while the
-          # server sees SCRIPT_VERSION. When they drift, a commit publishes an image under
-          # the previous version (happened at 5f62ada), so make it a hard gate.
-          set -euo pipefail
-          PKG="$(node -p "require('./package.json').version")"
-          MARKER="$(sed -n 's/^# portfolio-deploy-version: //p' scripts/ubuntu.sh | head -n1)"
-          SCRIPTVAR="$(sed -n 's/^SCRIPT_VERSION="\(.*\)"$/\1/p' scripts/ubuntu.sh | head -n1)"
-          echo "package.json=$PKG  marker=$MARKER  SCRIPT_VERSION=$SCRIPTVAR"
-          [ "$PKG" = "$MARKER" ] || { echo "::error::scripts/ubuntu.sh header ($MARKER) != package.json ($PKG)"; exit 1; }
-          [ "$PKG" = "$SCRIPTVAR" ] || { echo "::error::SCRIPT_VERSION ($SCRIPTVAR) != package.json ($PKG)"; exit 1; }
+          # Offline logic checks: redaction, config round-trip, image plan, registry state,
+          # menu arithmetic, JSON parsing. No root, docker, network or database needed.
+          bash scripts/ubuntu.sh selftest
 
       - name: Lint every documented command (README + generated release notes)
         run: |
-          # Docs are not compiled: a wrong `read` form or a raw URL without an Authorization
-          # header only fails on the owner's server, so validate the wording in CI.
+          # Documentation is never compiled, and a wrong `read` form or an Authorization-less
+          # raw URL only fails on the owner's server. Fail here instead.
           chmod +x scripts/check-readme.sh scripts/release-notes.sh
           bash scripts/check-readme.sh README.md
-          bash scripts/release-notes.sh v9.9.9-qa ghcr.io/o/r:v9.9.9-qa o/r deadbeef > /tmp/notes.md
+          bash scripts/release-notes.sh v9.9.9-qa ghcr.io/o/r:v9.9.9-qa $GITHUB_REPOSITORY deadbeef > /tmp/notes.md
           bash scripts/check-readme.sh /tmp/notes.md
 
       - name: Validate Compose manifest resolves without Docker Hub

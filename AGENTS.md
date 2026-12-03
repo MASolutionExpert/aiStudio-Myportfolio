@@ -88,12 +88,25 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
    - Never leave temporary files, debug scripts, unused `/platform` files, duplicate test files, `.env`, or local SQLite artifacts tracked in Git.
 
 6. **Registry Policy — Zero Docker Hub Dependency at Deploy Time (MANDATORY):**
-   - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions; this is a refusal, **not** a rate limit, so logins, mirrors and retry/backoff loops cannot fix it.
-   - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. Never reintroduce bare `redis:*`, `node:*`, or `alpine` references in compose, the installer, or backup scripts. A CI check in `.github/workflows/_quality.yml` fails the build if `docker compose config` prints a Docker Hub image.
-   - CI owns image creation: `.github/workflows/ci.yml` mirrors upstream `redis`/`node` into GHCR (`vendor-images`), builds and pushes the app image (`:latest`, `:vX.Y.Z`, `:sha-<commit>`), then smoke-boots the pushed stack with `up -d --no-build` and asserts `/api/readyz`. The server MUST pull, not build (`MODE=registry`); `MODE=build` is the automatic fallback when no package token exists (e.g. SSH-deploy-key installs) and stays available for air-gapped hosts.
-   - The installer MUST NOT delete or overwrite operator host config (`/etc/docker/daemon.json`) — mirror config is opt-in via `REGISTRY_MIRROR_URL` and merged key-by-key.
-   - `scripts/ubuntu.sh` is the single source of truth for the `portfolio-deploy` command: `/usr/local/bin/portfolio-deploy` is a launcher that `exec`s the repository copy, so a repo-side change is live on the next invocation. Never copy the script body to `/usr/local/bin` again (that is what caused installed-version drift). Keep `bash -n scripts/ubuntu.sh`, `portfolio-deploy --version`, and `--help` green, and prefer `portfolio-deploy doctor` (read-only) before any install/update step.
-   - Git/GHCR credentials MUST reach the host in memory only (`GIT_ASKPASS` helper, `docker login --password-stdin`, `$ENV_FILE` at `0600`) and MUST NOT be embedded in remote URLs, `.git/config`, the process list, or committed files.
+   - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions. That is a refusal, **not** a rate limit: logins, `registry-mirrors` and retry/backoff loops cannot fix it. Never build a deployment path around that assumption again.
+   - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. The quality gate fails if `docker compose config` prints a Docker Hub image.
+   - GHCR packages for this repository are **private**, so authentication is mandatory. `scripts/lib/credentials.sh` owns that: exactly one token, requested with hidden input, verified twice (repository read + ghcr.io pull credential), then stored in `/etc/portfolio/credentials` (`root:root`, mode `0600`) — **outside** the repository so no git operation can copy it into an image or working tree. It must never be echoed, logged, passed as `docker login` argv, or embedded in a git remote URL; `redact()` in `scripts/lib/common.sh` filters token-shaped strings out of every log line.
+   - Deployment order in `resolve_images()`: login → pull app image → pull redis from GHCR → else `public.ecr.aws` → only then Docker Hub. If no image is obtainable, build locally with `NODE_IMAGE`. Failures are classified (`unauthorized` / `TLS timeout` / `403` / `manifest unknown`) and unreachable hosts are remembered for the rest of the run so no step waits on a timeout twice.
+   - **Never decide a deploy path from a curl probe.** GHCR has been observed answering `404` for valid private manifests on some requests; the registry API check in `doctor` is advisory only, real `docker pull` is authoritative.
+   - `scripts/ubuntu.sh` is the single source of truth for `portfolio-deploy`: the global command is a launcher that `exec`s the repository copy. Never install a copy of the script body into `/usr/local/bin`.
+
+7. **Installer Structure (v0.5.0 rewrite — keep this shape):**
+   - `scripts/ubuntu.sh` — entry point: constants, `set -euo pipefail`, sourcing, argument parsing. No business logic.
+   - `scripts/lib/common.sh` — colors, `redact`, logging, `require_root`, host state file.
+   - `scripts/lib/credentials.sh` — the token lifecycle (ask/validate/store/persist/forget).
+   - `scripts/lib/image.sh` — docker/compose discovery and repair, authenticated pulls, classified failures.
+   - `scripts/lib/deploy.sh` — config, image plan, compose start, readiness, git self-update, summary.
+   - `scripts/lib/infra.sh` — apt packages, swap, UFW, Nginx, TLS, backups.
+   - `scripts/lib/actions.sh` — what each menu item does (install, update, status, logs, db, net, token, rollback, containers, edit, uninstall).
+   - `scripts/lib/menu.sh` — the ANSI console (numbers + arrow keys, no `dialog`/`whiptail` dependency).
+   - `scripts/lib/doctor.sh` — read-only diagnostics; changes nothing.
+   - `scripts/lib/selftest.sh` — offline logic checks (redaction, config round-trip, image plan strings, registry-state memory, menu arithmetic, JSON tolerance). `bash scripts/ubuntu.sh selftest` must pass without root, docker, network or a database, and CI gates on it.
+   - Documentation commands are linted by `scripts/check-readme.sh` (README + generated release notes).
 
 ---
 

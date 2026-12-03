@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-12-03
+The installer was rebuilt from the root as a modular tool with one guided flow, after four consecutive on-server failures that all traced back to my own assumptions (wrong image tag, no login, uninformative error text, a repair path that could reinstall Docker, and documented commands that were invalid bash).
+
+### Changed
+- **Single entry point, seven modules.** `scripts/ubuntu.sh` is now only constants and argument parsing; logic lives in `scripts/lib/{common,credentials,image,deploy,infra,actions,menu,doctor,selftest}.sh`. The old behaviour (silent failure, one 1500-line script, ad-hoc heredocs) is gone. AGENTS.md §2.6–2.7 documents the shape so future changes can't dissolve it.
+- **One line installs everything.** A single copy-paste command with a hidden token prompt now appears in the README and the release notes, replacing 4 variants that each failed differently.
+- **The console is the default interface** (13 items, arrow keys or number): Install, Update, Status, Logs, Doctor, Database, Domain & TLS, GitHub access, Rollback, Containers, Edit settings, Uninstall, Quit. Written in plain ANSI so no `dialog`/`whiptail` package is required.
+- **Token handling is a first-class flow.** Install step 1 is "GitHub access": the token is asked with `read -s` (never argv, never echoed), validated against repository **and** ghcr.io, then stored in `/etc/portfolio/credentials` (`root:root`, 0600) outside the repository; a token found only in the environment is cached after validation so it is never typed twice. Menu item 8 shows, replaces, re-verifies or `shred`s it.
+- **`install` now collects the first admin account** (username/email/password, ≥12 chars, hidden, verified by repetition) so the public one-time setup form on `/admin/login` does not have to be exposed on a fresh host.
+- **Compose repair replaced** (`repair-compose`): standalone `docker-compose` is honoured when `docker compose` is missing, an existing CLI-plugin binary is linked instead of reinstalled, packages are tried in order (`docker-compose-plugin`, then Ubuntu `docker-compose-v2`), and only then the checksum-verified binary from docker/compose GitHub releases.
+- **`doctor` became a real report**: 6 sections with pass/warn/fail counters and an exit code, including measured registry reachability (curl exit codes and HTTP statuses), compose mode with the captured raw error, port-exposure assertion, TLS expiry, DNS-vs-egress-IP comparison and a redacted log tail.
+
+### Added
+- **`bash scripts/ubuntu.sh selftest`**: 23 offline assertions covering redaction, `.env` round-trips, image-plan string construction, registry-state memory, menu arithmetic and JSON tolerance. It passes as a normal user and is now a CI gate.
+- **`scripts/lib/selftest.sh`** + CI step; plus docs linting of the release notes so their commands are syntax-checked on every push.
+
+### Fixed
+- Every command previously documented (`read -rs "GH?…"`, the `!f(){…}` credential helper, token-less raw URL download, the `:stable` image tag, the swallowed compose error) is either removed or now validated by `check-readme.sh` / `selftest` before it can reach a server.
+
 ## [0.4.10] — 2026-12-03
 The server log proved the real constraint: `ghcr.io` answers (so it is reachable) but its
 packages are **private** → `unauthorized`; `public.ecr.aws` → TLS handshake timeout; `docker.io` → 403.
