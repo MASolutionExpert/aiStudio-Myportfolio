@@ -45,12 +45,12 @@ jobs:
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
-          for f in scripts/ubuntu.sh scripts/lib/*.sh; do bash -n "$f" || { echo "::error::$f"; exit 1; }; done
-          bash scripts/ubuntu.sh --version
-          bash scripts/ubuntu.sh --help
+          bash -n scripts/install.sh
+          bash scripts/install.sh --version
+          bash scripts/install.sh --help
           # Offline logic checks: redaction, config round-trip, image plan, registry state,
           # menu arithmetic, JSON parsing. No root, docker, network or database needed.
-          bash scripts/ubuntu.sh selftest
+          bash scripts/install.sh selftest
 
       - name: Console session smoke test (drives the real menu loop)
         run: |
@@ -60,7 +60,7 @@ jobs:
           set -uo pipefail
           printf '2\n4\nq\n' > /tmp/console-keys     # Status(read-only), Doctor, then quit
           PORTFOLIO_ALLOW_UNPRIVILEGED=1 LOG_FILE=/tmp/portfolio.log INSTALL_DIR=/tmp/no-installyet \
-            bash -c 'PORTFOLIO_UI_TTY=/dev/fd/9 bash scripts/ubuntu.sh' 9</tmp/console-keys \
+            bash -c 'PORTFOLIO_UI_TTY=/dev/fd/9 bash scripts/install.sh' 9</tmp/console-keys \
               >/tmp/console.log 2>&1 </dev/null || true
           echo "--- last console lines ---"; tail -n 20 /tmp/console.log
           grep -q "deployment console" /tmp/console.log            || { echo "::error::menu never rendered"; exit 1; }

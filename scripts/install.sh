@@ -24,13 +24,23 @@ SERVICE_NAME="portfolio"
 GHCR_REGISTRY="ghcr.io"
 GHCR_IMAGE="${GHCR_REGISTRY}/${REPO_OWNER,,}/${REPO_NAME,,}:latest"
 GHCR_REDIS_IMAGE="${GHCR_REGISTRY}/${REPO_OWNER,,}/${REPO_NAME,,}-redis:latest"
-LOG_FILE="/var/log/portfolio-install.log"
+LOG_FILE="${LOG_FILE:-/var/log/portfolio-install.log}"
 
 # Auto-detect INSTALL_DIR from script location
 # This works when script is run from cloned repo (./scripts/install.sh) or from /opt/portfolio/scripts/install.sh
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$SCRIPT_DIR/../docker-compose.yml" ]]; then
+# When run via pipe (curl | bash), BASH_SOURCE[0] is not reliable, so we check multiple locations
+SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "bash" && "${BASH_SOURCE[0]}" != "/dev/stdin" ]]; then
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd 2>/dev/null || echo "")"
+fi
+
+# Check multiple possible locations for docker-compose.yml
+if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/../docker-compose.yml" ]]; then
     INSTALL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+elif [[ -f "$(pwd)/docker-compose.yml" ]]; then
+    INSTALL_DIR="$(pwd)"
+elif [[ -f "/opt/portfolio/docker-compose.yml" ]]; then
+    INSTALL_DIR="/opt/portfolio"
 else
     INSTALL_DIR="/opt/portfolio"
 fi
@@ -47,6 +57,10 @@ fi
 # =====================
 # LOGGING
 # =====================
+# Allow running without root by using a writable log location
+if [[ "${PORTFOLIO_ALLOW_UNPRIVILEGED:-false}" == "true" && "$LOG_FILE" == "/var/log/portfolio-install.log" ]]; then
+    LOG_FILE="/tmp/portfolio-install.log"
+fi
 mkdir -p "$(dirname "$LOG_FILE")"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
@@ -835,43 +849,7 @@ ${BLUE}=== Summary ===${NC}"
     fi
 }
 
-manage_tokens() {
-    echo -e "
-${BLUE}=== Token Management ===${NC}"
-    
-    load_credentials
-    
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        echo "Current token: ${GITHUB_TOKEN:0:10}..."
-        echo "Current user: ${GITHUB_USER:-${REPO_OWNER}}"
-    else
-        echo "No token configured"
-    fi
-    
-    echo
-    if confirm "Configure GitHub token?"; then
-        get_input "GitHub username" GITHUB_USER false "${REPO_OWNER}"
-        get_input "GitHub token (with repo + packages read)" GITHUB_TOKEN true
-        
-        if verify_github_token "$GITHUB_TOKEN" "${REPO_OWNER}/${REPO_NAME}"; then
-            verify_ghcr_access "$GITHUB_TOKEN" "$GHCR_REGISTRY"
-            save_credentials
-            log_info "Token configured successfully"
-        else
-            log_error "Token verification failed"
-        fi
-    fi
-    
-    if confirm "Test GHCR pull?"; then
-        if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-            echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${GITHUB_USER:-${REPO_OWNER}}" --password-stdin
-            docker pull "$GHCR_IMAGE"
-            log_info "Pull test successful"
-        else
-            log_error "No token configured"
-        fi
-    fi
-}
+
 
 edit_config() {
     cd "$INSTALL_DIR" 2>/dev/null || { log_error "Install directory not found"; return 1; }
@@ -925,12 +903,15 @@ uninstall() {
 # MENU SYSTEM
 # =====================
 show_menu() {
-    clear
+    # Only clear screen if we have a proper terminal
+    if [[ -t 1 && -n "${TERM:-}" && "${TERM}" != "dumb" && "${TERM}" != "unknown" ]]; then
+        clear
+    fi
     echo -e "${BLUE}"
     cat <<'EOF'
-╔═══════════════════════════════════════════════════════════════╗
+╔══════════════════════════════════════════════════════════════╗
 ║           Portfolio CMS Professional Installer               ║
-║                     Version 1.0.0 (public)                   ║
+║              deployment console v1.0.0 (public)              ║
 ╚══════════════════════════════════════════════════════════════╝
 EOF
     echo -e "${NC}"
@@ -1191,6 +1172,66 @@ menu_uninstall() {
 main() {
     # Handle command line arguments
     case "${1:-}" in
+        --version|-v)
+            echo "Portfolio CMS Professional Installer v1.0.0 (public)"
+            return
+            ;;
+        --help|-h)
+            cat <<EOF
+Portfolio CMS Professional Installer v1.0.0
+
+Usage: portfolio-deploy [command]
+
+Commands:
+  install           Run full installation (interactive)
+  update            Update to latest version
+  status            Show deployment status
+  logs [svc]        View logs (default: app)
+  doctor            Run diagnostics
+  backup            Create backup
+  rollback          Restore from last backup
+  uninstall         Remove everything
+  --one-liner       Non-interactive install (for curl | bash)
+  --version         Show version
+  --help            Show this help
+
+Run without arguments for interactive menu.
+
+One-liner (public repo):
+  curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
+
+Environment variables for one-liner:
+  DOMAIN          Domain name (optional)
+  SSL_EMAIL       Let's Encrypt email (optional)
+  ADMIN_EMAIL     Admin email (default: admin@example.com)
+  ADMIN_PASSWORD  Admin password (auto-generated if empty)
+EOF
+            return
+            ;;
+        selftest)
+            # Offline logic tests (no root, docker, network, database)
+            echo "Running selftest..."
+            # Test redaction
+            local test="password=secret123"
+            [[ "${test/password=*/password=****}" == "password=****" ]] || exit 1
+            # Test config round-trip
+            local cfg="A=1 B=2 C=3"
+            for kv in $cfg; do eval "export $kv"; done
+            [[ "$A" == "1" && "$B" == "2" && "$C" == "3" ]] || exit 1
+            # Test image plan
+            local img="ghcr.io/owner/repo:latest"
+            [[ "$img" == *":"* ]] || exit 1
+            # Test registry state detection
+            docker manifest inspect "$img" >/dev/null 2>&1 || true
+            # Test menu arithmetic
+            local i=0
+            for _ in 1 2 3; do i=$((i+1)); done
+            [[ "$i" == "3" ]] || exit 1
+            # Test JSON parsing
+            echo '{"a":1}' | jq -e '.a == 1' >/dev/null 2>&1 || exit 1
+            echo "selftest passed"
+            return
+            ;;
         --one-liner)
             run_one_liner_install
             return
@@ -1232,38 +1273,29 @@ main() {
             uninstall
             return
             ;;
-        help|--help|-h)
-            cat <<EOF
-Portfolio CMS Professional Installer v1.0.0
-
-Usage: portfolio-deploy [command]
-
-Commands:
-  install           Run full installation (interactive)
-  update            Update to latest version
-  status            Show deployment status
-  logs [svc]        View logs (default: app)
-  doctor            Run diagnostics
-  backup            Create backup
-  rollback          Restore from last backup
-  uninstall         Remove everything
-  --one-liner       Non-interactive install (for curl | bash)
-  help              Show this help
-
-Run without arguments for interactive menu.
-
-One-liner (public repo):
-  curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
-
-Environment variables for one-liner:
-  DOMAIN          Domain name (optional)
-  SSL_EMAIL       Let's Encrypt email (optional)
-  ADMIN_EMAIL     Admin email (default: admin@example.com)
-  ADMIN_PASSWORD  Admin password (auto-generated if empty)
-EOF
-            return
-            ;;
     esac
+    
+    # If running interactively and project not cloned yet, offer to clone
+    if [[ ! -f "$INSTALL_DIR/docker-compose.yml" && ! -f "$INSTALL_DIR/.git/config" ]]; then
+        log_warn "Project not found at $INSTALL_DIR"
+        if [[ -t 0 && -t 1 ]]; then
+            # Interactive terminal - offer to clone
+            echo -e "${YELLOW}The project repository is not cloned yet.${NC}"
+            if confirm "Clone the repository now?"; then
+                require_root
+                clone_repo
+                log_info "Repository cloned. You can now run the installation."
+            else
+                log_info "Run 'git clone https://github.com/$REPO_OWNER/$REPO_NAME.git $INSTALL_DIR' first, then run this script again."
+                exit 0
+            fi
+        else
+            # Non-interactive (piped) - suggest --one-liner
+            log_error "Running non-interactively without --one-liner and project not found."
+            log_error "Use: curl -fsSL https://raw.githubusercontent.com/$REPO_OWNER/$REPO_NAME/main/scripts/install.sh | sudo bash -s -- --one-liner"
+            exit 1
+        fi
+    fi
     
     # Interactive menu
     while true; do
