@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.9
+# portfolio-deploy-version: 0.4.10
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 # Never leave a token-bearing helper behind if the run is interrupted.
 trap 'remove_askpass_helper 2>/dev/null || true' EXIT
 
-SCRIPT_VERSION="0.4.9"
+SCRIPT_VERSION="0.4.10"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"
@@ -905,12 +905,56 @@ ghcr_manifest_code() { # informational only (used by `doctor`); NEVER drives dep
     -H "Accept: ${MANIFEST_ACCEPT}" "https://ghcr.io/v2/${path}/manifests/${tag}" || echo 000
 }
 
-pull_image() { # pull_image IMAGE — authoritative test: ask docker, not curl
-  local img="$1"
+REGISTRY_STATE=""   # host=state pairs recorded during this run: ok|auth|blocked|down
+
+registry_state() { printf '%s' "$REGISTRY_STATE" | tr ';' '\n' | grep -m1 "^$1=" | cut -d= -f2-; }
+remember_registry() { REGISTRY_STATE="${REGISTRY_STATE}${1}=${2};"; }
+
+pull_image() { # pull_image IMAGE — authoritative test: ask docker, and explain the failure
+  local img="$1" host out rc
+  host="${img%%/*}"
+  if [ "$(registry_state "$host")" = "down" ]; then
+    warn "Skipping $img: $host was unreachable earlier in this run."
+    return 1
+  fi
   image_present "$img" && { info "Already local: $img"; return 0; }
   info "Pulling $img ..."
-  run_logged timeout "$PULL_TIMEOUT" "$DOCKER_BIN" pull "$img" || { warn "Pull failed: $img"; return 1; }
-  ok "Pulled $img"
+  out="$( { run_logged timeout "$PULL_TIMEOUT" "$DOCKER_BIN" pull "$img"; } 2>&1 )" && rc=0 || rc=$?
+  printf '%s\n' "$out" | tail -n 3 | sed 's/^/    /'
+  if [ "$rc" -eq 0 ]; then ok "Pulled $img"; remember_registry "$host" ok; return 0; fi
+  case "$out" in
+    *unauthorized*|*"authentication required"*)
+      warn "$host refused: the package is PRIVATE and this run has no registry credentials."
+      warn "Fix (pick one):"
+      warn "  1) re-run with a token:  bash scripts/ubuntu.sh install --token YOUR_TOKEN   (needs Packages: Read)"
+      warn "  2) or store it once:     bash scripts/ubuntu.sh login --token YOUR_TOKEN"
+      warn "  3) or make the packages public on github.com -> your profile -> Packages ->"
+      warn "     aistudio-myportfolio, -redis, -base -> Package settings -> Change visibility."
+      remember_registry "$host" auth ;;
+    *"TLS handshake timeout"*|*"no such host"*|*"dial tcp"*|*"context deadline exceeded"*)
+      warn "$host is not reachable from this server (network/TLS)."
+      remember_registry "$host" down ;;
+    *"403 Forbidden"*)
+      warn "$host refuses this network (403). Retries, mirrors and logins will not help."
+      remember_registry "$host" blocked ;;
+    *manifest*unknown*|*"not found"*)
+      warn "$img does not exist in $host (wrong tag or it was never published)." ;;
+    *) warn "Pull failed for $img (exit $rc)." ;;
+  esac
+  return 1
+}
+
+login_action() {
+  # Store registry credentials once, so later runs need no token argument.
+  local token="${1:-${GIVEN_GIT_TOKEN:-}}"
+  [ -n "$token" ] || { read -r -s -p "GitHub token (Contents: Read + Packages: Read): " token; echo; }
+  [ -n "$token" ] || die "No token supplied."
+  GIVEN_GIT_TOKEN="$token"; export GIVEN_GIT_TOKEN
+  local user; user="$(github_login_name)"
+  env_set GHCR_USERNAME "$user"
+  env_set GHCR_TOKEN "$token"
+  run_as_root chmod 600 "$ENV_FILE" 2>/dev/null || true
+  if ghcr_login_any; then ok "Saved and logged in to ghcr.io as $user."; else die "Saved, but ghcr.io rejected this token (does it have Packages: Read?)."; fi
 }
 
 resolve_plan() {
@@ -1477,6 +1521,7 @@ Usage:
   sudo bash scripts/ubuntu.sh doctor          Read-only diagnostics (registries, auth, containers, nginx)
   sudo bash scripts/ubuntu.sh status          Container state + health endpoints
   sudo bash scripts/ubuntu.sh repair-compose  Fix a missing/broken docker compose (never touches Docker itself)
+  sudo bash scripts/ubuntu.sh login --token T Store ghcr.io credentials once (Packages: Read)
   sudo bash scripts/ubuntu.sh logs            Tail the deploy log
   sudo bash scripts/ubuntu.sh sync-command    Re-point the global command at the repo copy
   sudo bash scripts/ubuntu.sh --version
@@ -1518,10 +1563,11 @@ main() {
   local action="menu" branch=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update|repair-compose) action="$1"; shift ;;
+      install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update|repair-compose|login) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
       --token) GIVEN_GIT_TOKEN="${2:?--token needs a value}"; export GIVEN_GIT_TOKEN; shift 2 ;;
+      --user) GHCR_USERNAME="${2:?--user needs a value}"; export GHCR_USERNAME; shift 2 ;;
       --version|-v) echo "portfolio-deploy v${SCRIPT_VERSION}"; exit 0 ;;
       --help|-h) usage; exit 0 ;;
       *) err "Unknown argument: $1"; usage; exit 2 ;;
@@ -1540,6 +1586,7 @@ main() {
     logs)    tail -n 80 -f "$LOG_FILE" ;;
     sync-command) sync_command_action ;;
     repair-compose) repair_compose_action ;;
+    login) login_action "${GIVEN_GIT_TOKEN:-}" ;;
     menu)    console_menu ;;
   esac
 }

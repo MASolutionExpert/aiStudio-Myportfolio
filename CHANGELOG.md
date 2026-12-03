@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.10] — 2026-12-03
+The server log proved the real constraint: `ghcr.io` answers (so it is reachable) but its
+packages are **private** → `unauthorized`; `public.ecr.aws` → TLS handshake timeout; `docker.io` → 403.
+
+### Added
+- **`portfolio-deploy login --token TOKEN`** stores ghcr.io credentials once in `$ENV_FILE` (0600) and verifies them by logging in, so later installs need no argument.
+- **Pull failures are now classified and explained** instead of a bare "Pull failed": `unauthorized` → the package is private, with the three concrete fixes (install `--token`, `login --token`, or make the packages public); `TLS handshake timeout` / DNS / dial errors → host unreachable, and that registry is then **skipped for the rest of the run** instead of burning another timeout; `403` → refused network (retries/mirrors/logins cannot help); `manifest unknown` → tag not published. Verified with a stub docker emitting each error shape: correct branch chosen for all four.
+
+### Changed
+- `--user` flag added to set the GHCR username explicitly.
+
 ## [0.4.9] — 2026-12-03
 The installer blamed a missing compose plugin without evidence and could destroy a working engine.
 
