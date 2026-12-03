@@ -89,7 +89,12 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         where: { id: 'default' },
       });
 
-      if (!raw) return DEFAULT_SITE_SETTINGS;
+      if (!raw) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'settings', reason: 'empty-result' },
+        });
+        return DEFAULT_SITE_SETTINGS;
+      }
 
       const parsedSectionConfig = safeJsonParse<HomepageSectionConfig[]>(
         raw.sectionConfigJson,

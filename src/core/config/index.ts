@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const globalForSecret = globalThis as unknown as { __ephemeralSessionSecret?: string };
 
@@ -35,7 +36,11 @@ export type Config = Omit<z.infer<typeof envSchema>, 'SESSION_SECRET'> & {
 };
 
 function normalizeSqliteUrl(rawUrl: string): string {
-  const defaultAbs = `file:${path.resolve(process.cwd(), 'data/database/portfolio.sqlite')}`;
+  // Use prisma/ directory as base for relative SQLite paths to match Prisma CLI behavior.
+  // Prisma resolves relative paths in DATABASE_URL from the schema.prisma location (prisma/).
+  // From src/core/config/index.ts -> ../../../../prisma = prisma/ directory at project root
+  const prismaDir = path.resolve(fileURLToPath(import.meta.url), '../../../../prisma');
+  const defaultAbs = `file:${path.resolve(prismaDir, 'data/database/portfolio.sqlite')}`;
   if (!rawUrl.startsWith('file:')) {
     return defaultAbs;
   }
@@ -50,8 +55,8 @@ function normalizeSqliteUrl(rawUrl: string): string {
   if (filePart === ':memory:' || path.isAbsolute(filePart)) {
     return rawUrl;
   }
-  // Resolve relative SQLite paths cleanly against workspace root so Prisma CLI and Next.js runtime share the exact same DB file
-  const absPath = path.resolve(process.cwd(), filePart);
+  // Resolve relative SQLite paths against prisma/ directory so Prisma CLI and Next.js runtime share the exact same DB file
+  const absPath = path.resolve(prismaDir, filePart);
   return `file:${absPath}${queryPart}`;
 }
 
@@ -105,5 +110,7 @@ export function getSqliteFilePath(databaseUrl: string = env.DATABASE_URL): strin
   if (!databaseUrl.startsWith('file:')) return null;
   const raw = databaseUrl.slice('file:'.length).split('?')[0];
   if (!raw || raw === ':memory:') return null;
-  return path.isAbsolute(raw) ? raw : path.resolve(process.cwd(), raw);
+  // From src/core/config/index.ts -> ../../../../prisma = prisma/ directory at project root
+  const prismaDir = path.resolve(fileURLToPath(import.meta.url), '../../../../prisma');
+  return path.isAbsolute(raw) ? raw : path.resolve(prismaDir, raw);
 }

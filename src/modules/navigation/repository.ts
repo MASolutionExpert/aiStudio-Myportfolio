@@ -69,6 +69,9 @@ export async function getNavigationItems(
       });
 
       if (!rows || rows.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'navigation', location, reason: 'empty-result' },
+        });
         return location === 'HEADER' ? DEFAULT_HEADER_NAV : DEFAULT_FOOTER_NAV;
       }
 

@@ -255,7 +255,12 @@ export async function getVisibleStackItems(): Promise<StackItemDTO[]> {
         where: { visible: true },
         orderBy: { order: 'asc' },
       });
-      if (!items || items.length === 0) return DEFAULT_STACK_ITEMS;
+      if (!items || items.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'content', resource: 'stack-items', reason: 'empty-result' },
+        });
+        return DEFAULT_STACK_ITEMS;
+      }
       return items.map((i) => ({
         id: i.id,
         name: i.name,
@@ -279,7 +284,12 @@ export async function getCapabilities(): Promise<CapabilityDTO[]> {
       const caps = await prisma.capability.findMany({
         orderBy: { order: 'asc' },
       });
-      if (!caps || caps.length === 0) return DEFAULT_CAPABILITIES;
+      if (!caps || caps.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'content', resource: 'capabilities', reason: 'empty-result' },
+        });
+        return DEFAULT_CAPABILITIES;
+      }
       return caps.map((c) => ({
         id: c.id,
         title: c.title,
@@ -302,7 +312,12 @@ export async function getExperiences(): Promise<ExperienceDTO[]> {
       const exps = await prisma.experience.findMany({
         orderBy: { order: 'asc' },
       });
-      if (!exps || exps.length === 0) return DEFAULT_EXPERIENCES;
+      if (!exps || exps.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'content', resource: 'experiences', reason: 'empty-result' },
+        });
+        return DEFAULT_EXPERIENCES;
+      }
       return exps.map((e) => ({
         id: e.id,
         company: e.company,
@@ -328,7 +343,12 @@ export async function getTestimonials(): Promise<TestimonialDTO[]> {
       const tests = await prisma.testimonial.findMany({
         orderBy: { order: 'asc' },
       });
-      if (!tests || tests.length === 0) return DEFAULT_TESTIMONIALS;
+      if (!tests || tests.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'content', resource: 'testimonials', reason: 'empty-result' },
+        });
+        return DEFAULT_TESTIMONIALS;
+      }
       return tests.map((t) => ({
         id: t.id,
         name: t.name,
@@ -354,7 +374,12 @@ export async function getFaqs(): Promise<FaqDTO[]> {
       const list = await prisma.faq.findMany({
         orderBy: { order: 'asc' },
       });
-      if (!list || list.length === 0) return DEFAULT_FAQS;
+      if (!list || list.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'content', resource: 'faqs', reason: 'empty-result' },
+        });
+        return DEFAULT_FAQS;
+      }
       return list.map((f) => ({
         id: f.id,
         question: f.question,

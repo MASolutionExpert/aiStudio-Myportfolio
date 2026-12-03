@@ -274,6 +274,9 @@ export async function getPublishedFeaturedProjects(): Promise<ProjectDTO[]> {
       });
 
       if (!rawList || rawList.length === 0) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'projects', resource: 'published-featured', reason: 'empty-result' },
+        });
         return DEFAULT_PROJECTS;
       }
 
@@ -297,6 +300,9 @@ export async function getProjectBySlug(slug: string): Promise<ProjectDTO | null>
       });
 
       if (!p) {
+        logger.warn('Repository read returned no rows; serving fallback defaults', {
+          metadata: { source: 'projects', resource: 'by-slug', slug, reason: 'empty-result' },
+        });
         return DEFAULT_PROJECTS.find((item) => item.slug === slug) || null;
       }
 
