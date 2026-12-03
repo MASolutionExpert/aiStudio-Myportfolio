@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# portfolio-deploy-version: 0.4.8
+# portfolio-deploy-version: 0.4.9
 #
 # portfolio-deploy — zero-touch installer/updater for the portfolio app.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 # Never leave a token-bearing helper behind if the run is interrupted.
 trap 'remove_askpass_helper 2>/dev/null || true' EXIT
 
-SCRIPT_VERSION="0.4.8"
+SCRIPT_VERSION="0.4.9"
 SCRIPT_NAME="portfolio-deploy"
 INSTALL_DIR="/opt/portfolio"
 CONF_FILE="/etc/portfolio-deploy.conf"
@@ -244,10 +244,44 @@ resolve_docker_bin() {
   return 1
 }
 
+COMPOSE_MODE=""            # plugin | standalone | ""
+COMPOSE_BIN=""             # the command that works ("docker compose" args or a binary)
+COMPOSE_ERROR=""           # literal last error, so failures are actionable
+
+compose_plugin_dirs() {
+  # Locations the docker CLI scans for cli-plugins (version-dependent), plus PATH shims.
+  printf '%s\n' /usr/local/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins \
+    /usr/lib/docker/cli-plugins /usr/local/libexec/docker/cli-plugins \
+    "${HOME:-/root}/.docker/cli-plugins" /usr/lib/cli /snap/docker/current/cli-plugins
+}
+
+find_compose_binary() {
+  # Locate an existing compose binary (plugin file or standalone docker-compose).
+  local d c
+  for d in $(compose_plugin_dirs); do
+    [ -x "$d/docker-compose" ] && { printf '%s\n' "$d/docker-compose"; return 0; }
+  done
+  for c in /usr/local/bin/docker-compose /usr/bin/docker-compose /snap/bin/docker-compose; do
+    [ -x "$c" ] && { printf '%s\n' "$c"; return 0; }
+  done
+  if command -v docker-compose >/dev/null 2>&1; then command -v docker-compose; return 0; fi
+  return 1
+}
+
 docker_compose_ok() {
-  # Verify the compose plugin works with the resolved binary.
-  local bin; bin="$(resolve_docker_bin)" || return 1
-  "$bin" compose version >/dev/null 2>&1
+  # Verify compose works with the resolved docker binary, remembering how.
+  COMPOSE_MODE=""; COMPOSE_BIN=""; local bin out
+  bin="$(resolve_docker_bin)" || { COMPOSE_ERROR="docker binary not found"; return 1; }
+  if out="$("$bin" compose version 2>&1)"; then
+    COMPOSE_MODE="plugin"; COMPOSE_BIN="$bin"; return 0
+  fi
+  COMPOSE_ERROR="$out"
+  # Standalone docker-compose (apt docker-compose-v2, or a GitHub release binary).
+  if out="$(docker-compose version 2>&1)"; then
+    COMPOSE_MODE="standalone"; COMPOSE_BIN="$(command -v docker-compose)"; return 0
+  fi
+  [ -n "$out" ] && COMPOSE_ERROR="$COMPOSE_ERROR | docker-compose: $out"
+  return 1
 }
 
 docker_daemon_ok() {
@@ -272,6 +306,92 @@ add_official_docker_repo() {
   echo "deb [arch=${arch} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${codename} stable" \
     | run_as_root tee /etc/apt/sources.list.d/docker.list >/dev/null
   ok "Docker official apt repository added."
+}
+
+link_existing_compose() {
+  local existing dest=/usr/local/lib/docker/cli-plugins/docker-compose
+  existing="$(find_compose_binary || true)"
+  [ -n "$existing" ] || return 1
+  case "$existing" in
+    */cli-plugins/docker-compose)
+      info "Compose plugin found at $existing but not loaded; linking it for the docker CLI."
+      run_as_root mkdir -p "$(dirname "$dest")"
+      run_as_root ln -sf "$existing" "$dest"
+      run_as_root chmod 755 "$existing"
+      return 0 ;;
+    *)
+      info "Found standalone compose at $existing (will use it directly)."
+      return 1 ;;
+  esac
+}
+
+download_compose_from_github() {
+  # github.com is reachable from hosts where docker.io answers 403, so the official
+  # docker/compose release is the reliable way to get the plugin. Checksum-verified.
+  local dir=/usr/local/lib/docker/cli-plugins tmp tag url sum arch ver_json
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) arch=linux-x86_64 ;;
+    aarch64|arm64) arch=linux-aarch64 ;;
+    armv7l) arch=linux-armv7 ;;
+    ppc64le) arch=linux-ppc64le ;;
+    s390x) arch=linux-s390x ;;
+    *) warn "Unsupported compose architecture: $arch"; return 1 ;;
+  esac
+  info "Resolving the latest docker/compose release for $arch ..."
+  ver_json="$(curl -fsSL --max-time 20 https://api.github.com/repos/docker/compose/releases/latest 2>/dev/null || true)"
+  [ -n "$ver_json" ] || { warn "GitHub API unreachable. Run: portfolio-deploy doctor"; return 1; }
+  tag="$(printf '%s' "$ver_json" | json_field tag_name)"
+  url="$(printf '%s' "$ver_json" | python3 -c '
+import json,sys
+arch=sys.argv[1]
+d=json.load(sys.stdin)
+for a in d.get("assets",[]):
+    if a.get("name","").endswith(arch):
+        print(a["browser_download_url"]); break
+' "$arch" 2>/dev/null)"
+  [ -n "$tag" ] && [ -n "$url" ] || { warn "Could not parse the compose release assets."; return 1; }
+  tmp="$(mktemp -t docker-compose.XXXXXX)"
+  info "Downloading docker-compose $tag ..."
+  if ! run_as_root curl -fsSL --max-time 180 -o "$tmp" "$url"; then rm -f "$tmp"; warn "Download failed."; return 1; fi
+  sum="$(curl -fsSL --max-time 30 "$url.sha256" 2>/dev/null | awk '{print $1}' | tr -d '\r' || true)"
+  if [ -n "$sum" ]; then
+    local got; got="$(sha256sum "$tmp" | awk '{print $1}')"
+    if [ "$got" != "$sum" ]; then rm -f "$tmp"; err "docker-compose checksum mismatch (got $got)"; return 1; fi
+    ok "sha256 verified: $got"
+  else
+    warn "No .sha256 alongside the release; installing unverified binary."
+  fi
+  run_as_root mkdir -p "$dir"
+  run_as_root install -m 755 "$tmp" "$dir/docker-compose"
+  rm -f "$tmp"
+  run_as_root ln -sf "$dir/docker-compose" /usr/local/bin/docker-compose 2>/dev/null || true
+  if run_as_root "$dir/docker-compose" version >/dev/null 2>&1; then
+    ok "Installed compose plugin $tag into $dir."
+    return 0
+  fi
+  err "Installed compose binary did not run. See $LOG_FILE"
+  return 1
+}
+
+ensure_compose() {
+  # Idempotent: leaves a working engine untouched, repairs only compose.
+  docker_compose_ok && return 0
+  warn "Compose is not usable yet: ${COMPOSE_ERROR:-unknown}"
+  if link_existing_compose; then
+    docker_compose_ok && { ok "Compose available via ${COMPOSE_MODE} mode."; return 0; }
+  fi
+  if [ "${COMPOSE_MODE:-}" = "standalone" ]; then return 0; fi
+  # Package install: prefer Docker's own plugin name, then the Ubuntu v2 package.
+  if ! pkg_installed docker-compose-plugin && ! pkg_installed docker-compose-v2; then
+    apt_update_once
+    DEBIAN_FRONTEND=noninteractive run_as_root apt-get install -y --no-install-recommends docker-compose-plugin 2>/dev/null \
+      || DEBIAN_FRONTEND=noninteractive run_as_root apt-get install -y --no-install-recommends docker-compose-v2 2>/dev/null \
+      || warn "apt could not provide a compose package."
+  fi
+  docker_compose_ok && return 0
+  download_compose_from_github || { err "Still no working compose: ${COMPOSE_ERROR:-unknown}"; return 1; }
+  docker_compose_ok
 }
 
 install_docker() {
@@ -313,13 +433,14 @@ require_docker() {
   # Idempotent preflight: resolve binary, install if needed, verify compose+daemon.
   # Every compose/docker call site must go through this (or run_docker/compose_cmd).
   if [ "$DOCKER_READY" -eq 1 ]; then return 0; fi
-  if resolve_docker_bin && docker_compose_ok; then
-    :
+  if resolve_docker_bin; then
+    # Docker exists -> repair compose only. Never re-install/replace the engine here.
+    ensure_compose || die "Could not make compose available ('$(resolve_docker_bin) compose version' failed: ${COMPOSE_ERROR:-no details}). Check the plugin dirs with: portfolio-deploy doctor"
   else
     install_docker || die "Docker installation failed. Install Docker manually (https://docs.docker.com/engine/install/ubuntu/) and re-run."
-    resolve_docker_bin || die "docker binary still not found after installation. Check PATH and /usr/local/bin, /usr/bin, /snap/bin."
+    resolve_docker_bin || die "docker binary still not found after installation. Check PATH, /usr/local/bin, /usr/bin, /snap/bin."
+    ensure_compose || die "Docker is installed but compose is unavailable: ${COMPOSE_ERROR:-no details}"
   fi
-  docker_compose_ok || die "docker compose plugin is not working ('$(resolve_docker_bin) compose version' failed). Install docker-compose-plugin and re-run."
   if ! docker_daemon_ok; then
     run_as_root systemctl enable --now docker 2>/dev/null || true
     local i
@@ -341,9 +462,12 @@ run_docker() {
 }
 
 compose_cmd() {
-  # compose_cmd <args...> — run docker compose in $INSTALL_DIR.
+  # compose_cmd <args...> — run compose inside $INSTALL_DIR using the working mode.
   require_docker || return 1
-  (cd "$INSTALL_DIR" && "$DOCKER_BIN" compose "$@")
+  case "$COMPOSE_MODE" in
+    standalone) (cd "$INSTALL_DIR" && "$COMPOSE_BIN" "$@") ;;
+    *)          (cd "$INSTALL_DIR" && "$DOCKER_BIN" compose "$@") ;;
+  esac
 }
 
 # ------------------------------------------------------------- swap --------
@@ -1216,6 +1340,18 @@ show_doctor() {
   if dbin="$(resolve_docker_bin)"; then printf '  %s binary     : %s (%s)\n' "${GREEN}✓${NC}" "$dbin" "$("$dbin" --version 2>/dev/null | head -n1)"; else printf '  %s binary     : NOT FOUND\n' "${RED}✗${NC}"; fi
   if docker_compose_ok 2>/dev/null; then printf '  %s compose    : %s\n' "${GREEN}✓${NC}" "$("$dbin" compose version 2>/dev/null | head -n1)"; else printf '  %s compose    : plugin not working\n' "${RED}✗${NC}"; fi
   if docker_daemon_ok 2>/dev/null; then printf '  %s daemon     : reachable\n' "${GREEN}✓${NC}"; else printf '  %s daemon     : NOT reachable (systemctl start docker)\n' "${RED}✗${NC}"; fi
+  if docker_compose_ok; then
+    printf '  %s compose mode : %s (%s)\n' "${GREEN}\u2713${NC}" "$COMPOSE_MODE" "${COMPOSE_BIN:-$DOCKER_BIN}"
+    "$DOCKER_BIN" compose version 2>/dev/null | head -n1 | sed 's/^/               /' || true
+  else
+    printf '  %s compose mode : NOT WORKING\n' "${RED}\u2717${NC}"
+    printf '               error: %s\n' "${COMPOSE_ERROR:-none}"
+    printf '               binaries found: %s\n' "$(find_compose_binary 2>/dev/null || echo none)"
+    for d in $(compose_plugin_dirs); do
+      [ -d "$d" ] && printf '               %s -> %s\n' "$d" "$(ls -1 "$d" 2>/dev/null | tr '\n' ' ')"
+    done
+    printf '               fix: ensure_compose() links, apt-installs, or downloads from docker/compose releases\n'
+  fi
   if [ -f /etc/docker/daemon.json ]; then
     printf '  daemon.json  : present\n%s\n' "$(sed 's/[a-zA-Z0-9_-]*\(password\|token\)[a-zA-Z0-9_-]*/[masked]/Ig' /etc/docker/daemon.json | sed 's/^/               /' | head -20)"
   else
@@ -1305,6 +1441,23 @@ show_doctor() {
   tail -n 15 "$LOG_FILE" 2>/dev/null | sed 's/^/  /' || echo "  (no log yet)"
 }
 
+repair_compose_action() {
+  require_docker >/dev/null 2>&1 && docker_compose_ok && {
+    ok "Compose already works ($COMPOSE_MODE mode)."; return 0; }
+  info "Attempting compose repair (link -> apt -> GitHub release) ..."
+  if ensure_compose; then
+    ok "Fixed: compose is now available via ${COMPOSE_MODE} mode."
+    "$DOCKER_BIN" compose version 2>/dev/null | head -n1 || docker-compose version | head -n1
+  else
+    err "Still broken. Raw error: ${COMPOSE_ERROR:-none}"
+    err "Plugin directories searched:"
+    for d in $(compose_plugin_dirs); do printf '    %s -> %s
+' "$d" "$(ls -1 "$d" 2>/dev/null | tr '
+' ' ' || echo missing)"; done
+    return 1
+  fi
+}
+
 sync_command_action() {
   ensure_global_command_synced
   ok "Global command is pointed at the repository copy."
@@ -1323,6 +1476,7 @@ Usage:
   sudo bash scripts/ubuntu.sh update -b develop         any other branch
   sudo bash scripts/ubuntu.sh doctor          Read-only diagnostics (registries, auth, containers, nginx)
   sudo bash scripts/ubuntu.sh status          Container state + health endpoints
+  sudo bash scripts/ubuntu.sh repair-compose  Fix a missing/broken docker compose (never touches Docker itself)
   sudo bash scripts/ubuntu.sh logs            Tail the deploy log
   sudo bash scripts/ubuntu.sh sync-command    Re-point the global command at the repo copy
   sudo bash scripts/ubuntu.sh --version
@@ -1364,7 +1518,7 @@ main() {
   local action="menu" branch=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update) action="$1"; shift ;;
+      install|update|restart|remove|menu|doctor|status|logs|sync-command|apply-update|repair-compose) action="$1"; shift ;;
       -y|--yes|--non-interactive) ASK_YES=1; shift ;;
       -b|--branch) branch="${2:?--branch needs a value}"; shift 2 ;;
       --token) GIVEN_GIT_TOKEN="${2:?--token needs a value}"; export GIVEN_GIT_TOKEN; shift 2 ;;
@@ -1385,6 +1539,7 @@ main() {
     status)  show_status ;;
     logs)    tail -n 80 -f "$LOG_FILE" ;;
     sync-command) sync_command_action ;;
+    repair-compose) repair_compose_action ;;
     menu)    console_menu ;;
   esac
 }

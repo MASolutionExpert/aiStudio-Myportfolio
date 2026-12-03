@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.9] — 2026-12-03
+The installer blamed a missing compose plugin without evidence and could destroy a working engine.
+
+### Fixed
+- **`docker compose plugin is not working` was undiagnosable and often wrong.** `docker_compose_ok()` ran `compose version >/dev/null 2>&1`, so the real reason was thrown away, and the only advice offered was `apt install docker-compose-plugin` — while this very host had Docker Compose v5.8.1 installed and reporting fine. Detection now records the literal stderr, distinguishes the three states (`docker compose` plugin / standalone `docker-compose` / none) and **uses the standalone binary when the plugin form fails** instead of aborting. Verified by simulation: with a `docker` stub that rejects the `compose` subcommand plus a standalone `docker-compose` on PATH, the resolver now reports `MODE RESOLVED: standalone`.
+- **`require_docker()` could reinstall Docker.** When compose was unusable it called `install_docker()`, which ran `apt-get install docker.io` and can replace the existing engine/packages (the likely cause of a previously working Compose v5.8.1 disappearing). If the docker binary is present it now only repairs compose; the engine is left alone.
+
+### Added
+- **`ensure_compose()`**, in safe order: link a compose plugin binary already present in any CLI-plugin directory (`/usr/local/lib/docker/cli-plugins`, `/usr/libexec/docker/cli-plugins`, `/usr/lib/docker/cli-plugins`, `~/.docker/cli-plugins`, snap) → `apt install docker-compose-plugin` → Ubuntu's `docker-compose-v2` → **download `docker/compose` from GitHub releases** (checksum-verified against the published `.sha256`), because hosts that get 403 from `registry-1.docker.io` can still reach `github.com`. Release resolution verified live: `v5.8.1` → `https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64`, `.sha256` -> 200 with a parseable digest.
+- **`portfolio-deploy repair-compose`** subcommand, and a `doctor` section that prints the compose mode, the captured error, and every plugin directory it searched.
+
 ## [0.4.8] — 2026-12-03
 Documentation and release-notes commands were failing on the owner's shell. Fixed, and made impossible to reintroduce.
 
