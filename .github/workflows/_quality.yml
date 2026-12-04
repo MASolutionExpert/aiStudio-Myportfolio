@@ -42,8 +42,8 @@ jobs:
       - name: Validate installer scripts (syntax + CLI + logic)
         run: |
           sh -n scripts/docker-entrypoint.sh
-          sh -n scripts/backup.sh
-          sh -n scripts/restore-test.sh
+          bash -n scripts/backup.sh
+          bash -n scripts/restore-test.sh
           bash -n install.sh
           bash -n scripts/prerequisites.sh
           bash scripts/prerequisites.sh --selftest
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$STORAGE_ROOT/images" "$RUNNER_TEMP/portfolio-backup-test"
-          printf 'backup-fixture\\n' > "$STORAGE_ROOT/images/backup-fixture.txt"
+          printf 'backup-fixture\n' > "$STORAGE_ROOT/images/backup-fixture.txt"
           DB_PATH="${DATABASE_URL#file:}"
           test -s "$DB_PATH"
           BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-test" \
