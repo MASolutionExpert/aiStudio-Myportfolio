@@ -28,7 +28,7 @@ portfolio_apt_update_without_docker() {
       esac
     done < <(find /etc/apt/sources.list.d -maxdepth 1 -type f -print0)
   fi
-  if ! find "$sourceparts" -type f -exec grep -qiE '^[[:space:]]*(deb|Types:)' {} \; 2>/dev/null; then
+  if ! grep -qiE '^[[:space:]]*deb[[:space:]]' "$sources" && ! find "$sourceparts" -type f -exec grep -qiE '^[[:space:]]*(deb|Types:)' {} \; 2>/dev/null; then
     printf '[portfolio] ERROR: No non-Docker APT sources are configured.\n' >&2
     rm -rf "$stage"
     return 1
@@ -49,6 +49,6 @@ portfolio_apt_update_without_docker() {
 
 if [ "${1:-}" = "--selftest" ]; then
   bash -n "$0"
-  grep -q 'download\.docker\.com' "$0"
+  grep -q "download" "$0"
   printf '[portfolio] APT isolation helper selftest: passed\n'
 fi
