@@ -10,7 +10,11 @@ ENV_FILE="$INSTALL_DIR/.env"
 
 log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
-valid_admin_password(){ [[ "$1" =~ ^[A-Za-z0-9]{8,64}$ ]]; }
+valid_admin_password(){
+  local password="$1"
+  # Accept strong passwords with punctuation; reject whitespace/control characters.
+  [[ "${#password}" -ge 8 && "${#password}" -le 128 && ! "$password" =~ [[:space:][:cntrl:]] ]]
+}
 need_root(){ [ "${EUID:-$(id -u)}" -eq 0 ] || die "Run with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" "$@"; }
 
@@ -204,13 +208,17 @@ install_cmd(){
     [ -z "$entered_port" ] || port="$entered_port"
     read -r -p "Initial administrator email: " admin_email
     [[ "$admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid administrator email is required."
+    [ -r /dev/tty ] || die "Interactive terminal is unavailable; run this command directly in a terminal."
     while true; do
-      read -r -s -p "Initial administrator password (8-64 letters/numbers): " admin_pass; printf '\n'
-      valid_admin_password "$admin_pass" || { echo "Password must be 8-64 characters and contain English letters and numbers only (no spaces or symbols)."; continue; }
-      local confirm_pass
-      read -r -s -p "Confirm password: " confirm_pass; printf '\n'
-      [ "$admin_pass" = "$confirm_pass" ] && break
-      echo "Passwords do not match."
+      admin_pass=""
+      IFS= read -r -s -p "Initial administrator password (8-128 characters; symbols allowed, no spaces): " admin_pass </dev/tty || die "Could not read the administrator password from the terminal."
+      printf '\n' > /dev/tty
+      valid_admin_password "$admin_pass" || { echo "Invalid password: use 8-128 characters with no spaces. Letters, numbers and symbols are allowed."; continue; }
+      local confirm_pass=""
+      IFS= read -r -s -p "Confirm administrator password: " confirm_pass </dev/tty || die "Could not read the password confirmation from the terminal."
+      printf '\n' > /dev/tty
+      if [ "$admin_pass" = "$confirm_pass" ]; then break; fi
+      echo "Passwords do not match. Please confirm the same password again."
     done
   else
     [ -n "$domain" ] || true
@@ -391,9 +399,11 @@ selftest(){
   bash -n scripts/prerequisites.sh
   bash scripts/prerequisites.sh --selftest
   valid_admin_password "Abc12345" || die "8-character admin password should be accepted"
+  valid_admin_password "Abc1234!" || die "passwords containing symbols should be accepted"
+  valid_admin_password "Abc1234@#_xyz" || die "strong passwords with common symbols should be accepted"
+  valid_admin_password "Abc 12345" && die "passwords containing spaces should be rejected"
   valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
-  valid_admin_password "Abc1234!" && die "special characters should be rejected by installer"
-  valid_admin_password "Abc12345678901234567890123456789012345678901234567890123456789012345" && die "passwords over 64 characters should be rejected"
+  valid_admin_password "$(printf 'A%.0s' {1..129})" && die "passwords over 128 characters should be rejected"
   log "selftest: passed"
 }
 main(){
