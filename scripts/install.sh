@@ -371,6 +371,7 @@ update_cmd(){
     compose up -d || true
     die "Update failed. Previous application image was restarted; inspect migration state before further action."
   fi
+  set_install_state complete
   log "Updated successfully to $tag."
 }
 
@@ -397,6 +398,7 @@ downgrade_cmd(){
     compose up -d || true
     die "Stable downgrade failed; previous image/config was restarted. Database migration compatibility must be checked."
   fi
+  set_install_state complete
   log "Downgraded application image to stable $tag. A database backup is available; schema rollback is not automatic."
 }
 diagnostics_cmd(){
@@ -502,6 +504,15 @@ selftest(){
   valid_admin_password "Abc 12345" && die "passwords containing spaces should be rejected"
   valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
   valid_admin_password "$(printf 'A%.0s' {1..129})" && die "passwords over 128 characters should be rejected"
+  declare -F repair_cmd >/dev/null || die "repair command must be defined"
+  local original_env_file="$ENV_FILE" test_env
+  test_env="$(mktemp)"
+  printf 'PORTFOLIO_INSTALL_STATE=installing\\n' > "$test_env"
+  ENV_FILE="$test_env"
+  set_install_state complete
+  grep -qx 'PORTFOLIO_INSTALL_STATE=complete' "$test_env" || die "install state transition failed"
+  ENV_FILE="$original_env_file"
+  rm -f "$test_env"
   log "selftest: passed"
 }
 main(){
