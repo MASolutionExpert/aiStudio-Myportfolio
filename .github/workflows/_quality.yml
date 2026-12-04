@@ -158,6 +158,8 @@ jobs:
           esac
           MOCK
           chmod 755 "$LEGACY/bin/docker"
+          : > "$LEGACY/docker-calls.log"
+          chmod 666 "$LEGACY/docker-calls.log"
           sudo env \
             INSTALL_DIR="$LEGACY/install" \
             STATE_DIR="$LEGACY/state" \
@@ -166,10 +168,10 @@ jobs:
             DOCKER_CALL_LOG="$LEGACY/docker-calls.log" \
             PATH="$LEGACY/bin:$PATH" \
             bash "$LEGACY/install/scripts/install.sh" backup
-          grep -q 'portfolio-backup-.*tar.gz' "$LEGACY/state/backups/"*.sha256
-          if grep -Eiq '(^| )(pull|run|image inspect)( |$)' "$LEGACY/docker-calls.log"; then
+          sudo grep -q 'portfolio-backup-.*tar.gz' "$LEGACY/state/backups/"*.sha256
+          if sudo grep -Eiq '(^| )(pull|run|image inspect)( |$)' "$LEGACY/docker-calls.log"; then
             echo "::error::Backup attempted a container run or image pull."
-            cat "$LEGACY/docker-calls.log"
+            sudo cat "$LEGACY/docker-calls.log"
             exit 1
           fi
 
