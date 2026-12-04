@@ -17,6 +17,7 @@ valid_admin_password(){
 }
 need_root(){ [ "${EUID:-$(id -u)}" -eq 0 ] || die "Run with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" "$@"; }
+compose_env(){ local env_file="$1"; shift; docker compose --project-directory "$INSTALL_DIR" --env-file "$env_file" "$@"; }
 
 help(){
 cat <<'EOF'
@@ -319,36 +320,59 @@ install_cmd(){
 backup_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "Not installed."
-  local backup_dir="$STATE_DIR/backups" image output verified archive_name
+  local backup_dir="$STATE_DIR/backups" configured_image image output verified archive_name
+  local pull_policy="never" backup_env=""
   mkdir -p "$backup_dir"
   chmod 700 "$backup_dir"
-  image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
-  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
-  if ! docker image inspect "$image" >/dev/null 2>&1; then
-    log "The configured application image is not cached; pulling that exact image for an isolated backup task."
-    compose pull app || die "Could not obtain the currently configured image; no update was attempted."
+  configured_image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
+  [ -n "$configured_image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
+  # During update/downgrade, run the backup utility from the incoming, registry-published
+  # application image. Legacy installations may point at a locally-built image such as
+  # portfolio-app:latest, which must never be pulled from Docker Hub.
+  image="${1:-$configured_image}"
+  if [ -n "${1:-}" ]; then
+    pull_policy="always"
+  elif ! docker image inspect "$image" >/dev/null 2>&1; then
+    if [[ "$image" == */* ]]; then
+      pull_policy="always"
+    else
+      die "The legacy local image '$image' is not cached. No update was attempted. Use Diagnostics; do not delete volumes or .env."
+    fi
   fi
-  # Run a one-off container with the same persistent volumes. This works even when
-  # the app service itself is stopped, unlike 'docker compose exec'.
-  output="$(compose run --rm --no-deps --pull never \
+  backup_env="$(mktemp "$STATE_DIR/.backup-env.XXXXXX")"
+  cp "$ENV_FILE" "$backup_env"
+  if grep -q '^PORTFOLIO_IMAGE=' "$backup_env"; then
+    sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$image|" "$backup_env"
+  else
+    printf 'PORTFOLIO_IMAGE=%s\n' "$image" >> "$backup_env"
+  fi
+  chmod 600 "$backup_env"
+  # A temporary env file changes only the one-off backup task's image; the live
+  # deployment .env and running containers remain untouched until backup verification.
+  if ! output="$(compose_env "$backup_env" run --rm --no-deps --pull "$pull_policy" \
     -v "$backup_dir:/host-backups" -e BACKUP_DIR=/host-backups \
     -v "$INSTALL_DIR/scripts/backup.sh:/portfolio-backup.sh:ro" \
     -v "$INSTALL_DIR/scripts/restore-test.sh:/portfolio-restore-test.sh:ro" \
     --entrypoint /bin/bash app -lc '
       set -Eeuo pipefail
       backup_output="$(bash /portfolio-backup.sh)"
-      printf "%s\n" "$backup_output"
-      if printf "%s\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
-        printf "PORTFOLIO_BACKUP_VERIFIED=NONE\n"
+      printf "%s\\n" "$backup_output"
+      if printf "%s\\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
+        printf "PORTFOLIO_BACKUP_VERIFIED=NONE\\n"
         exit 0
       fi
-      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\n" | sort -nr | head -n1 | cut -d" " -f2-)"
+      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
       [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
       bash /portfolio-restore-test.sh "$latest"
-      printf "PORTFOLIO_BACKUP_VERIFIED=%s\n" "$latest"
-    ' 2>&1)" || { printf '%s\n' "$output" >&2; die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."; }
-  printf '%s\n' "$output"
-  verified="$(printf '%s\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
+      printf "PORTFOLIO_BACKUP_VERIFIED=%s\\n" "$latest"
+    ' 2>&1)"; then
+    rm -f "$backup_env"
+    printf '%s\\n' "$output" >&2
+    die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."
+  fi
+  rm -f "$backup_env"
+  printf '%s\\n' "$output"
+  verified="$(printf '%s\\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
   [ -n "$verified" ] || die "Backup task exited without a verification marker."
   if [ "$verified" = "NONE" ]; then
     log "No initialized database or media files exist; no backup was necessary for this first-install recovery."
@@ -359,7 +383,6 @@ backup_cmd(){
   (cd "$backup_dir" && sha256sum -c "$archive_name.sha256") || die "Host-side backup checksum verification failed."
   log "Verified host backup: $backup_dir/$archive_name"
 }
-
 update_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "Not installed."
@@ -370,7 +393,7 @@ update_cmd(){
   tag="$(resolve_release candidate "$requested")"
   new_image="$(image_for "$tag")"
   [ "$new_image" != "$old_image" ] || { log "Already on latest candidate ($tag)."; return; }
-  backup_cmd
+  backup_cmd "$new_image"
   cp "$ENV_FILE" "$STATE_DIR/env.previous"
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
   download_bundle "$tag"
@@ -398,7 +421,7 @@ downgrade_cmd(){
   new_image="$(image_for "$tag")"
   [ "$new_image" != "$old_image" ] || { log "Already running the latest stable release ($tag)."; return; }
   log "A backup will be created before downgrading to stable $tag."
-  backup_cmd
+  backup_cmd "$new_image"
   cp "$ENV_FILE" "$STATE_DIR/env.previous"
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
   download_bundle "$tag" keep
