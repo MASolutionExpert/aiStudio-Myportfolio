@@ -74,6 +74,8 @@ jobs:
 
       - name: Validate Compose manifest resolves without Docker Hub
         env:
+          PORTFOLIO_IMAGE: ghcr.io/massolutionexpert/aistudio-myportfolio:ci-placeholder
+          REDIS_IMAGE: ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
           SESSION_SECRET: ci-placeholder-session-secret-32chars
           REDIS_PASSWORD: ci-placeholder-redis-password
         run: |
