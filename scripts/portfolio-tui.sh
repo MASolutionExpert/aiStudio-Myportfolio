@@ -43,7 +43,7 @@ menu(){
   0) Exit
 EOF
     printf '\n'
-    read -r -p "Select an option [0-9]: " choice || exit 0
+    read -r -p "Select an option [0-10]: " choice || exit 0
     case "$choice" in
       1) run install || true; pause;;
       2) run update || true; pause;;
