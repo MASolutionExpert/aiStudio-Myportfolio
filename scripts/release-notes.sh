@@ -27,6 +27,7 @@ Quality gate: passed. This candidate is not Stable until explicitly approved.
 ## Install on Ubuntu 22.04 / 24.04
 
 \`\`\`bash
+# public-repo-ok: public repository bootstrap script
 sudo apt-get update && sudo apt-get install -y ca-certificates curl && curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
 \`\`\`
 
