@@ -67,7 +67,7 @@ download_bundle(){
 }
 
 write_env(){
-  local channel="$1" image="$2" port="$3" domain="$4"
+  local channel="$1" image="$2" port="$3" domain="$4" no_tls="$5"
   if [ ! -f "$ENV_FILE" ]; then
     umask 077
     mkdir -p "$INSTALL_DIR" "$STATE_DIR"
@@ -160,7 +160,7 @@ install_cmd(){
   [ -n "$tag" ] || die "No $channel release found."
   image="$(image_for "$channel")"
   download_bundle "$tag"
-  write_env "$channel" "$image" "$port" "$domain"
+  write_env "$channel" "$image" "$port" "$domain" "$no_tls"
   compose config --quiet
   compose pull
   compose up -d
