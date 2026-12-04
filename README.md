@@ -13,6 +13,7 @@ Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
 Clone the public repository first. No GitHub token or manual Docker setup is required:
 
 ```bash
+sudo apt-get update && sudo apt-get install -y git
 git clone --depth 1 https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
 cd aiStudio-Myportfolio
 sudo bash scripts/install.sh install --channel prerelease --domain example.com --email admin@example.com
@@ -20,7 +21,7 @@ sudo bash scripts/install.sh install --channel prerelease --domain example.com -
 
 For HTTP-only testing, use --no-tls and omit --email. For production, select --channel stable. The installer installs Docker/Compose prerequisites, generates secrets, configures persistent volumes and (when a domain is supplied) Nginx/Let's Encrypt. It downloads deployment files from the selected immutable release tag, not moving main.
 
-The initial administrator password is saved in /root/portfolio-admin-credentials.txt with root-only permissions. Keep it private. Updates preserve .env, administrator credentials, database, media and backup volumes.
+To pin an older test build during installation, add --version pre-<12-char-sha> to the install command. The initial administrator password is saved in /root/portfolio-admin-credentials.txt with root-only permissions. Keep it private. Updates preserve .env, administrator credentials, database, media and backup volumes.
 
 ## Release selection and updates
 
@@ -28,7 +29,6 @@ The initial administrator password is saved in /root/portfolio-admin-credentials
 sudo portfolio list
 sudo portfolio list prerelease
 sudo portfolio list stable
-sudo bash scripts/install.sh install --channel prerelease --version pre-0123456789ab --domain example.com --email admin@example.com
 sudo portfolio update
 sudo portfolio update --version pre-0123456789ab
 sudo portfolio update --version v0.7.0
