@@ -13,8 +13,9 @@ Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
 No Git clone, GitHub token, or manual Docker setup is required:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh -o /tmp/portfolio-install.sh
-sudo bash /tmp/portfolio-install.sh install --channel prerelease --domain example.com --email admin@example.com
+git clone --depth 1 https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
+cd aiStudio-Myportfolio
+sudo bash scripts/install.sh install --channel prerelease --domain example.com --email admin@example.com
 ```
 
 For HTTP-only testing, use --no-tls and omit --email. For production, select --channel stable. The installer installs Docker/Compose prerequisites, generates secrets, configures persistent volumes and (when a domain is supplied) Nginx/Let's Encrypt. It downloads deployment files from the selected immutable release tag, not moving main.
