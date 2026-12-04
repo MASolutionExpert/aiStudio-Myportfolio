@@ -16,7 +16,7 @@ log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
 need_root(){ [ "$(id -u)" -eq 0 ] || die "Run this operation with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
-valid_password(){ [[ "$1" =~ ^[A-Za-z0-9!@#%^&*()_+=.,:?-]{8,128}$ ]]; }
+valid_password(){ [[ "$1" =~ ^[A-Za-z0-9!@#%^\&*()_+=.,:?-]{8,128}$ ]]; }
 read_env(){ grep -m1 "^${1}=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
 set_env(){
   local key="$1" value="$2"
