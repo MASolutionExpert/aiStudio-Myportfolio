@@ -1,3 +1,22 @@
+## [0.5.3] — 2026-12-04
+Rewrite the installer as a simple single-file `scripts/install.sh` that ships everything inside the clone, so a fresh server only needs `git clone` + `sudo bash scripts/install.sh install`.
+
+### Added
+- `scripts/install.sh` — subcommands `install` (`--domain/--email/--no-tls/--port/--build/--yes`), `update`, `status`, `logs`, `doctor`, `uninstall`, `selftest`, plus `--version`/`--help`. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` / `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
+- `deploy/nginx/portfolio.conf.template` — in-repo Nginx site template (placeholders `__DOMAIN__`, `__PORT__`) installed by the installer.
+- `install` copies the repo into `/opt/portfolio`, renders `.env` from `.env.example` (port, app URL, email, TLS flag, build mode), optionally installs Nginx + certbot + Let's Encrypt for a real domain, and brings the stack up with `docker compose`.
+- `selftest` verifies every file the installer needs exists and that docker/compose are present, without root or network.
+
+### Removed
+- `scripts/ubuntu.sh`, `scripts/lib/*`, the ANSI `portfolio-deploy` menu, `/dev/fd/9` input, the `is_deployed` guards, the global launcher, backup/rollback/db/net/edit menu items.
+
+### Changed
+- README, `scripts/release-notes.sh` and AGENTS.md now describe the clone-and-run `scripts/install.sh` flow instead of the interactive console / one-liner.
+- CI quality gate replaced the fd9 console session test with CLI checks (`--version`, `--help`, `selftest`).
+
+### Fixed
+- `package-lock.json` version fields resynchronized with `package.json` (they had drifted to 0.5.1).
+
 ## [0.5.2] — 2026-12-03
 Complete rebuild of the installation system into a single, professional, standalone bash script with beautiful TUI menu, private GitHub repository support, full automation from prerequisites to production deployment, and update capability.
 
