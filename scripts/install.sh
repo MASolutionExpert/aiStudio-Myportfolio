@@ -272,13 +272,13 @@ install_cmd(){
       [[ "$tls_choice" =~ ^[Nn]$ ]] && no_tls=1
       if [ "$no_tls" -eq 0 ]; then
         read -r -p "Certificate contact email: " email
-        [[ "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid email is required for TLS."
+        [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid email is required for TLS."
       fi
     fi
     read -r -p "Application port [3000]: " entered_port
     [ -z "$entered_port" ] || port="$entered_port"
     read -r -p "Initial administrator email: " admin_email
-    [[ "$admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid administrator email is required."
+    [[ "$admin_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid administrator email is required."
     [ -r /dev/tty ] || die "Interactive terminal is unavailable; run this command directly in a terminal."
     while true; do
       admin_pass=""
