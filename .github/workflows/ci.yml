@@ -22,6 +22,9 @@ jobs:
 
   candidate:
     name: Publish numbered test candidate
+    permissions:
+      contents: write
+      packages: write
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
     runs-on: ubuntu-latest
     needs: quality

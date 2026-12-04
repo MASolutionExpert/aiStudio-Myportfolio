@@ -18,6 +18,9 @@ jobs:
   promote:
     name: Promote approved candidate without rebuilding
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
       - name: Checkout approval commit
         uses: actions/checkout@v4
