@@ -26,7 +26,7 @@ portfolio_apt_update_without_docker(){
       esac
     done < <(find /etc/apt/sources.list.d -maxdepth 1 -type f -print0)
   fi
-  if ! find "$parts" -type f -exec grep -qiE '^[[:space:]]*(deb|Types:)' {} \; 2>/dev/null; then
+  if ! grep -qiE '^[[:space:]]*deb[[:space:]]' "$sources" && ! grep -RqiE '^[[:space:]]*(deb|Types:)' "$parts" 2>/dev/null; then
     rm -rf "$stage"; die "No Ubuntu/Debian package sources were found."
   fi
   if apt-get -o "Dir::Etc::sourcelist=$sources" -o "Dir::Etc::sourceparts=$parts" -o APT::Get::List-Cleanup=0 update; then rc=0; else rc=$?; fi
