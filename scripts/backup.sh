@@ -11,7 +11,7 @@ DB_PATH="${SQLITE_DB_PATH:-}"
 if [ -z "$DB_PATH" ]; then
   if [[ "${DATABASE_URL:-}" == file:* ]]; then
     DB_PATH="${DATABASE_URL#file:}"
-    DB_PATH="${DB_PATH%%\\?*}"
+    DB_PATH="${DB_PATH%%\?*}"
   else
     DB_PATH="./data/database/portfolio.sqlite"
   fi
