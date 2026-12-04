@@ -11,9 +11,9 @@ ENV_FILE="$INSTALL_DIR/.env"
 log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
 valid_admin_password(){
-  local password="$1"
-  # Accept strong passwords with punctuation; reject whitespace/control characters.
-  [[ "${#password}" -ge 8 && "${#password}" -le 128 && ! "$password" =~ [[:space:][:cntrl:]] ]]
+  # Safe .env/Compose-compatible alphabet: symbols are allowed, but quotes, backslashes,
+  # dollar expansion, and whitespace are deliberately excluded.
+  [[ "$1" =~ ^[A-Za-z0-9!@#%^\&*()_+=.,:?-]{8,128}$ ]]
 }
 need_root(){ [ "${EUID:-$(id -u)}" -eq 0 ] || die "Run with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" "$@"; }
@@ -498,6 +498,7 @@ selftest(){
   valid_admin_password "Abc12345" || die "8-character admin password should be accepted"
   valid_admin_password "Abc1234!" || die "passwords containing symbols should be accepted"
   valid_admin_password "Abc1234@#_xyz" || die "strong passwords with common symbols should be accepted"
+  valid_admin_password "Abc$12345" && die "dollar expansion must be rejected in plain Compose env values"
   valid_admin_password "Abc 12345" && die "passwords containing spaces should be rejected"
   valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
   valid_admin_password "$(printf 'A%.0s' {1..129})" && die "passwords over 128 characters should be rejected"
