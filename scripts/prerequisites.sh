@@ -44,9 +44,18 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 
 docker_ready=0
-if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-  docker_ready=1
-  log "Docker Engine and Compose v2 are already installed; skipping Docker repository setup."
+if command -v docker >/dev/null 2>&1; then
+  if docker compose version >/dev/null 2>&1; then
+    docker_ready=1
+    log "Docker Engine and Compose v2 are already installed; skipping Docker repository setup."
+  else
+    log "Docker Engine exists but the Compose v2 plugin is missing; checking distribution package."
+    portfolio_apt_update_without_docker || die "Could not refresh Ubuntu/Debian package indexes."
+    if apt-cache policy docker-compose-v2 2>/dev/null | grep -qE 'Candidate: [^()]'; then
+      apt-get install -y docker-compose-v2
+      docker compose version >/dev/null 2>&1 && docker_ready=1
+    fi
+  fi
 fi
 
 if [ "$docker_ready" -eq 0 ]; then
@@ -69,11 +78,17 @@ if [ "$docker_ready" -eq 0 ]; then
     log "Official Docker repository is unavailable. Falling back to distribution packages."
     rm -f /etc/apt/sources.list.d/portfolio-docker.list
     portfolio_apt_update_without_docker || die "Could not refresh Ubuntu/Debian package indexes for the Docker fallback."
-    if apt-cache show docker.io >/dev/null 2>&1 && apt-cache show docker-compose-v2 >/dev/null 2>&1; then
+    if command -v docker >/dev/null 2>&1; then
+      if apt-cache policy docker-compose-v2 2>/dev/null | grep -qE 'Candidate: [^()]'; then
+        apt-get install -y docker-compose-v2
+        docker compose version >/dev/null 2>&1 && docker_ready=1
+      fi
+    elif apt-cache policy docker.io 2>/dev/null | grep -qE 'Candidate: [^()]' && apt-cache policy docker-compose-v2 2>/dev/null | grep -qE 'Candidate: [^()]'; then
       apt-get install -y docker.io docker-compose-v2
       docker_ready=1
-    else
-      die "Docker is not installed and neither the official Docker repository nor distribution packages are available. Restore network access to download.docker.com or install Docker Engine + Compose v2, then rerun this installer."
+    fi
+    if [ "$docker_ready" -eq 0 ]; then
+      die "Docker Engine + Compose v2 could not be installed. The official Docker repository was unavailable and the distribution fallback had no usable packages. Restore access to download.docker.com or install Docker Engine + Compose v2, then rerun this installer."
     fi
   fi
 fi

@@ -49,6 +49,6 @@ portfolio_apt_update_without_docker() {
 
 if [ "${1:-}" = "--selftest" ]; then
   bash -n "$0"
-  grep -q 'download\\.docker\\.com' "$0"
+  grep -q 'download\.docker\.com' "$0"
   printf '[portfolio] APT isolation helper selftest: passed\n'
 fi
