@@ -28,6 +28,9 @@ mkdir -p "$BACKUP_DIR"
 
 if [ ! -f "$DB_PATH" ]; then
   echo "[backup] ERROR: SQLite database file not found at $DB_PATH" >&2
+  echo "[backup] DATABASE_URL=${DATABASE_URL:-<unset>}" >&2
+  echo "[backup] Expected persistent database directory contents:" >&2
+  ls -la "$(dirname "$DB_PATH")" >&2 2>/dev/null || true
   exit 1
 fi
 
@@ -58,7 +61,8 @@ elif command -v node >/dev/null 2>&1 && [ -f "./node_modules/@prisma/client/inde
     }).catch((err) => { console.error(err); process.exit(1); });
   '
 else
-  cp "$DB_PATH" "${WORK_DIR}/portfolio.sqlite"
+  echo "[backup] ERROR: No safe SQLite online-backup tool is available (sqlite3 or generated Prisma Client required)." >&2
+  exit 1
 fi
 
 echo "[backup] Archiving media storage from $STORAGE_PATH..."
@@ -73,9 +77,9 @@ ARCHIVE_PATH="${BACKUP_DIR}/portfolio-backup-${TIMESTAMP}.tar.gz"
 tar -czf "$ARCHIVE_PATH" -C "$WORK_DIR" portfolio.sqlite storage.tar.gz
 
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum "$ARCHIVE_PATH" > "${ARCHIVE_PATH}.sha256"
+  (cd "$BACKUP_DIR" && sha256sum "$(basename "$ARCHIVE_PATH")" > "$(basename "$ARCHIVE_PATH").sha256")
 else
-  shasum -a 256 "$ARCHIVE_PATH" > "${ARCHIVE_PATH}.sha256"
+  (cd "$BACKUP_DIR" && shasum -a 256 "$(basename "$ARCHIVE_PATH")" > "$(basename "$ARCHIVE_PATH").sha256")
 fi
 
 echo "[backup] SUCCESS: Created ${ARCHIVE_PATH}"
