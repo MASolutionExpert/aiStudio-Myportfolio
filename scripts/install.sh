@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-VERSION="0.6.0-rc.1"
+VERSION="0.7.0"
 REPO="MASolutionExpert/aiStudio-Myportfolio"
 IMAGE_BASE="ghcr.io/massolutionexpert/aistudio-myportfolio"
 INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
@@ -17,8 +17,9 @@ compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FI
 help(){
 cat <<'EOF'
 Usage:
-  portfolio install [--channel prerelease|stable] [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT]
-  portfolio update | status | logs | doctor | backup | rollback
+  portfolio install [--channel prerelease|stable] [--version TAG] [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT]
+  portfolio list [all|prerelease|stable]
+  portfolio update [--version TAG] | status | logs | doctor | backup | rollback
   portfolio --version | --help
 EOF
 }
@@ -43,19 +44,24 @@ release_tag(){
   fi
 }
 
-image_for(){
-  local channel="$1" tag
-  tag="$(release_tag "$channel")"
-  [ -n "$tag" ] || die "No $channel release exists yet."
-  if [ "$channel" = prerelease ]; then
-    [[ "$tag" == pre-* ]] || die "Unexpected pre-release tag: $tag"
-    printf '%s:sha-%s\n' "$IMAGE_BASE" "${tag#pre-}"
-  else
-    [[ "$tag" == v* ]] || die "Unexpected stable release tag: $tag"
-    printf '%s:%s\n' "$IMAGE_BASE" "$tag"
-  fi
+resolve_release(){
+  local channel="$1" requested="${2:-}" tag data expected_pre=false
+  if [ -n "$requested" ]; then
+    tag="$requested"; data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$tag")" || die "Release $tag not found."
+    [ "$(printf '%s' "$data" | jq -r '.draft')" = false ] || die "$tag is a draft."
+    [ "$channel" = prerelease ] && expected_pre=true
+    [ "$(printf '%s' "$data" | jq -r '.prerelease')" = "$expected_pre" ] || die "$tag is not in channel $channel."
+  else tag="$(release_tag "$channel")"; fi
+  [ -n "$tag" ] || die "No $channel release exists."
+  if [ "$channel" = prerelease ]; then [[ "$tag" =~ ^pre-[0-9a-f]{12}$ ]] || die "Invalid pre-release tag: $tag"
+  else [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || die "Invalid stable tag: $tag"; fi
+  printf '%s\n' "$tag"
 }
-
+image_for(){
+  local channel="$1" tag="$2"
+  if [ "$channel" = prerelease ]; then printf '%s:sha-%s\n' "$IMAGE_BASE" "${tag#pre-}"
+  else printf '%s:%s\n' "$IMAGE_BASE" "$tag"; fi
+}
 download_bundle(){
   local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1"
   mkdir -p "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
@@ -84,6 +90,7 @@ ADMIN_BOOTSTRAP_USERNAME=admin
 ADMIN_BOOTSTRAP_EMAIL=admin@example.com
 ADMIN_BOOTSTRAP_PASSWORD=$admin_pass
 IMAGE_TAG=$channel
+PORTFOLIO_RELEASE=$tag
 PORTFOLIO_IMAGE=$image
 REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
 PULL_POLICY=always
@@ -140,10 +147,11 @@ EOF
 }
 
 install_cmd(){
-  local channel=prerelease domain="" email="" no_tls=0 port=3000
+  local channel=prerelease domain="" email="" no_tls=0 port=3000 requested=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --channel) channel="$2"; shift 2;;
+      --version) requested="$2"; shift 2;;
       --domain) domain="$2"; shift 2;;
       --email) email="$2"; shift 2;;
       --no-tls) no_tls=1; shift;;
@@ -156,9 +164,8 @@ install_cmd(){
   install_prerequisites
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
   local tag image
-  tag="$(release_tag "$channel")"
-  [ -n "$tag" ] || die "No $channel release found."
-  image="$(image_for "$channel")"
+  tag="$(resolve_release "$channel" "$requested")"
+  image="$(image_for "$channel" "$tag")"
   download_bundle "$tag"
   write_env "$channel" "$image" "$port" "$domain" "$no_tls"
   compose config --quiet
@@ -179,19 +186,20 @@ backup_cmd(){
 update_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "Not installed."
-  local channel old_image port tag new_image
+  local channel old_image port tag new_image requested=""
+  while [ $# -gt 0 ]; do case "$1" in --version) requested="$2"; shift 2;; *) die "Unknown update option: $1";; esac; done
   channel="$(grep '^IMAGE_TAG=' "$ENV_FILE" | cut -d= -f2-)"
   old_image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
   port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)"
-  tag="$(release_tag "$channel")"
-  [ -n "$tag" ] || die "No release found for channel $channel."
-  new_image="$(image_for "$channel")"
+  tag="$(resolve_release "$channel" "$requested")"
+  new_image="$(image_for "$channel" "$tag")"
   [ "$new_image" != "$old_image" ] || { log "Already on latest $channel release ($tag)."; return; }
   backup_cmd
   cp "$ENV_FILE" "$STATE_DIR/env.previous"
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
   download_bundle "$tag"
   sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
+  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\\n' "$tag" >> "$ENV_FILE"; fi
   if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then
     log "Update failed; restoring previous image and compose configuration."
     cp "$STATE_DIR/env.previous" "$ENV_FILE"
@@ -202,7 +210,18 @@ update_cmd(){
   log "Updated successfully to $tag."
 }
 
-status_cmd(){ compose ps; }
+list_cmd(){
+  local channel="${1:-all}" data
+  case "$channel" in all|prerelease|stable) ;; *) die "Usage: portfolio list [all|prerelease|stable]";; esac
+  data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "GitHub Releases API unavailable."
+  printf '%s' "$data" | jq -r --arg channel "$channel" '.[] | select(.draft == false) | select($channel == "all" or ($channel == "prerelease" and .prerelease == true) or ($channel == "stable" and .prerelease == false)) | [if .prerelease then "PRE" else "STABLE" end, .tag_name, (.published_at // "")] | @tsv'
+}
+status_cmd(){
+  [ -f "$ENV_FILE" ] || die "Not installed."
+  printf 'Channel: '; grep '^IMAGE_TAG=' "$ENV_FILE" | cut -d= -f2-
+  printf 'Release: '; grep '^PORTFOLIO_RELEASE=' "$ENV_FILE" | cut -d= -f2- || true
+  compose ps
+}
 logs_cmd(){ compose logs --tail=150 -f; }
 doctor_cmd(){
   echo "Installer: $VERSION"
@@ -225,7 +244,8 @@ main(){
     --version) echo "$VERSION";;
     --help|help|-h) help;;
     install) install_cmd "$@";;
-    update) update_cmd;;
+    update) update_cmd "$@";;
+    list) list_cmd "$@";;
     backup) backup_cmd;;
     status) status_cmd;;
     logs) logs_cmd;;

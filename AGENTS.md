@@ -93,7 +93,7 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
    - Deployment order: CI builds an immutable SHA-tagged app image and publishes a pre-release for each main commit. A stable tag is created only after owner approval and promotes that exact image; no server-side build is required.
    - `scripts/install.sh install --channel prerelease|stable` selects the release channel. The server pulls immutable images from GHCR; no build occurs on the server.
 
-7. **Installer (`scripts/install.sh`):** a single-file, zero-dependency installer that ships inside the clone, together with `deploy/nginx/portfolio.conf.template`. Subcommands: `install` (`--domain/--email/--no-tls/--port/--build/--yes`), `update`, `status`, `logs`, `doctor`, `uninstall`, `selftest`, plus `--version`/`--help`. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` or `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
+7. **Installer (`scripts/install.sh`):** a single-file, zero-dependency installer that ships inside the clone, together with `deploy/nginx/portfolio.conf.template`. Commands: install, list [all|prerelease|stable], update [--version TAG], status, logs, doctor, backup, rollback, selftest, --version and --help. Install supports --channel prerelease|stable, --version TAG, --domain, --email, --no-tls and --port. No unsupported --build, --yes or uninstall options. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` or `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
 
 ---
 
@@ -115,8 +115,8 @@ Before completing any task or pushing to GitHub:
 2. Every push to `main` must pass the quality gate, build an immutable GHCR image tagged `sha-<12-char-commit>`, and publish a GitHub pre-release named `pre-<short-sha>`.
 3. A pre-release is for the owner's test environment only. Never publish `:latest` or move the stable tag on a main push.
 4. Only after explicit owner approval may a stable version tag such as `v0.6.0` be created on the exact tested commit.
-5. The stable workflow promotes the existing SHA image to version and `:stable` tags without rebuilding it.
-6. Test installs/updates resolve only GitHub pre-releases. Production installs/updates resolve only stable GitHub releases.
+5. The stable workflow promotes the existing SHA image to version, `:stable` and `:latest` tags without rebuilding it.
+6. Test installs/updates resolve only GitHub pre-releases, including exact older tags. Production installs/updates resolve only stable GitHub releases.
 7. Installer updates preserve `.env`, secrets, SQLite database, media, backups and custom host configuration. Back up before migration/update and verify readiness afterwards.
 8. Image rollback alone is not a database rollback. For incompatible migrations, restore the matching pre-update database and media backup.
 9. Never claim a test, deployment, backup or rollback succeeded unless the corresponding command/workflow completed and its result was inspected.

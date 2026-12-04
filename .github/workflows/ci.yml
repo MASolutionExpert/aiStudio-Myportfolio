@@ -101,6 +101,8 @@ jobs:
           docker push "ghcr.io/${SLUG}:${VERSION}"
           docker tag "$SOURCE" "ghcr.io/${SLUG}:stable"
           docker push "ghcr.io/${SLUG}:stable"
+          docker tag "$SOURCE" "ghcr.io/${SLUG}:latest"
+          docker push "ghcr.io/${SLUG}:latest"
           NOTES="$(mktemp)"
           {
             echo "## Stable release ${VERSION}"
@@ -109,5 +111,6 @@ jobs:
             echo "- Image: \`ghcr.io/${SLUG}:${VERSION}\`"
             echo "- Source image: \`$SOURCE\`"
           } > "$NOTES"
+          if gh release view "$VERSION" >/dev/null 2>&1; then echo "::error::Release $VERSION already exists. Use a new version tag."; exit 1; fi
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" --latest
           rm -f "$NOTES"
