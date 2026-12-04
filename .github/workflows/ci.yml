@@ -133,6 +133,20 @@ jobs:
             echo
             echo "This is a test candidate. It is not Stable until explicitly approved."
           } > "$NOTES"
-          gh release create "$TAG" "$BUNDLE_MANIFEST" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --prerelease
+          CREATED=0
+          for attempt in 1 2 3 4; do
+            if gh release create "$TAG" "$BUNDLE_MANIFEST" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --prerelease; then
+              CREATED=1
+              break
+            fi
+            # A release may have been created even if the CLI lost the response.
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              CREATED=1
+              break
+            fi
+            echo "::warning::Release creation attempt $attempt failed; retrying after a short delay."
+            sleep $((attempt * 15))
+          done
           rm -f "$NOTES" "$BUNDLE_MANIFEST"
+          [ "$CREATED" -eq 1 ] || { echo "::error::Could not publish candidate release $TAG after retries."; exit 1; }
 
