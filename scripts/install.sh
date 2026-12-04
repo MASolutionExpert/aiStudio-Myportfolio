@@ -356,23 +356,23 @@ backup_cmd(){
     --entrypoint /bin/bash app -lc '
       set -Eeuo pipefail
       backup_output="$(bash /portfolio-backup.sh)"
-      printf "%s\\n" "$backup_output"
-      if printf "%s\\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
-        printf "PORTFOLIO_BACKUP_VERIFIED=NONE\\n"
+      printf "%s\n" "$backup_output"
+      if printf "%s\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
+        printf "PORTFOLIO_BACKUP_VERIFIED=NONE\n"
         exit 0
       fi
-      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
+      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\n" | sort -nr | head -n1 | cut -d" " -f2-)"
       [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
       bash /portfolio-restore-test.sh "$latest"
-      printf "PORTFOLIO_BACKUP_VERIFIED=%s\\n" "$latest"
+      printf "PORTFOLIO_BACKUP_VERIFIED=%s\n" "$latest"
     ' 2>&1)"; then
     rm -f "$backup_env"
-    printf '%s\\n' "$output" >&2
+    printf '%s\n' "$output" >&2
     die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."
   fi
   rm -f "$backup_env"
-  printf '%s\\n' "$output"
-  verified="$(printf '%s\\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
+  printf '%s\n' "$output"
+  verified="$(printf '%s\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
   [ -n "$verified" ] || die "Backup task exited without a verification marker."
   if [ "$verified" = "NONE" ]; then
     log "No initialized database or media files exist; no backup was necessary for this first-install recovery."
