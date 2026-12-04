@@ -74,7 +74,7 @@ download_bundle(){
   stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
   mkdir -p "$stage/scripts" "$stage/deploy/nginx" "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
   local release_json manifest_url
-  local files=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
+  local files=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
   release_json="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$ref")" || { rm -rf "$stage"; die "Could not read release metadata for $ref."; }
   manifest_url="$(printf '%s' "$release_json" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n 1)"
   # Older pre-manifest releases remain installable for compatibility, but are explicitly
@@ -107,6 +107,7 @@ download_bundle(){
     mv "$stage/scripts/install.sh" "$INSTALL_DIR/scripts/install.sh"
     mv "$stage/scripts/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
     mv "$stage/scripts/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
+    mv "$stage/scripts/restore-test.sh" "$INSTALL_DIR/scripts/restore-test.sh"
   fi
   mv "$stage/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
   mv "$stage/deploy/nginx/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
@@ -331,9 +332,11 @@ backup_cmd(){
   # the app service itself is stopped, unlike 'docker compose exec'.
   output="$(compose run --rm --no-deps --pull never \
     -v "$backup_dir:/host-backups" -e BACKUP_DIR=/host-backups \
+    -v "$INSTALL_DIR/scripts/backup.sh:/portfolio-backup.sh:ro" \
+    -v "$INSTALL_DIR/scripts/restore-test.sh:/portfolio-restore-test.sh:ro" \
     --entrypoint /bin/bash app -lc '
       set -Eeuo pipefail
-      backup_output="$(./scripts/backup.sh)"
+      backup_output="$(bash /portfolio-backup.sh)"
       printf "%s\n" "$backup_output"
       if printf "%s\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
         printf "PORTFOLIO_BACKUP_VERIFIED=NONE\n"
@@ -341,7 +344,7 @@ backup_cmd(){
       fi
       latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\n" | sort -nr | head -n1 | cut -d" " -f2-)"
       [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
-      ./scripts/restore-test.sh "$latest"
+      bash /portfolio-restore-test.sh "$latest"
       printf "PORTFOLIO_BACKUP_VERIFIED=%s\n" "$latest"
     ' 2>&1)" || { printf '%s\n' "$output" >&2; die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."; }
   printf '%s\n' "$output"
@@ -503,6 +506,7 @@ selftest(){
   [ -f docker-compose.yml ] || die "docker-compose.yml missing"
   [ -f deploy/nginx/portfolio.conf.template ] || die "Nginx template missing"
   [ -f scripts/backup.sh ] || die "backup script missing"
+  [ -f scripts/restore-test.sh ] || die "restore-test script missing"
   [ -f scripts/prerequisites.sh ] || die "prerequisites helper missing"
   bash -n scripts/prerequisites.sh
   bash scripts/prerequisites.sh --selftest
