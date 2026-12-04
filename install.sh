@@ -22,7 +22,7 @@ TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.prerelease == true and .d
 RELEASE="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$TAG")" || die "Could not read release metadata for $TAG."
 MANIFEST_URL="$(printf '%s' "$RELEASE" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n 1)"
 [ -n "$MANIFEST_URL" ] || die "Release $TAG has no checksum manifest. Refusing an unverified installation."
-FILES=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
+FILES=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
 mkdir -p "$STAGE/scripts" "$STAGE/deploy/nginx"
 log "Downloading versioned installer bundle ($TAG)..."
 curl --retry 3 --connect-timeout 10 -fL "$MANIFEST_URL" -o "$STAGE/portfolio-bundle.sha256"
