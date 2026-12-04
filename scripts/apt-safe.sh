@@ -31,8 +31,7 @@ portfolio_apt_update_without_docker() {
       esac
     done < <(find "$apt_root/sources.list.d" -maxdepth 1 -type f -print0)
   fi
-  if ! grep -qiE '^[[:space:]]*deb[[:space:]]' "$sources" &&
-     ! find "$sourceparts" -type f -exec grep -qiE '^[[:space:]]*(deb|Types:)' {} \; 2>/dev/null; then
+  if ! grep -qiE '^[[:space:]]*deb[[:space:]]' "$sources" && ! grep -RqiE '^[[:space:]]*(deb|Types:)' "$sourceparts" 2>/dev/null; then
     printf '[portfolio] ERROR: No non-Docker APT sources are configured.\n' >&2
     rm -rf "$stage"
     return 1
