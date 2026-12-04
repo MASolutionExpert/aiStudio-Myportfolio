@@ -9,6 +9,7 @@ Supported: Ubuntu 22.04/24.04 and Debian 12/13, amd64 or arm64.
 Run the bootstrap command from an interactive terminal:
 
 ```bash
+# public-repo-ok: public repository bootstrap script
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh
 ```
 
