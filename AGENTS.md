@@ -109,33 +109,14 @@ Before completing any task or pushing to GitHub:
 6. Report exact commands executed and literal observed results—never claim unexecuted checks passed.
 
 ---
-## 4. Release Model — One Branch (`main`), One Script, One Image Tag (PERMANENT)
+## 4. Release Model — Single Branch, Owner-Gated Stable Promotion
 
-The owner runs exactly one production server and does the testing there. There is no
-staging box, no `develop`/`qa` channel and no release ceremony:
-
-1. **`main` is the only branch.** Do not create feature branches for delivery, do not add
-   release channels, do not delete `main`, and do not reintroduce a second long-lived branch.
-2. **Push to `main` when a unit of work is complete** (after the Section 3 gates pass).
-   `.github/workflows/ci.yml` is the only pipeline: quality gate -> mirror `redis`/`node`
-   into GHCR -> build & push `ghcr.io/<owner>/<repo>:latest` (+ `:vX.Y.Z`, `:sha-<commit>`)
-   -> boot the pushed image with Compose and assert `/api/readyz` -> publish a rolling
-   GitHub Release for the `package.json` version.
-3. **`:latest` always means "the tip of main".** Nothing else may move it. Never publish
-   an image from a branch that is not `main`.
-4. **Server deployment is one command, with zero manual prerequisite steps** (README "Ubuntu
-   Server Deployment"): `git clone` then `sudo bash scripts/install.sh install [--domain ...] [--email ...] [--no-tls] [--port ...] [--build] [--yes]`. Everything ships inside the clone (`docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`); there is no `scripts/ubuntu.sh`, no `portfolio-deploy`, no pre-created tokens, no hand `docker login`.
-5. **Versioning:** bump `package.json` (and `scripts/install.sh` VERSION when the installer changed) in the same commit as the change. CI derives the release tag from it.
-6. **Never weaken, bypass or duplicate the gates.** The quality gate exists once, in
-   `.github/workflows/_quality.yml`, and is called by CI; GitHub event values reach `run:`
-   only through `env:`.
-
-## 5. Agent Working Law — Cloud Sandbox Limits & Release Gate (PERMANENT)
-
-This law governs automated AI coding agents working in a limited cloud sandbox:
-
-1. **Sandbox limits are real:** the agent sandbox has no real database, no Docker daemon, no systemd, and no ability to install packages. Agents MUST NOT install anything unless the owner explicitly asks. Run ONLY the verification gates that can actually run with the existing `node_modules` (`npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`) and SKIP — explicitly reporting as skipped — anything the sandbox cannot run (live app probes, Docker builds, DB migrations). Never insist on running what the sandbox cannot run.
-2. **Commit and push each completed unit of work to `main` promptly (Section 4.2):** the sandbox is ephemeral, so `main` is the only durable copy. Do not park work on side branches, and do not create a `develop`/`qa` branch again — that model was rejected by the owner.
-3. **The server is the QA environment:** the owner installs `main` with the README one-liner and reports the result. If a bug is confirmed, fix it on `main` and push; CI republishes `:latest` in one pipeline run. Never introduce pre-releases, candidate branches, `:stable`/`:prerelease` tags or extra channels to "protect" production.
-4. **Never claim a deployment works without evidence:** report the exact commands run, their literal output, and everything skipped because the sandbox cannot execute it (Docker daemon, network, systemd).
-5. **Honest reporting:** always report exactly which commands were executed and their literal results, and which checks were skipped because the sandbox cannot run them. Never claim an unexecuted check passed.
+1. `main` is the only long-lived branch. Do not create a develop/staging branch.
+2. Every push to `main` must pass the quality gate, build an immutable GHCR image tagged `sha-<12-char-commit>`, and publish a GitHub pre-release named `pre-<short-sha>`.
+3. A pre-release is for the owner's test server only. Never publish `:latest` or move the stable tag on a main push.
+4. Only after explicit owner approval may a stable version tag such as `v0.6.0` be created on the exact tested commit.
+5. The stable workflow must promote the existing SHA image to version and `:stable` tags without rebuilding it.
+6. Test installs/updates resolve only GitHub pre-releases. Production installs/updates resolve only stable GitHub releases.
+7. Installer updates must preserve `.env`, secrets, SQLite database, media, backups and custom host configuration. Back up before migration/update and verify readiness afterwards.
+8. Database rollback is not assumed safe after a migration. If a migration is not backward-compatible, restore must use the matching pre-update database backup.
+9. Never claim a test, deployment, backup or rollback succeeded unless the corresponding command/workflow actually completed and its result was inspected.
