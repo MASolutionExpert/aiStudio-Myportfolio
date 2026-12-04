@@ -148,6 +148,8 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$*" >> "$DOCKER_CALL_LOG"
           case "$*" in
+            *"compose"*"version"*) printf 'Docker Compose version v2.30.0\\n' ;;
+            "info") printf 'Mock Docker daemon ready\\n' ;;
             *"compose"*"config --format json"*)
               printf '{"volumes":{"portfolio_database":{"name":"mock-db-volume"},"portfolio_storage":{"name":"mock-storage-volume"}}}\n'
               ;;

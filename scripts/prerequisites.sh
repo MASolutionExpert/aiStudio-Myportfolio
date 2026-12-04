@@ -44,24 +44,30 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 
 docker_ready=0
-if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
-  docker_ready=1
-  log "Docker Engine and Compose v2 are already installed; skipping Docker repository setup."
+if command -v docker >/dev/null 2>&1; then
+  if docker compose version >/dev/null 2>&1; then
+    docker_ready=1
+    log "Docker Engine and Compose v2 are already installed; skipping Docker repository setup."
+  else
+    log "Docker Engine is present but Compose v2 is missing; preserving the existing Engine."
+    portfolio_apt_update_without_docker || die "Could not refresh Ubuntu/Debian package indexes to install Compose v2."
+    if apt-cache policy docker-compose-v2 2>/dev/null | grep -qE 'Candidate: [^()]'; then
+      apt-get install -y docker-compose-v2
+      docker compose version >/dev/null 2>&1 && docker_ready=1
+    fi
+    [ "$docker_ready" -eq 1 ] || die "Docker Engine is installed but Compose v2 is unavailable. The installer did not replace your existing Docker Engine. Install the Compose v2 plugin, then rerun."
+  fi
 fi
 
 if [ "$docker_ready" -eq 0 ]; then
   log "Docker is missing. Trying the official Docker repository first..."
-  docker_repo_ok=0
   if curl --retry 2 --retry-delay 2 --connect-timeout 10 -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /tmp/portfolio-docker.asc; then
     install -m 0755 -d /etc/apt/keyrings
     install -m 0644 /tmp/portfolio-docker.asc /etc/apt/keyrings/docker.asc
     rm -f /tmp/portfolio-docker.asc
-    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' "$ARCH" "$ID" "$VERSION_CODENAME" > /etc/apt/sources.list.d/portfolio-docker.list
-    if apt-get update; then
-      if apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-        docker_ready=1
-        docker_repo_ok=1
-      fi
+    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\\n' "$ARCH" "$ID" "$VERSION_CODENAME" > /etc/apt/sources.list.d/portfolio-docker.list
+    if apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
+      docker_ready=1
     fi
   fi
 
