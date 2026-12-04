@@ -1,76 +1,36 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
-# =============================================================================
-# SQLite + Storage Backup Integrity & Restore Verification Script
-# Verifies SHA-256 digest, unpacks archive into an isolated temp directory,
-# and executes SQLite PRAGMA integrity_check on the restored database copy.
-# =============================================================================
+log(){ printf '[portfolio restore-test] %s\n' "$*"; }
+die(){ printf '[portfolio restore-test] ERROR: %s\n' "$*" >&2; exit 1; }
 
-ARCHIVE_PATH="${1:-}"
-if [ -z "$ARCHIVE_PATH" ]; then
-  ARCHIVE_PATH="$(ls -t ./backups/portfolio-backup-*.tar.gz 2>/dev/null | head -n 1 || true)"
+if [ "${1:-}" = "--selftest" ]; then
+  bash -n "$0"
+  command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is required."
+  log "Restore-test selftest: passed"
+  exit 0
 fi
 
-if [ -z "$ARCHIVE_PATH" ] || [ ! -f "$ARCHIVE_PATH" ]; then
-  echo "[restore-test] ERROR: No backup archive found. Pass path as first argument." >&2
-  exit 1
-fi
+ARCHIVE="${1:-}"
+[ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || die "Usage: restore-test.sh /path/to/portfolio-backup.tar.gz"
+[ -f "$ARCHIVE.sha256" ] || die "Checksum file is missing: $ARCHIVE.sha256"
+command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
+command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is required."
 
-if [ -f "${ARCHIVE_PATH}.sha256" ]; then
-  echo "[restore-test] Verifying SHA-256 checksum..."
-  if command -v sha256sum >/dev/null 2>&1; then
-    EXPECTED="$(awk '{print $1}' "${ARCHIVE_PATH}.sha256")"
-    ACTUAL="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
-  else
-    EXPECTED="$(awk '{print $1}' "${ARCHIVE_PATH}.sha256")"
-    ACTUAL="$(shasum -a 256 "$ARCHIVE_PATH" | awk '{print $1}')"
-  fi
-  [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] || {
-    echo "[restore-test] ERROR: SHA-256 checksum mismatch." >&2
-    exit 1
-  }
-fi
+log "Verifying archive SHA-256..."
+(
+  cd "$(dirname "$ARCHIVE")"
+  sha256sum -c "$(basename "$ARCHIVE").sha256"
+)
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
-
-echo "[restore-test] Extracting archive to temporary sandbox..."
-tar -xzf "$ARCHIVE_PATH" -C "$WORK_DIR"
-
-if [ ! -f "${WORK_DIR}/portfolio.sqlite" ]; then
-  echo "[restore-test] ERROR: portfolio.sqlite missing from archive" >&2
-  exit 1
-fi
-
-if command -v sqlite3 >/dev/null 2>&1; then
-  echo "[restore-test] Running SQLite PRAGMA integrity_check..."
-  CHECK_RESULT="$(sqlite3 "${WORK_DIR}/portfolio.sqlite" "PRAGMA integrity_check;")"
-  if [ "$CHECK_RESULT" != "ok" ]; then
-    echo "[restore-test] ERROR: Integrity check failed: $CHECK_RESULT" >&2
-    exit 1
-  fi
-elif command -v node >/dev/null 2>&1 && [ -f "./node_modules/@prisma/client/index.js" ]; then
-  echo "[restore-test] Running Prisma/SQLite integrity_check..."
-  RESTORE_DB="${WORK_DIR}/portfolio.sqlite" node -e '
-    import("./node_modules/@prisma/client/index.js").then(async ({ PrismaClient }) => {
-      const client = new PrismaClient({ datasources: { db: { url: `file:${process.env.RESTORE_DB}` } } });
-      try {
-        const result = await client.$queryRawUnsafe("PRAGMA integrity_check;");
-        if (!Array.isArray(result) || result[0]?.integrity_check !== "ok") {
-          throw new Error("SQLite integrity_check failed: " + JSON.stringify(result));
-        }
-      } finally {
-        await client.$disconnect();
-      }
-    }).catch((error) => { console.error(error); process.exit(1); });
-  '
-else
-  echo "[restore-test] ERROR: sqlite3 or generated Prisma Client is required to verify the restored database." >&2
-  exit 1
-fi
-
-mkdir -p "${WORK_DIR}/storage_restored"
-tar -xzf "${WORK_DIR}/storage.tar.gz" -C "${WORK_DIR}/storage_restored"
-
-echo "[restore-test] SUCCESS: Backup archive ${ARCHIVE_PATH} verified and restorable."
+tar -tzf "$ARCHIVE" > "$WORK_DIR/archive-list.txt"
+grep -qx 'portfolio.sqlite' "$WORK_DIR/archive-list.txt" || die "SQLite database is missing from the archive."
+grep -qx 'storage.tar.gz' "$WORK_DIR/archive-list.txt" || die "Media archive is missing from the backup."
+tar -xzf "$ARCHIVE" -C "$WORK_DIR"
+[ -s "$WORK_DIR/portfolio.sqlite" ] || die "Restored database file is empty."
+CHECK="$(sqlite3 "$WORK_DIR/portfolio.sqlite" "PRAGMA integrity_check;")"
+[ "$CHECK" = "ok" ] || die "Restored SQLite integrity_check failed: $CHECK"
+tar -tzf "$WORK_DIR/storage.tar.gz" > "$WORK_DIR/storage-list.txt"
+log "SUCCESS: archive checksum, SQLite integrity and media archive are valid."
