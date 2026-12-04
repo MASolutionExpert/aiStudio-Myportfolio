@@ -44,6 +44,9 @@ jobs:
           sh -n scripts/docker-entrypoint.sh
           sh -n scripts/backup.sh
           sh -n scripts/restore-test.sh
+          bash -n install.sh
+          bash -n scripts/prerequisites.sh
+          bash scripts/prerequisites.sh --selftest
           bash -n scripts/install.sh
           bash scripts/install.sh --version
           bash scripts/install.sh --help

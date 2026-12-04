@@ -71,6 +71,10 @@ jobs:
           docker push "ghcr.io/${SLUG}:latest"
           git tag -a "$VERSION" "$SHA" -m "Stable release $VERSION"
           git push origin "$VERSION"
+          ASSET_DIR="$RUNNER_TEMP/portfolio-stable-assets"
+          mkdir -p "$ASSET_DIR"
+          gh release download "$CANDIDATE" --pattern portfolio-bundle.sha256 --dir "$ASSET_DIR"
+          test -s "$ASSET_DIR/portfolio-bundle.sha256"
           NOTES="$(mktemp)"
           {
             echo "## Stable release $VERSION"
@@ -80,5 +84,6 @@ jobs:
             echo "- Promoted image: ghcr.io/${SLUG}:${VERSION}"
             echo "- Promotion reused the candidate image; no rebuild was performed."
           } > "$NOTES"
-          gh release create "$VERSION" --target "$SHA" --title "$VERSION" --notes-file "$NOTES" --latest
+          gh release create "$VERSION" "$ASSET_DIR/portfolio-bundle.sha256" --target "$SHA" --title "$VERSION" --notes-file "$NOTES" --latest
           rm -f "$NOTES"
+          rm -rf "$ASSET_DIR"

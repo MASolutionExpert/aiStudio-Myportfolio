@@ -28,14 +28,14 @@ Quality gate: passed. This candidate is not Stable until explicitly approved.
 
 \`\`\`bash
 # public-repo-ok: public repository bootstrap script
-sudo apt-get update && sudo apt-get install -y ca-certificates curl && curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh
 \`\`\`
 
 The installer is interactive. It asks for the domain, HTTPS choice, certificate email when needed, application port and initial administrator credentials. No branch, release tag, Git operation or channel selection is required from the server operator.
 
 ## Server menu
 
-Run \`sudo portfolio\` to open the TUI:
+Run \`portfolio\` to open the TUI:
 - Install or update to the latest tested candidate
 - Downgrade to the latest owner-approved Stable release
 - Status and health checks

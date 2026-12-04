@@ -76,15 +76,18 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="$(mktemp)"
+          BUNDLE_MANIFEST="$RUNNER_TEMP/portfolio-bundle.sha256"
+          sha256sum scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
           {
             echo "## Test candidate $TAG"
             echo
             echo "- Exact commit: $GITHUB_SHA"
             echo "- Immutable image: $IMAGE"
             echo "- Quality gate: passed"
+            echo "- Installer bundle: SHA-256 manifest attached"
             echo
             echo "This is a test candidate. It is not Stable until explicitly approved."
           } > "$NOTES"
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --prerelease
-          rm -f "$NOTES"
+          gh release create "$TAG" "$BUNDLE_MANIFEST" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --prerelease
+          rm -f "$NOTES" "$BUNDLE_MANIFEST"
 

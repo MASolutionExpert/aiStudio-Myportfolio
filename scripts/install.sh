@@ -27,12 +27,13 @@ EOF
 }
 
 install_prerequisites(){
-  command -v apt-get >/dev/null 2>&1 || die "This installer supports Ubuntu/Debian with apt."
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl jq openssl
-  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2
-    systemctl enable --now docker
+  local helper="$INSTALL_DIR/scripts/prerequisites.sh"
+  [ -f "$helper" ] || die "Prerequisites helper is missing. Re-run the one-line bootstrap command."
+  chmod 755 "$helper"
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    bash "$helper" --check
+  else
+    bash "$helper"
   fi
 }
 
@@ -67,16 +68,29 @@ download_bundle(){
   local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1" stage
   stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
   mkdir -p "$stage/scripts" "$stage/deploy/nginx" "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
-  # Fetch the complete manager/config bundle before replacing any installed file.
-  if ! curl -fsSL "$base/scripts/install.sh" -o "$stage/scripts/install.sh" ||
-     ! curl -fsSL "$base/scripts/portfolio-tui.sh" -o "$stage/scripts/portfolio-tui.sh" ||
-     ! curl -fsSL "$base/scripts/backup.sh" -o "$stage/scripts/backup.sh" ||
-     ! curl -fsSL "$base/docker-compose.yml" -o "$stage/docker-compose.yml" ||
-     ! curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$stage/deploy/nginx/portfolio.conf.template"; then
-    rm -rf "$stage"
-    die "Could not download the complete deployment bundle for $ref; installed files were left untouched."
+  local release_json manifest_url
+  local files=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
+  release_json="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$ref")" || { rm -rf "$stage"; die "Could not read release metadata for $ref."; }
+  manifest_url="$(printf '%s' "$release_json" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n 1)"
+  # Older pre-manifest releases remain installable for compatibility, but are explicitly
+  # marked as legacy. All new candidates and newly promoted Stable releases carry a manifest.
+  if [ -n "$manifest_url" ]; then
+    curl -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Could not download checksum manifest for $ref."; }
+  else
+    log "WARNING: $ref is a legacy release without a checksum manifest."
+  fi
+  for file in "${files[@]}"; do
+    mkdir -p "$stage/$(dirname "$file")"
+    if ! curl -fsSL "$base/$file" -o "$stage/$file"; then
+      rm -rf "$stage"
+      die "Could not download $file for $ref; installed files were left untouched."
+    fi
+  done
+  if [ -n "$manifest_url" ]; then
+    (cd "$stage" && sha256sum -c portfolio-bundle.sha256) || { rm -rf "$stage"; die "Checksum verification failed for release $ref."; }
   fi
   chmod 755 "$stage/scripts/"*.sh
+  mv "$stage/scripts/prerequisites.sh" "$INSTALL_DIR/scripts/prerequisites.sh"
   mv "$stage/scripts/install.sh" "$INSTALL_DIR/scripts/install.sh"
   mv "$stage/scripts/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
   mv "$stage/scripts/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
@@ -364,6 +378,9 @@ selftest(){
   [ -f docker-compose.yml ] || die "docker-compose.yml missing"
   [ -f deploy/nginx/portfolio.conf.template ] || die "Nginx template missing"
   [ -f scripts/backup.sh ] || die "backup script missing"
+  [ -f scripts/prerequisites.sh ] || die "prerequisites helper missing"
+  bash -n scripts/prerequisites.sh
+  bash scripts/prerequisites.sh --selftest
   valid_admin_password "Abc12345" || die "8-character admin password should be accepted"
   valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
   valid_admin_password "Abc1234!" && die "special characters should be rejected by installer"
