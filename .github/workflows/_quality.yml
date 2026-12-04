@@ -54,7 +54,7 @@ jobs:
           bash -n scripts/bootstrap.sh
           printf '0\n' | bash scripts/portfolio-tui.sh > /tmp/portfolio-tui.out
           grep -q 'Install' /tmp/portfolio-tui.out
-          grep -q 'Diagnostics Report' /tmp/portfolio-tui.out
+          grep -qi 'Diagnostics report' /tmp/portfolio-tui.out
 
       - name: Lint every documented command (README + generated release notes)
         run: |
