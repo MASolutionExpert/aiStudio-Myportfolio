@@ -106,12 +106,16 @@ download_bundle(){
 
 write_initial_env(){
   local image="$1" tag="$2" port="$3" domain="$4" tls="$5" cert_email="$6" admin_email="$7" admin_password="$8"
+  local app_url="http://127.0.0.1:$port"
+  if [ -n "$domain" ]; then
+    if [ "$tls" = "1" ]; then app_url="https://$domain"; else app_url="http://$domain"; fi
+  fi
   umask 077
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
   cat > "$ENV_FILE" <<EOF
 NODE_ENV=production
 HOST_PORT=$port
-APP_URL=http://127.0.0.1:$port
+APP_URL=$app_url
 SESSION_SECRET=$(openssl rand -hex 32)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 AUTO_SEED=true
