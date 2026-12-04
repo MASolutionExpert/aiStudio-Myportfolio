@@ -7,11 +7,14 @@ set -euo pipefail
 # or Prisma VACUUM INTO) plus compressed /data/storage archive with SHA-256.
 # =============================================================================
 
-DB_PATH="${SQLITE_DB_PATH:-./data/database/portfolio.sqlite}"
-if [ ! -f "$DB_PATH" ] && [ -n "${DATABASE_URL:-}" ] && [[ "${DATABASE_URL}" == file:* ]]; then
-  RAW_DB="${DATABASE_URL#file:}"
-  RAW_DB="${RAW_DB%%\?*}"
-  [ -f "$RAW_DB" ] && DB_PATH="$RAW_DB"
+DB_PATH="${SQLITE_DB_PATH:-}"
+if [ -z "$DB_PATH" ]; then
+  if [[ "${DATABASE_URL:-}" == file:* ]]; then
+    DB_PATH="${DATABASE_URL#file:}"
+    DB_PATH="${DB_PATH%%\\?*}"
+  else
+    DB_PATH="./data/database/portfolio.sqlite"
+  fi
 fi
 
 STORAGE_PATH="${STORAGE_ROOT:-./data/storage}"
@@ -27,11 +30,19 @@ trap cleanup EXIT
 mkdir -p "$BACKUP_DIR"
 
 if [ ! -f "$DB_PATH" ]; then
-  echo "[backup] ERROR: SQLite database file not found at $DB_PATH" >&2
-  echo "[backup] DATABASE_URL=${DATABASE_URL:-<unset>}" >&2
-  echo "[backup] Expected persistent database directory contents:" >&2
-  ls -la "$(dirname "$DB_PATH")" >&2 2>/dev/null || true
-  exit 1
+  DB_DIR="$(dirname "$DB_PATH")"
+  if find "$DB_DIR" -maxdepth 1 -type f -print -quit 2>/dev/null | grep -q .; then
+    echo "[backup] ERROR: Database file is missing but the database volume contains other files; refusing an unsafe update." >&2
+    ls -la "$DB_DIR" >&2 2>/dev/null || true
+    exit 1
+  fi
+  if [ -d "$STORAGE_PATH" ] && find "$STORAGE_PATH" -type f -print -quit 2>/dev/null | grep -q .; then
+    echo "[backup] ERROR: Database file is missing while media files exist; refusing to proceed without a complete backup." >&2
+    exit 1
+  fi
+  echo "[backup] No initialized database or media files exist; this is an empty first-install volume."
+  echo "PORTFOLIO_BACKUP_NOT_REQUIRED=1"
+  exit 0
 fi
 
 echo "[backup] Creating WAL-safe SQLite snapshot..."
