@@ -4,7 +4,7 @@ Next.js, SQLite + Prisma ORM, and Redis. Deployment target: Ubuntu Server with D
 
 ## Install
 
-On a fresh Ubuntu 22.04 / 24.04 server, run this single command:
+On a fresh Ubuntu 22.04 / 24.04 or Debian 12 / 13 server, run this single command:
 
 ```bash
 # public-repo-ok: public repository bootstrap script

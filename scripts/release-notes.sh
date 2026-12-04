@@ -24,7 +24,7 @@ Image: \`${IMAGE}\`
 
 Quality gate: passed. This candidate is not Stable until explicitly approved.
 
-## Install on Ubuntu 22.04 / 24.04
+## Install on Ubuntu 22.04 / 24.04 or Debian 12 / 13
 
 \`\`\`bash
 # public-repo-ok: public repository bootstrap script

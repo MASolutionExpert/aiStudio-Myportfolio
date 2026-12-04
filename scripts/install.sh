@@ -43,7 +43,7 @@ release_tag(){
     curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name // empty'
   else
     data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "GitHub Releases API unavailable."
-    printf '%s' "$data" | jq -r '[.[] | select(.prerelease == true and .draft == false)] | sort_by(.published_at) | last | .tag_name // empty'
+    printf '%s' "$data" | jq -r '[.[] | select(.prerelease == true and .draft == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty'
   fi
 }
 resolve_release(){

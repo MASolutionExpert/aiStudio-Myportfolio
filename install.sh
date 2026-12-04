@@ -17,7 +17,7 @@ apt-get update
 apt-get install -y ca-certificates curl jq
 log "Finding the latest CI-passed test candidate..."
 RELEASES="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "GitHub Releases API is unavailable."
-TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.prerelease == true and .draft == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$"))] | sort_by(.published_at) | last | .tag_name // empty')"
+TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.prerelease == true and .draft == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty')"
 [ -n "$TAG" ] || die "No tested candidate release is available yet. Wait for GitHub Actions to finish."
 RELEASE="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$TAG")" || die "Could not read release metadata for $TAG."
 MANIFEST_URL="$(printf '%s' "$RELEASE" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n 1)"
