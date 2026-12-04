@@ -12,10 +12,10 @@ Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
 
 No Git clone, GitHub token, or manual Docker setup is required:
 
-~~~bash
+```bash
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh -o /tmp/portfolio-install.sh
 sudo bash /tmp/portfolio-install.sh install --channel prerelease --domain example.com --email admin@example.com
-~~~
+```
 
 For HTTP-only testing, use --no-tls and omit --email. For production, select --channel stable. The installer installs Docker/Compose prerequisites, generates secrets, configures persistent volumes and (when a domain is supplied) Nginx/Let's Encrypt. It downloads deployment files from the selected immutable release tag, not moving main.
 
@@ -23,14 +23,14 @@ The initial administrator password is saved in /root/portfolio-admin-credentials
 
 ## Release selection and updates
 
-~~~bash
+```bash
 sudo portfolio list
 sudo portfolio list prerelease
 sudo portfolio list stable
 sudo portfolio update
 sudo portfolio update --version pre-0123456789ab
 sudo portfolio update --version v0.7.0
-~~~
+```
 
 update follows the channel selected at installation. It does not switch channels: Pre-release servers stay on Pre-release; Stable servers stay on Stable. --version pins a release within that channel.
 
@@ -40,11 +40,11 @@ update follows the channel selected at installation. It does not switch channels
 2. Copy its full commit SHA from the release notes.
 3. From a local clone, create and push a version tag on that exact SHA:
 
-~~~bash
+```bash
 git fetch origin main --tags
 git tag -a v0.7.0 FULL_TESTED_COMMIT_SHA -m "Release v0.7.0"
 git push origin v0.7.0
-~~~
+```
 
 4. Actions reruns CI, verifies the matching Pre-release image, promotes it without rebuilding, and publishes the green Latest Stable release.
 
@@ -52,13 +52,13 @@ Never tag the newest main commit unless it is the exact tested commit. Never pub
 
 ## Server commands
 
-~~~bash
+```bash
 sudo portfolio status
 sudo portfolio logs
 sudo portfolio doctor
 sudo portfolio backup
 sudo portfolio rollback
-~~~
+```
 
 rollback restores the previous image/configuration snapshot. If a release ran a database migration, restoring the old image alone may not reverse it; a matching database backup may also be required.
 
@@ -68,12 +68,12 @@ The quality workflow validates installer syntax/self-checks, documented command 
 
 ## Local development
 
-~~~bash
+```bash
 cp .env.example .env
 npm ci
 npm run db:deploy
 npm run seed
 npm run dev
-~~~
+```
 
 Run npm run deploy:verify for typecheck, lint, tests and production build.

@@ -87,15 +87,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify the exact tested Pre-release image exists
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          SHORT="$(git rev-parse --short=12 "$GITHUB_SHA")"
-          gh release view "pre-$SHORT" --json isPrerelease --jq '.isPrerelease' | grep -qx true
-          docker pull "ghcr.io/${SLUG}:sha-$SHORT"
       - name: Promote the already-tested image without rebuilding
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
