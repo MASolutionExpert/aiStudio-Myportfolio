@@ -225,8 +225,13 @@ install_cmd(){
       log "Already installed and healthy. Choose Update from the menu."
       return 0
     fi
-    log "An incomplete or stopped installation exists. Starting safe repair; no data will be removed."
-    repair_cmd
+    if [ "$(read_env PORTFOLIO_INSTALL_STATE)" = "installing" ]; then
+      log "An interrupted first installation was detected. Resuming the configured release safely."
+      resume_install_cmd
+    else
+      log "An existing installation is stopped. Starting local-image repair; no data will be removed."
+      repair_cmd
+    fi
     return
   fi
   install_prerequisites
@@ -247,6 +252,30 @@ install_cmd(){
   set_install_state complete
   install_launcher
   log "Installation completed: $tag"
+}
+
+resume_install_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "No installation configuration exists."
+  local port image tag domain tls cert_email
+  port="$(read_env HOST_PORT)"; port="${port:-3000}"
+  image="$(read_env PORTFOLIO_IMAGE)"
+  tag="$(read_env PORTFOLIO_RELEASE)"
+  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing; use Diagnostics before proceeding."
+  log "Verifying a host-side backup before resuming the interrupted deployment."
+  backup_cmd
+  compose config --quiet || die "Compose configuration is invalid. No containers were changed."
+  log "Pulling only the exact image recorded in the interrupted installation configuration."
+  compose pull || die "Could not download the configured release image. Existing volumes were retained."
+  compose up -d --no-build || die "Could not start the configured release. Existing volumes were retained."
+  wait_ready "$port" || { compose ps -a >&2 || true; compose logs --tail=150 app redis >&2 || true; die "Application did not become ready. Use Diagnostics for the report."; }
+  domain="$(read_env DOMAIN)"
+  tls="$(read_env TLS_ENABLED)"
+  cert_email="$(read_env CERTIFICATE_EMAIL)"
+  configure_nginx "$domain" "$cert_email" "${tls:-0}" "$port"
+  set_install_state complete
+  install_launcher
+  log "Interrupted installation resumed successfully: ${tag:-configured release}"
 }
 
 volume_mountpoint(){
@@ -444,6 +473,8 @@ list_cmd(){
 rollback_cmd(){
   need_root
   [ -s "$STATE_DIR/env.previous" ] && [ -s "$STATE_DIR/docker-compose.previous" ] || die "No previous deployment snapshot exists."
+  log "Creating a verified backup before restoring the previous deployment configuration."
+  backup_cmd
   cp -a "$STATE_DIR/env.previous" "$ENV_FILE"
   cp -a "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE"
   compose up -d --no-build --pull never || die "Previous image could not be restarted. Data volumes were not changed."
