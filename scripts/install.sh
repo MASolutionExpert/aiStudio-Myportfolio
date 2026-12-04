@@ -1,339 +1,224 @@
 #!/usr/bin/env bash
-# =============================================================================
-# Portfolio CMS Professional Installer v1.0.0
-# Complete rewrite — single file, no modules, all commands + one-liner + selftest
-# =============================================================================
+# scripts/install.sh — simple, zero-dependency portfolio installer
+#
+# Usage:
+#   ./scripts/install.sh install [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT] [--build] [--yes]
+#   ./scripts/install.sh update [--build] [--yes]
+#   ./scripts/install.sh status [--port PORT]
+#   ./scripts/install.sh logs [--port PORT] [--since SINCE]
+#   ./scripts/install.sh doctor [--port PORT]
+#   ./scripts/install.sh uninstall [--yes]
+#   ./scripts/install.sh selftest
+#   ./scripts/install.sh --version | --help
+#
+# Everything needed lives inside the repo (docker-compose.yml, .env.example,
+# deploy/nginx/portfolio.conf.template, scripts/docker-entrypoint.sh). No
+# external script bodies, no ANSI menus, no /dev/fd/9, no one-liner state files.
 set -euo pipefail
-IFS=$'\n\t'
 
-# ---------- constants ----------
-readonly INSTALLER_VERSION="1.0.0"
-readonly REPO_OWNER="MASolutionExpert"
-readonly REPO_NAME="aiStudio-Myportfolio"
-readonly REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
-readonly RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main"
-readonly INSTALL_DIR="/opt/portfolio"
-readonly COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
-readonly ENV_FILE="${INSTALL_DIR}/.env"
-readonly LOG_FILE="/var/log/portfolio-install.log"
-readonly BACKUP_DIR="${INSTALL_DIR}/backups"
+VERSION="0.5.3"
+PROJECT_NAME="aistudio-myportfolio"
+INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
+DATA_DIR="${DATA_DIR:-/var/lib/portfolio}"
+LOG_DIR="${LOG_DIR:-/var/log/portfolio}"
+ETC_DIR="${ETC_DIR:-/etc/portfolio}"
+NGINX_SITE="${NGINX_SITE:-/etc/nginx/sites-available/portfolio}"
+COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 
-# ---------- colors ----------
-readonly RED=$'\033[0;31m'
-readonly GREEN=$'\033[0;32m'
-readonly YELLOW=$'\033[1;33m'
-readonly BLUE=$'\033[0;34m'
-readonly NC=$'\033[0m'
-
-# ---------- helpers ----------
-log()  { echo -e "${GREEN}[INFO]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || echo -e "${GREEN}[INFO]${NC} $*"; }
-warn() { echo -e "${YELLOW}[WARN]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || echo -e "${YELLOW}[WARN]${NC} $*"; }
-err()  { echo -e "${RED}[ERROR]${NC} $*" | tee -a "$LOG_FILE" 2>/dev/null || echo -e "${RED}[ERROR]${NC} $*"; }
+say()  { printf '%s\n' "$*"; }
+err()  { printf '\033[31m%s\033[0m\n' "$*" >&2 || printf '%s\n' "$*" >&2; }
+warn() { printf '\033[33m%s\033[0m\n' "$*" || printf '%s\n' "$*"; }
 die()  { err "$*"; exit 1; }
 
-require_root() {
-  [[ $EUID -eq 0 ]] || die "Run as root (sudo)."
-}
+have() { command -v "$1" >/dev/null 2>&1; }
 
-is_one_liner() {
-  [[ ! -t 0 ]] && [[ -p /dev/stdin ]]
+need_root() {
+  if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+    die "This subcommand requires root. Re-run with sudo."
+  fi
 }
 
 need_cmd() {
-  command -v "$1" >/dev/null 2>&1 || die "Missing command: $1"
+  local missing=0 c
+  for c in "$@"; do
+    if ! have "$c"; then
+      err "missing required command: $c"
+      missing=1
+    fi
+  done
+  [ "$missing" -eq 0 ] || die "install prerequisites first (see doctor output)"
 }
 
-generate_secret() { openssl rand -hex 32; }
-generate_password() { openssl rand -base64 24 | tr -d '=+/'; }
-
-# ---------- ghcr login ----------
-ghcr_login() {
-  local token=""
-  if [[ -n "${GH_TOKEN:-}" ]]; then token="$GH_TOKEN"
-  elif [[ -n "${GITHUB_TOKEN:-}" ]]; then token="$GITHUB_TOKEN"
-  elif [[ -n "${GHCR_TOKEN:-}" ]]; then token="$GHCR_TOKEN"
-  elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    token=$(gh auth token 2>/dev/null || true)
-  fi
-  if [[ -n "$token" ]]; then
-    echo "$token" | docker login ghcr.io -u "${GHCR_USERNAME:-${REPO_OWNER,,}}" --password-stdin >/dev/null 2>&1 && return 0
-  fi
-  return 1
+in_repo() {
+  [ -f "$COMPOSE_FILE" ] || die "run this from the repository root (docker-compose.yml not found)"
 }
 
-# ---------- selftest ----------
-cmd_selftest() {
-  log "Running selftest..."
-  need_cmd bash
-  need_cmd docker
-  need_cmd docker compose
-  need_cmd curl
-  need_cmd openssl
-  need_cmd git
-  [[ -f "$COMPOSE_FILE" || ! -d "$INSTALL_DIR" ]] || true
-  log "selftest passed"
-}
+# ---------- subcommands ----------
 
-# ---------- version ----------
-cmd_version() { echo "Portfolio CMS Professional Installer v${INSTALLER_VERSION} (public)"; }
+cmd_version() { say "$VERSION"; }
 
-# ---------- help ----------
 cmd_help() {
   cat <<EOF
-Portfolio CMS Professional Installer v${INSTALLER_VERSION}
+Usage: $0 {install|update|status|logs|doctor|uninstall|selftest} [options]
+       $0 {--version|--help}
 
-Usage: portfolio-deploy [command]
+Subcommands:
+  install   Install the portfolio stack (docker compose + nginx optional TLS)
+  update    Pull new images and restart the stack
+  status    Show container status and exposed ports
+  logs      Show recent container logs
+  doctor    Check environment prerequisites
+  uninstall Remove the stack, data and nginx site
+  selftest  Run installer self-checks (this file only)
 
-Commands:
-  install           Run full installation (interactive)
-  update            Update to latest version
-  status            Show deployment status
-  logs [svc]        View logs (default: app)
-  doctor            Run diagnostics
-  backup            Create backup
-  rollback          Restore from last backup
-  uninstall         Remove everything
-  --one-liner       Non-interactive install (for curl | bash)
-  --version         Show version
-  --help            Show this help
+Options (install):
+  --domain DOMAIN   public hostname for nginx (default: localhost)
+  --email EMAIL     contact email (used for Let's Encrypt when TLS is on)
+  --no-tls          run behind plain HTTP nginx (no certbot)
+  --port PORT       host port for the app (default: 3000)
+  --build           build images locally instead of pulling from GHCR
+  --yes             answer yes to all prompts (non-interactive)
 
-Run without arguments for interactive menu.
-
-One-liner (public repo):
-  curl -fsSL https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/scripts/install.sh | sudo bash -s -- --one-liner
-
-Environment variables for one-liner:
-  DOMAIN          Domain name (optional)
-  SSL_EMAIL       Let's Encrypt email (optional)
-  ADMIN_EMAIL     Admin email (default: admin@example.com)
-  ADMIN_PASSWORD  Admin password (auto-generated if empty)
+All files needed by the installer ship inside the clone:
+  docker-compose.yml, .env.example, deploy/nginx/portfolio.conf.template,
+  scripts/docker-entrypoint.sh.
 EOF
 }
 
-# ---------- clone / update repo ----------
-ensure_repo() {
-  if [[ -d "$INSTALL_DIR/.git" ]]; then
-    log "Repository exists — pulling latest..."
-    git -C "$INSTALL_DIR" remote set-url origin "$REPO_URL" 2>/dev/null || true
-    git -C "$INSTALL_DIR" pull --ff-only
-  else
-    log "Cloning repository..."
-    mkdir -p "$INSTALL_DIR"
-    git clone "$REPO_URL" "$INSTALL_DIR"
-  fi
+cmd_selftest() {
+  local fails=0
+  check() { if [ -r "$1" ]; then say "ok: $1"; else err "missing: $1"; fails=$((fails+1)); fi; }
+  check docker-compose.yml
+  check .env.example
+  check deploy/nginx/portfolio.conf.template
+  check scripts/docker-entrypoint.sh
+  have docker   || { err "missing: docker"; fails=$((fails+1)); }
+  have docker-compose || have docker && docker compose version >/dev/null 2>&1 || { err "missing: docker compose"; fails=$((fails+1)); }
+  if [ "$fails" -eq 0 ]; then say "selftest: all checks passed"; else say "selftest: $fails check(s) failed"; fi
+  return "$fails"
 }
 
-# ---------- write .env ----------
-write_env() {
-  local domain="${1:-}"
-  local ssl_email="${2:-}"
-  local admin_email="${3:-admin@example.com}"
-  local admin_password="${4:-}"
-  local redis_password
-  redis_password=$(generate_secret)
-  local session_secret
-  session_secret=$(generate_secret)
-  [[ -z "$admin_password" ]] && admin_password=$(generate_password)
-
-  cat > "$ENV_FILE" <<EOF
-# Generated by portfolio-deploy on $(date -Is)
-NODE_ENV=production
-PORT=3000
-HOST_PORT=3000
-APP_URL=https://${domain:-localhost}
-DOMAIN=${domain:-}
-DATABASE_URL=file:/data/database/portfolio.sqlite
-STORAGE_ROOT=/data/storage
-AUTO_SEED=true
-REDIS_URL=redis://redis:6379
-REDIS_PASSWORD=${redis_password}
-CACHE_TTL=300
-SESSION_SECRET=${session_secret}
-MEDIA_PUBLIC_URL=
-UPLOAD_MAX_SIZE=26214400
-MODE=registry
-IMAGE_TAG=latest
-PORTFOLIO_IMAGE=ghcr.io/${REPO_OWNER,,}/${REPO_NAME,,}:latest
-REDIS_IMAGE=ghcr.io/${REPO_OWNER,,}/${REPO_NAME,,}-redis:7-alpine
-NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm
-PULL_POLICY=missing
-GHCR_USERNAME=
-GHCR_TOKEN=
-REGISTRY_MIRROR_URL=
-APP_MEM_LIMIT=1200m
-APP_CPUS=2
-REDIS_MEM_LIMIT=160m
-ADMIN_BOOTSTRAP_USERNAME=admin
-ADMIN_BOOTSTRAP_EMAIL=${admin_email}
-ADMIN_BOOTSTRAP_PASSWORD=${admin_password}
-EOF
-  chmod 600 "$ENV_FILE"
-  log "Written .env (redis password, session secret, admin password generated)"
-}
-
-# ---------- deploy ----------
-deploy_containers() {
-  log "Deploying containers..."
-  cd "$INSTALL_DIR"
-  ghcr_login || warn "GHCR login failed; will try public fallback"
-  docker compose pull --ignore-pull-failures 2>&1 | tee -a "$LOG_FILE" || true
-  docker compose up -d 2>&1 | tee -a "$LOG_FILE"
-  log "Containers started"
-}
-
-# ---------- install ----------
-cmd_install() {
-  require_root
-  local domain="" ssl_email="" admin_email="" admin_password=""
-  if is_one_liner; then
-    domain="${DOMAIN:-}"
-    ssl_email="${SSL_EMAIL:-}"
-    admin_email="${ADMIN_EMAIL:-admin@example.com}"
-    admin_password="${ADMIN_PASSWORD:-}"
-  else
-    read -rp "Domain name (e.g. portfolio.example.com): " domain
-    read -rp "Let's Encrypt email: " ssl_email
-    read -rp "Admin email [admin@example.com]: " admin_email
-    admin_email="${admin_email:-admin@example.com}"
-    read -rsp "Admin password (leave empty to generate): " admin_password; echo
-  fi
-  ensure_repo
-  write_env "$domain" "$ssl_email" "$admin_email" "$admin_password"
-  deploy_containers
-  log "Installation complete!"
-  [[ -n "$domain" ]] && log "Visit: https://$domain"
-  [[ -n "$admin_password" ]] && log "Admin password: $admin_password"
-}
-
-# ---------- update ----------
-cmd_update() {
-  require_root
-  ensure_repo
-  log "Pulling latest images..."
-  cd "$INSTALL_DIR"
-  ghcr_login || warn "GHCR login failed; will try public fallback"
-  docker compose pull --ignore-pull-failures 2>&1 | tee -a "$LOG_FILE" || true
-  docker compose up -d 2>&1 | tee -a "$LOG_FILE"
-  log "Update complete"
-}
-
-# ---------- status ----------
-cmd_status() {
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed. Run install first."
-  docker compose ps
-}
-
-# ---------- logs ----------
-cmd_logs() {
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed. Run install first."
-  local svc="${1:-app}"
-  docker compose logs -f --tail=100 "$svc"
-}
-
-# ---------- doctor ----------
 cmd_doctor() {
-  log "Running diagnostics..."
-  need_cmd docker
-  need_cmd docker compose
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed"
-  docker compose ps
-  echo
-  log "Checking health endpoints..."
-  local app_health
-  app_health=$(docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/healthz').then(r=>console.log(r.ok?'OK':'FAIL')).catch(()=>console.log('FAIL'))" 2>/dev/null || echo "FAIL")
-  log "App health: $app_health"
-  local redis_health
-  redis_health=$(docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping' 2>/dev/null || echo "FAIL")
-  log "Redis health: $redis_health"
+  say "== portfolio doctor =="
+  have docker   && say "ok: docker present"   || err "missing: docker"
+  have docker-compose || have docker && docker compose version >/dev/null 2>&1 && say "ok: docker compose present" || err "missing: docker compose"
+  have nginx    && say "ok: nginx present"     || warn "nginx not installed (only needed for --domain / TLS)"
+  have certbot  && say "ok: certbot present"   || warn "certbot not installed (only needed for TLS)"
+  have curl     && say "ok: curl present"      || err "missing: curl"
+  if [ -f "$COMPOSE_FILE" ]; then say "ok: docker-compose.yml present"; else err "missing: docker-compose.yml"; fi
+  say "== done =="
 }
 
-# ---------- backup ----------
-cmd_backup() {
-  require_root
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed"
-  mkdir -p "$BACKUP_DIR"
-  local ts
-  ts=$(date +%Y%m%d-%H%M%S)
-  local backup_file="${BACKUP_DIR}/portfolio-${ts}.tar.gz"
-  log "Creating backup: $backup_file"
-  docker compose exec -T app sh -c 'sqlite3 /data/database/portfolio.sqlite .dump' | gzip > "${backup_file}.sql.gz" 2>/dev/null || true
-  tar -czf "${backup_file}.storage.tar.gz" -C /var/lib/docker/volumes/portfolio_storage/_data . 2>/dev/null || true
-  log "Backup created"
+cmd_install() {
+  local domain="localhost" email="" no_tls=0 port=3000 build=0 yes=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --domain) domain="$2"; shift 2;;
+      --email) email="$2"; shift 2;;
+      --no-tls) no_tls=1; shift;;
+      --port) port="$2"; shift 2;;
+      --build) build=1; shift;;
+      --yes|-y) yes=1; shift;;
+      --*) die "unknown option: $1";;
+      *) die "unexpected argument: $1";;
+    esac
+  done
+  need_root
+  in_repo
+  need_cmd curl
+  if [ "$build" -eq 1 ]; then need_cmd docker; need_cmd docker-compose || true; fi
+
+  mkdir -p "$INSTALL_DIR" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR"
+
+  cp -a . "$INSTALL_DIR"/
+  cp .env.example "$INSTALL_DIR/.env"
+  sed -i "s|^HOST_PORT=.*|HOST_PORT=$port|" "$INSTALL_DIR/.env"
+  sed -i "s|^APP_URL=.*|APP_URL=http://$domain:$port|" "$INSTALL_DIR/.env"
+  [ -n "$email" ] && sed -i "s|^SSL_EMAIL=.*|SSL_EMAIL=$email|" "$INSTALL_DIR/.env"
+  if [ "$no_tls" -eq 1 ]; then sed -i "s|^ENABLE_TLS=.*|ENABLE_TLS=false|" "$INSTALL_DIR/.env"; else sed -i "s|^ENABLE_TLS=.*|ENABLE_TLS=true|" "$INSTALL_DIR/.env"; fi
+  if [ "$build" -eq 1 ]; then sed -i "s|^MODE=.*|MODE=build|" "$INSTALL_DIR/.env"; fi
+
+  if [ "$no_tls" -eq 0 ] && [ "$domain" != "localhost" ]; then
+    if ! have nginx; then err "nginx required for TLS domain installs"; fi
+    if ! have certbot; then err "certbot required for TLS domain installs"; fi
+    install -m 0644 deploy/nginx/portfolio.conf.template "$ETC_DIR/portfolio.conf"
+    sed -i "s|__DOMAIN__|$domain|g; s|__PORT__|$port|g" "$ETC_DIR/portfolio.conf"
+    ln -sf "$ETC_DIR/portfolio.conf" "$NGINX_SITE"
+    nginx -t && systemctl reload nginx || true
+    certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect || warn "TLS certificate not obtained; stack still runs on HTTP"
+  fi
+
+  (cd "$INSTALL_DIR" && if [ "$build" -eq 1 ]; then docker compose build; else docker compose pull; fi && docker compose up -d)
+  say "installed: $INSTALL_DIR  (app on :$port)"
 }
 
-# ---------- rollback ----------
-cmd_rollback() {
-  require_root
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed"
-  local latest
-  latest=$(ls -t "$BACKUP_DIR"/portfolio-*.sql.gz 2>/dev/null | head -1) || die "No backup found"
-  log "Restoring from: $latest"
-  docker compose exec -T app sh -c "gunzip -c $latest | sqlite3 /data/database/portfolio.sqlite" 2>/dev/null || true
-  log "Rollback complete"
+cmd_update() {
+  local build=0 yes=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --build) build=1; shift;;
+      --yes|-y) yes=1; shift;;
+      *) die "unknown option: $1";;
+    esac
+  done
+  need_root
+  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
+  (cd "$INSTALL_DIR" && if [ "$build" -eq 1 ]; then docker compose build; else docker compose pull; fi && docker compose up -d)
+  say "updated"
 }
 
-# ---------- uninstall ----------
+cmd_status() {
+  local port="${1:-3000}"
+  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
+  (cd "$INSTALL_DIR" && docker compose ps)
+  say "app port: $port"
+}
+
+cmd_logs() {
+  local port="${1:-3000}" since=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --port) port="$2"; shift 2;;
+      --since) since="$2"; shift 2;;
+      *) die "unknown option: $1";;
+    esac
+  done
+  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
+  (cd "$INSTALL_DIR" && docker compose logs --tail=100 ${since:+--since "$since"})
+}
+
 cmd_uninstall() {
-  require_root
-  cd "$INSTALL_DIR" 2>/dev/null || die "Not installed"
-  read -rp "This will REMOVE everything. Type 'yes' to confirm: " confirm
-  [[ "$confirm" == "yes" ]] || die "Aborted"
-  docker compose down -v --remove-orphans
-  rm -rf "$INSTALL_DIR"
-  log "Uninstalled"
-}
-
-# ---------- menu ----------
-show_menu() {
-  cat <<EOF
-
-${BLUE}╔══════════════════════════════════════════════════════════╗
-║  Portfolio CMS Professional Installer v${INSTALLER_VERSION}      ║
-╚══════════════════════════════════════════════════════════╝${NC}
-
-  1) Install        2) Update         3) Status
-  4) Logs           5) Doctor         6) Backup
-  7) Rollback       8) Uninstall      9) Exit
-
-EOF
-  read -rp "Select [1-9]: " choice
-  case "$choice" in
-    1) cmd_install ;;
-    2) cmd_update ;;
-    3) cmd_status ;;
-    4) read -rp "Service [app]: " svc; cmd_logs "${svc:-app}" ;;
-    5) cmd_doctor ;;
-    6) cmd_backup ;;
-    7) cmd_rollback ;;
-    8) cmd_uninstall ;;
-    9) exit 0 ;;
-    *) warn "Invalid choice"; show_menu ;;
-  esac
+  local yes=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --yes|-y) yes=1; shift;;
+      *) die "unknown option: $1";;
+    esac
+  done
+  need_root
+  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
+  if [ "$yes" -eq 0 ]; then
+    read -r -p "Remove stack and data at $INSTALL_DIR? [y/N] " ans
+    [ "$ans" = "y" ] || [ "$ans" = "Y" ] || die "cancelled"
+  fi
+  (cd "$INSTALL_DIR" && docker compose down -v || true)
+  rm -rf "$INSTALL_DIR" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR/portfolio.conf" "$NGINX_SITE"
+  nginx -t 2>/dev/null && systemctl reload nginx || true
+  say "uninstalled"
 }
 
 # ---------- main ----------
-main() {
-  # one-liner flags (must be first positional check)
-  if [[ "${1:-}" == "--one-liner" ]]; then
-    cmd_install
-    return
-  fi
 
-  case "${1:-}" in
-    --version) cmd_version ;;
-    --help)    cmd_help ;;
-    install)   cmd_install ;;
-    update)    cmd_update ;;
-    status)    cmd_status ;;
-    logs)      cmd_logs "${2:-}" ;;
-    doctor)    cmd_doctor ;;
-    backup)    cmd_backup ;;
-    rollback)  cmd_rollback ;;
-    uninstall) cmd_uninstall ;;
-    selftest)  cmd_selftest ;;
-    "")        show_menu ;;
-    *)         die "Unknown command: $1. Run --help for usage." ;;
-  esac
-}
-
-main "$@"
+if [ $# -eq 0 ]; then cmd_help; exit 0; fi
+case "$1" in
+  --version) cmd_version;;
+  --help|-h) cmd_help;;
+  install) shift; cmd_install "$@";;
+  update) shift; cmd_update "$@";;
+  status) shift; cmd_status "${1:-3000}";;
+  logs) shift; cmd_logs "$@";;
+  doctor) cmd_doctor;;
+  uninstall) shift; cmd_uninstall "$@";;
+  selftest) cmd_selftest;;
+  *) die "unknown command: $1 (run --help)";;
+esac
