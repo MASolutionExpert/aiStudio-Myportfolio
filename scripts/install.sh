@@ -168,7 +168,7 @@ set_install_state(){
   if grep -q '^PORTFOLIO_INSTALL_STATE=' "$ENV_FILE"; then
     sed -i "s|^PORTFOLIO_INSTALL_STATE=.*|PORTFOLIO_INSTALL_STATE=$state|" "$ENV_FILE"
   else
-    printf 'PORTFOLIO_INSTALL_STATE=%s\\n' "$state" >> "$ENV_FILE"
+    printf 'PORTFOLIO_INSTALL_STATE=%s\n' "$state" >> "$ENV_FILE"
   fi
   chmod 600 "$ENV_FILE"
 }
@@ -334,13 +334,13 @@ backup_cmd(){
     --entrypoint /bin/bash app -lc '
       set -Eeuo pipefail
       ./scripts/backup.sh
-      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
+      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\n" | sort -nr | head -n1 | cut -d" " -f2-)"
       [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
       ./scripts/restore-test.sh "$latest"
-      printf "PORTFOLIO_BACKUP_VERIFIED=%s\\n" "$latest"
-    ' 2>&1)" || { printf '%s\\n' "$output" >&2; die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."; }
-  printf '%s\\n' "$output"
-  verified="$(printf '%s\\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
+      printf "PORTFOLIO_BACKUP_VERIFIED=%s\n" "$latest"
+    ' 2>&1)" || { printf '%s\n' "$output" >&2; die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."; }
+  printf '%s\n' "$output"
+  verified="$(printf '%s\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
   [ -n "$verified" ] || die "Backup task exited without a verification marker."
   archive_name="$(basename "$verified")"
   [ -s "$backup_dir/$archive_name" ] || die "Verified backup was not found on the host."
@@ -363,7 +363,7 @@ update_cmd(){
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
   download_bundle "$tag"
   sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
-  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\\n' "$tag" >> "$ENV_FILE"; fi
+  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\n' "$tag" >> "$ENV_FILE"; fi
   if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then
     log "Update failed; restoring previous image and compose configuration."
     cp "$STATE_DIR/env.previous" "$ENV_FILE"
@@ -390,7 +390,7 @@ downgrade_cmd(){
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
   download_bundle "$tag" keep
   sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
-  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\\n' "$tag" >> "$ENV_FILE"; fi
+  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\n' "$tag" >> "$ENV_FILE"; fi
   if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then
     cp "$STATE_DIR/env.previous" "$ENV_FILE"
     cp "$STATE_DIR/docker-compose.previous" "$INSTALL_DIR/docker-compose.yml"
