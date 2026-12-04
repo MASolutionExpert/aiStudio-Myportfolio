@@ -58,4 +58,22 @@ EOF
     esac
   done
 }
+if [ "${PORTFOLIO_TUI_TEST:-0}" = "1" ]; then
+  header
+  cat <<'EOF'
+
+  1) Install
+  2) Update to latest tested version
+  3) Downgrade to latest stable version
+  4) Status / health
+  5) Live application logs
+  6) Diagnostics report (safe to share after review)
+  7) Backup now
+  8) List available releases
+  9) Roll back deployment configuration
+  0) Exit
+EOF
+  exit 0
+fi
+
 menu

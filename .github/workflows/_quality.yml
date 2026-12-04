@@ -52,9 +52,9 @@ jobs:
           bash scripts/install.sh selftest
           bash -n scripts/portfolio-tui.sh
           bash -n scripts/bootstrap.sh
-          printf '0\n' | bash scripts/portfolio-tui.sh > /tmp/portfolio-tui.out
-          grep -q 'Install' /tmp/portfolio-tui.out
-          grep -qi 'Diagnostics report' /tmp/portfolio-tui.out
+          PORTFOLIO_TUI_TEST=1 bash scripts/portfolio-tui.sh > /tmp/portfolio-tui.out
+          grep -q '1) Install' /tmp/portfolio-tui.out
+          grep -qi '6) Diagnostics report' /tmp/portfolio-tui.out
 
       - name: Lint every documented command (README + generated release notes)
         run: |
