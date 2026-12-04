@@ -101,8 +101,9 @@ jobs:
           test -n "$ARCHIVE"
           test -s "$ARCHIVE.sha256"
           bash scripts/restore-test.sh "$ARCHIVE"
-          tar -tzf "$ARCHIVE" | grep -qx 'portfolio.sqlite'
-          tar -tzf "$ARCHIVE" | grep -qx 'storage.tar.gz'
+          tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
+          grep -qx 'portfolio.sqlite' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
+          grep -qx 'storage.tar.gz' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
 
       - name: TypeScript typecheck
         run: npm run typecheck
