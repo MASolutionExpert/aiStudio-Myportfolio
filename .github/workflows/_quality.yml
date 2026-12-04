@@ -124,6 +124,55 @@ jobs:
             exit 1
           fi
 
+      - name: Regression test — legacy local image must not be used by backup
+        run: |
+          set -euo pipefail
+          LEGACY="$RUNNER_TEMP/legacy-local-image-backup"
+          mkdir -p "$LEGACY/install/scripts" "$LEGACY/bin" "$LEGACY/db" "$LEGACY/storage/images" "$LEGACY/state"
+          cp scripts/install.sh scripts/backup.sh scripts/restore-test.sh "$LEGACY/install/scripts/"
+          cp docker-compose.yml "$LEGACY/install/docker-compose.yml"
+          sqlite3 "$LEGACY/db/portfolio.sqlite" 'CREATE TABLE backup_fixture (id INTEGER PRIMARY KEY, value TEXT); INSERT INTO backup_fixture(value) VALUES ("must-survive");'
+          printf 'legacy-media-fixture\n' > "$LEGACY/storage/images/fixture.txt"
+          cat > "$LEGACY/install/.env" <<EOF
+          PORTFOLIO_IMAGE=portfolio-app:latest
+          REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
+          SESSION_SECRET=ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD=ci-placeholder-redis-password
+          HOST_PORT=43000
+          PORTFOLIO_RELEASE=legacy-local
+          EOF
+          cat > "$LEGACY/bin/docker" <<'MOCK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          printf '%s\n' "$*" >> "$DOCKER_CALL_LOG"
+          case "$*" in
+            *"compose"*"config --format json"*)
+              printf '{"volumes":{"portfolio_database":{"name":"mock-db-volume"},"portfolio_storage":{"name":"mock-storage-volume"}}}\n'
+              ;;
+            *"compose"*"ps -aq app"*) printf 'mock-app-container\n' ;;
+            *"inspect"*"/data/database"*) printf 'mock-db-volume\n' ;;
+            *"inspect"*"/data/storage"*) printf 'mock-storage-volume\n' ;;
+            *"volume inspect"*"mock-db-volume"*) printf '%s\n' "$TEST_DB_MOUNT" ;;
+            *"volume inspect"*"mock-storage-volume"*) printf '%s\n' "$TEST_STORAGE_MOUNT" ;;
+            *) echo "Unexpected Docker command: $*" >&2; exit 97 ;;
+          esac
+          MOCK
+          chmod 755 "$LEGACY/bin/docker"
+          sudo env \
+            INSTALL_DIR="$LEGACY/install" \
+            STATE_DIR="$LEGACY/state" \
+            TEST_DB_MOUNT="$LEGACY/db" \
+            TEST_STORAGE_MOUNT="$LEGACY/storage" \
+            DOCKER_CALL_LOG="$LEGACY/docker-calls.log" \
+            PATH="$LEGACY/bin:$PATH" \
+            bash "$LEGACY/install/scripts/install.sh" backup
+          grep -q 'portfolio-backup-.*tar.gz' "$LEGACY/state/backups/"*.sha256
+          if grep -Eiq '(^| )(pull|run|image inspect)( |$)' "$LEGACY/docker-calls.log"; then
+            echo "::error::Backup attempted a container run or image pull."
+            cat "$LEGACY/docker-calls.log"
+            exit 1
+          fi
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
