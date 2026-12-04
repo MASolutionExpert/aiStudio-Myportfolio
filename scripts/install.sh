@@ -25,6 +25,7 @@ Usage:
   portfolio install         Install latest tested candidate (interactive)
   portfolio update          Update to latest tested candidate
   portfolio downgrade       Return to latest stable application image
+  portfolio repair          Recover an incomplete/stopped installation
   portfolio status | logs | doctor | diagnostics | backup | rollback
   portfolio --version | --help
 EOF
@@ -130,6 +131,10 @@ PORTFOLIO_RELEASE=$tag
 PORTFOLIO_IMAGE=$image
 REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
 PULL_POLICY=always
+DOMAIN=$domain
+TLS_ENABLED=$((1-no_tls))
+CERTIFICATE_EMAIL=$admin_email
+PORTFOLIO_INSTALL_STATE=installing
 EOF
     printf 'Username: admin\nEmail: %s\nPassword: %s\n' "$admin_email" "$admin_pass" > /root/portfolio-admin-credentials.txt
     chmod 600 /root/portfolio-admin-credentials.txt
@@ -146,13 +151,26 @@ EOF
   chmod 600 "$ENV_FILE"
 }
 
+is_ready(){
+  local port="$1"
+  curl -fsS --max-time 4 "http://127.0.0.1:$port/api/readyz" 2>/dev/null | grep -q '"status":"ready"'
+}
 wait_ready(){
   local port="$1" i
   for i in $(seq 1 60); do
-    if curl -fsS "http://127.0.0.1:$port/api/readyz" 2>/dev/null | grep -q '"status":"ready"'; then return 0; fi
+    if is_ready "$port"; then return 0; fi
     sleep 3
   done
   return 1
+}
+set_install_state(){
+  local state="$1"
+  if grep -q '^PORTFOLIO_INSTALL_STATE=' "$ENV_FILE"; then
+    sed -i "s|^PORTFOLIO_INSTALL_STATE=.*|PORTFOLIO_INSTALL_STATE=$state|" "$ENV_FILE"
+  else
+    printf 'PORTFOLIO_INSTALL_STATE=%s\\n' "$state" >> "$ENV_FILE"
+  fi
+  chmod 600 "$ENV_FILE"
 }
 
 configure_nginx(){
@@ -182,7 +200,21 @@ EOF
 }
 
 install_cmd(){
+  need_root
   local domain="" email="" no_tls=0 port=3000 requested="" admin_email="" admin_pass=""
+  # Detect an existing or interrupted install before asking for credentials again.
+  if [ -f "$ENV_FILE" ]; then
+    local existing_port existing_state
+    existing_port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2- || true)"
+    existing_port="${existing_port:-3000}"
+    existing_state="$(grep '^PORTFOLIO_INSTALL_STATE=' "$ENV_FILE" | cut -d= -f2- || true)"
+    if [ "$existing_state" = "complete" ] && is_ready "$existing_port"; then
+      die "Already installed and healthy. Choose Update from the menu."
+    fi
+    log "An incomplete or stopped installation was detected. Attempting recovery with its existing configuration; no data will be deleted."
+    repair_cmd
+    return 0
+  fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --version) requested="$2"; shift 2;;
@@ -227,8 +259,6 @@ install_cmd(){
   fi
   [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Port must be between 1 and 65535."
   if [ -n "$domain" ]; then [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain."; [ "$no_tls" -eq 1 ] || [ -n "$email" ] || die "TLS requires a certificate email."; fi
-  need_root
-  [ ! -f "$ENV_FILE" ] || die "Already installed. Choose Update from the menu."
   install_prerequisites
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
   local tag image
@@ -241,6 +271,7 @@ install_cmd(){
   compose up -d
   wait_ready "$port" || die "Application did not become ready. Run: portfolio logs"
   configure_nginx "$domain" "$email" "$no_tls" "$port"
+  set_install_state complete
   install_launcher
   log "Installed candidate $tag."
 }
@@ -248,7 +279,34 @@ install_cmd(){
 backup_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "Not installed."
-  compose exec -T app ./scripts/backup.sh || die "Backup failed; operation aborted."
+  local backup_dir="$STATE_DIR/backups" image output verified archive_name
+  mkdir -p "$backup_dir"
+  chmod 700 "$backup_dir"
+  image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
+  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    log "The configured application image is not cached; pulling that exact image for an isolated backup task."
+    compose pull app || die "Could not obtain the currently configured image; no update was attempted."
+  fi
+  # Run a one-off container with the same persistent volumes. This works even when
+  # the app service itself is stopped, unlike 'docker compose exec'.
+  output="$(compose run --rm --no-deps --pull never \
+    -v "$backup_dir:/host-backups" -e BACKUP_DIR=/host-backups \
+    --entrypoint /bin/bash app -lc '
+      set -Eeuo pipefail
+      ./scripts/backup.sh
+      latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
+      [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
+      ./scripts/restore-test.sh "$latest"
+      printf "PORTFOLIO_BACKUP_VERIFIED=%s\\n" "$latest"
+    ' 2>&1)" || { printf '%s\\n' "$output" >&2; die "Backup and restore verification failed. Update/downgrade was stopped; the current deployment was not changed."; }
+  printf '%s\\n' "$output"
+  verified="$(printf '%s\\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
+  [ -n "$verified" ] || die "Backup task exited without a verification marker."
+  archive_name="$(basename "$verified")"
+  [ -s "$backup_dir/$archive_name" ] || die "Verified backup was not found on the host."
+  (cd "$backup_dir" && sha256sum -c "$archive_name.sha256") || die "Host-side backup checksum verification failed."
+  log "Verified host backup: $backup_dir/$archive_name"
 }
 
 update_cmd(){
@@ -414,6 +472,7 @@ main(){
     --help|help|-h) help;;
     install) install_cmd "$@";;
     update) update_cmd "$@";;
+    repair) repair_cmd;;
     downgrade) downgrade_cmd;;
     diagnostics) diagnostics_cmd;;
     list) list_cmd "$@";;
