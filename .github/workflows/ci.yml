@@ -74,6 +74,8 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y sqlite3
           docker pull "$IMAGE"
           mkdir -p "$RUNNER_TEMP/portfolio-backup-host"
           cat > "$RUNNER_TEMP/portfolio-compose.env" <<EOF
@@ -92,13 +94,13 @@ jobs:
           storage_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_storage.name')"
           db_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$db_volume")"
           storage_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$storage_volume")"
-          mkdir -p "$storage_mount/images"
-          printf 'compose-volume-fixture\\n' > "$storage_mount/images/fixture.txt"
-          DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-host" bash scripts/backup.sh
+          sudo mkdir -p "$storage_mount/images"
+          printf 'compose-volume-fixture\\n' | sudo tee "$storage_mount/images/fixture.txt" >/dev/null
+          sudo env DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-host" bash scripts/backup.sh
           ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-host" -maxdepth 1 -type f -name 'portfolio-backup-*.tar.gz' | head -n 1)"
           test -n "$ARCHIVE"
-          bash scripts/restore-test.sh "$ARCHIVE"
-          (cd "$RUNNER_TEMP/portfolio-backup-host" && sha256sum -c "$(basename "$ARCHIVE").sha256")
+          sudo bash scripts/restore-test.sh "$ARCHIVE"
+          sudo bash -c 'cd "$1" && sha256sum -c "$2"' _ "$RUNNER_TEMP/portfolio-backup-host" "$(basename "$ARCHIVE").sha256"
 
       - name: Clean up Compose backup smoke-test volumes
         if: always()
