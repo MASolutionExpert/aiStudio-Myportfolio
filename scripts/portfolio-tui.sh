@@ -42,16 +42,16 @@ menu(){
   0) Exit
 EOF
     printf '\n'
-    read -r -p "Select an option [0-9]: " choice
+    read -r -p "Select an option [0-9]: " choice || exit 0
     case "$choice" in
-      1) run install; pause;;
-      2) run update; pause;;
+      1) run install || true; pause;;
+      2) run update || true; pause;;
       3) printf '\nThis switches the application image to the latest Stable release.\nDatabase schema rollback is not automatic.\n'; read -r -p "Continue? [y/N] " yes; [[ "$yes" =~ ^[Yy]$ ]] && run downgrade || true; pause;;
-      4) run status; run doctor; pause;;
-      5) run logs;;
-      6) run diagnostics; pause;;
-      7) run backup; pause;;
-      8) run list; pause;;
+      4) run status || true; run doctor || true; pause;;
+      5) run logs || true; pause;;
+      6) run diagnostics || true; pause;;
+      7) run backup || true; pause;;
+      8) run list || true; pause;;
       9) printf '\nRestores previous image/config snapshot only; database restore may be needed.\n'; read -r -p "Continue? [y/N] " yes; [[ "$yes" =~ ^[Yy]$ ]] && run rollback || true; pause;;
       0) exit 0;;
       *) printf 'Invalid selection.\n'; sleep 1;;

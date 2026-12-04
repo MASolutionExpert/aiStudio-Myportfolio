@@ -67,8 +67,8 @@ jobs:
           {
             echo "## Test candidate $TAG"
             echo
-            echo "- Exact commit: `$GITHUB_SHA`"
-            echo "- Immutable image: `$IMAGE`"
+            echo "- Exact commit: $GITHUB_SHA"
+            echo "- Immutable image: $IMAGE"
             echo "- Quality gate: passed"
             echo
             echo "This is a test candidate. It is not Stable until explicitly approved."

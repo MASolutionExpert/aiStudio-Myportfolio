@@ -72,9 +72,9 @@ jobs:
           {
             echo "## Stable release $VERSION"
             echo
-            echo "- Approved candidate: `$CANDIDATE`"
-            echo "- Exact tested commit: `$SHA`"
-            echo "- Promoted image: `ghcr.io/${SLUG}:${VERSION}`"
+            echo "- Approved candidate: $CANDIDATE"
+            echo "- Exact tested commit: $SHA"
+            echo "- Promoted image: ghcr.io/${SLUG}:${VERSION}"
             echo "- Promotion reused the candidate image; no rebuild was performed."
           } > "$NOTES"
           gh release create "$VERSION" --target "$SHA" --title "$VERSION" --notes-file "$NOTES" --latest

@@ -181,7 +181,7 @@ install_cmd(){
     [[ "$admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid administrator email is required."
     while true; do
       read -r -s -p "Initial administrator password (minimum 12 characters): " admin_pass; printf '\n'
-      [ "${#admin_pass}" -ge 12 ] || { echo "Password is too short."; continue; }
+      [[ "$admin_pass" =~ ^[A-Za-z0-9._-]{12,}$ ]] || { echo "Use at least 12 letters, numbers, dots, underscores or hyphens so the password is safely stored in the environment file."; continue; }
       local confirm_pass
       read -r -s -p "Confirm password: " confirm_pass; printf '\n'
       [ "$admin_pass" = "$confirm_pass" ] && break
