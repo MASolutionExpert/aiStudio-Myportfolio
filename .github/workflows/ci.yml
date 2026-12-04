@@ -22,7 +22,7 @@ jobs:
 
   candidate:
     name: Publish numbered test candidate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'release: approve stable')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release: approve stable'
     runs-on: ubuntu-latest
     needs: quality
     steps:
@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          BASE="$(gh release view --json tagName --jq '.tagName' 2>/dev/null || echo v0.5.2)"
+          BASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || echo v0.5.2)"
           [[ "$BASE" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::Latest stable tag is invalid: $BASE"; exit 1; }
           PREFIX="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3]+1))-rc."
           RELEASES="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
