@@ -36,6 +36,9 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Install host backup utility for integration tests
+        run: sudo apt-get update && sudo apt-get install -y sqlite3
+
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
@@ -95,8 +98,8 @@ jobs:
           DB_PATH="${DATABASE_URL#file:}"
           test -s "$DB_PATH"
           BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-test" \
-            STORAGE_ROOT="$STORAGE_ROOT" \
-            DATABASE_URL="$DATABASE_URL" \
+            STORAGE_PATH="$STORAGE_ROOT" \
+            DB_PATH="$DB_PATH" \
             bash scripts/backup.sh
           ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-test" -maxdepth 1 -name 'portfolio-backup-*.tar.gz' -type f | head -n 1)"
           test -n "$ARCHIVE"
@@ -108,13 +111,13 @@ jobs:
           # A failed first install may have created .env and empty Docker volumes but no DB.
           EMPTY_ROOT="$RUNNER_TEMP/portfolio-empty-install"
           mkdir -p "$EMPTY_ROOT/storage" "$EMPTY_ROOT/backups"
-          EMPTY_OUTPUT="$(BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_ROOT="$EMPTY_ROOT/storage" DATABASE_URL="file:$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh)"
+          EMPTY_OUTPUT="$(BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_PATH="$EMPTY_ROOT/storage" DB_PATH="$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh)"
           printf '%s\n' "$EMPTY_OUTPUT"
           printf '%s\n' "$EMPTY_OUTPUT" | grep -qx 'PORTFOLIO_BACKUP_NOT_REQUIRED=1'
           # Never skip backup if media exists while the database is missing.
           mkdir -p "$EMPTY_ROOT/storage/images"
           printf 'must-preserve\n' > "$EMPTY_ROOT/storage/images/important.txt"
-          if BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_ROOT="$EMPTY_ROOT/storage" DATABASE_URL="file:$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh; then
+          if BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_PATH="$EMPTY_ROOT/storage" DB_PATH="$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh; then
             echo "::error::Backup incorrectly skipped a missing database while media files existed."
             exit 1
           fi
