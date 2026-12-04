@@ -7,6 +7,7 @@ Next.js, SQLite + Prisma ORM, and Redis. Deployment target: Ubuntu Server with D
 On a fresh Ubuntu 22.04 / 24.04 server, run this single command:
 
 ```bash
+# public-repo-ok: public repository bootstrap script
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
 ```
 
