@@ -105,6 +105,19 @@ jobs:
           tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
           grep -qx 'portfolio.sqlite' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
           grep -qx 'storage.tar.gz' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
+          # A failed first install may have created .env and empty Docker volumes but no DB.
+          EMPTY_ROOT="$RUNNER_TEMP/portfolio-empty-install"
+          mkdir -p "$EMPTY_ROOT/storage" "$EMPTY_ROOT/backups"
+          EMPTY_OUTPUT="$(BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_ROOT="$EMPTY_ROOT/storage" DATABASE_URL="file:$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh)"
+          printf '%s\\n' "$EMPTY_OUTPUT"
+          printf '%s\\n' "$EMPTY_OUTPUT" | grep -qx 'PORTFOLIO_BACKUP_NOT_REQUIRED=1'
+          # Never skip backup if media exists while the database is missing.
+          mkdir -p "$EMPTY_ROOT/storage/images"
+          printf 'must-preserve\\n' > "$EMPTY_ROOT/storage/images/important.txt"
+          if BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_ROOT="$EMPTY_ROOT/storage" DATABASE_URL="file:$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh; then
+            echo "::error::Backup incorrectly skipped a missing database while media files existed."
+            exit 1
+          fi
 
       - name: TypeScript typecheck
         run: npm run typecheck
