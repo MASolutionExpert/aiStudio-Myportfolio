@@ -69,6 +69,48 @@ jobs:
           IMAGE="ghcr.io/${SLUG}:${TAG}"
           docker buildx build --push --tag "$IMAGE" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Smoke-test the exact Compose one-off backup workflow
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          mkdir -p "$RUNNER_TEMP/portfolio-backup-host"
+          cat > "$RUNNER_TEMP/portfolio-compose.env" <<EOF
+          PORTFOLIO_IMAGE=$IMAGE
+          REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
+          HOST_PORT=43000
+          APP_URL=http://127.0.0.1:43000
+          SESSION_SECRET=ci-placeholder-session-secret-32chars
+          REDIS_PASSWORD=ci-placeholder-redis-password
+          AUTO_SEED=false
+          PULL_POLICY=never
+          EOF
+          docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" \
+            run --rm --no-deps --pull never \
+            -v "$RUNNER_TEMP/portfolio-backup-host:/host-backups" \
+            -e BACKUP_DIR=/host-backups \
+            --entrypoint /bin/bash app -lc '
+              set -Eeuo pipefail
+              ./node_modules/.bin/prisma migrate deploy
+              mkdir -p /data/storage/images
+              printf "compose-backup-fixture\\n" > /data/storage/images/fixture.txt
+              ./scripts/backup.sh
+              archive="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
+              test -n "$archive"
+              ./scripts/restore-test.sh "$archive"
+            '
+          ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-host" -maxdepth 1 -type f -name 'portfolio-backup-*.tar.gz' | head -n 1)"
+          test -n "$ARCHIVE"
+          (cd "$RUNNER_TEMP/portfolio-backup-host" && sha256sum -c "$(basename "$ARCHIVE").sha256")
+
+      - name: Clean up Compose backup smoke-test volumes
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/portfolio-compose.env" ]; then
+            docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" down -v --remove-orphans || true
+          fi
+
       - name: Publish retained numbered candidate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
