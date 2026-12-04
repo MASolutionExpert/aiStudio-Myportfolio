@@ -113,7 +113,7 @@ download_bundle(){
   rm -rf "$stage"
 }
 write_env(){
-  local image="$1" tag="$2" port="$3" domain="$4" no_tls="$5" admin_email="$6" admin_pass="$7"
+  local image="$1" tag="$2" port="$3" domain="$4" no_tls="$5" admin_email="$6" cert_email="$7" admin_pass="$8"
   if [ ! -f "$ENV_FILE" ]; then
     umask 077
     mkdir -p "$INSTALL_DIR" "$STATE_DIR"
@@ -133,7 +133,7 @@ REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
 PULL_POLICY=always
 DOMAIN=$domain
 TLS_ENABLED=$((1-no_tls))
-CERTIFICATE_EMAIL=$admin_email
+CERTIFICATE_EMAIL=$cert_email
 PORTFOLIO_INSTALL_STATE=installing
 EOF
     printf 'Username: admin\nEmail: %s\nPassword: %s\n' "$admin_email" "$admin_pass" > /root/portfolio-admin-credentials.txt
@@ -188,6 +188,45 @@ configure_nginx(){
     DEBIAN_FRONTEND=noninteractive apt-get install -y certbot python3-certbot-nginx
     certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect
   fi
+}
+
+repair_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "No installation configuration exists. Choose Install first."
+  install_prerequisites
+  local port domain email tls_enabled no_tls
+  port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2- || true)"
+  port="${port:-3000}"
+  domain="$(grep '^DOMAIN=' "$ENV_FILE" | cut -d= -f2- || true)"
+  email="$(grep '^CERTIFICATE_EMAIL=' "$ENV_FILE" | cut -d= -f2- || true)"
+  tls_enabled="$(grep '^TLS_ENABLED=' "$ENV_FILE" | cut -d= -f2- || true)"
+  no_tls=1
+  [ "$tls_enabled" = "1" ] && no_tls=0
+
+  log "Validating the saved deployment configuration..."
+  compose config --quiet || die "Compose configuration is invalid. No containers were changed."
+  log "Pulling the exact image versions already recorded in .env..."
+  compose pull || die "Could not pull the configured images. Existing configuration and data were preserved."
+  compose up -d || {
+    compose ps -a >&2 || true
+    compose logs --no-color --tail=120 app redis >&2 || true
+    die "Could not start the configured deployment. Review the container logs above."
+  }
+  if ! wait_ready "$port"; then
+    compose ps -a >&2 || true
+    compose logs --no-color --tail=200 app redis >&2 || true
+    die "The application did not become ready. No volumes or database files were deleted."
+  fi
+  if [ -n "$domain" ]; then
+    if [ "$no_tls" -eq 0 ] && [ -z "$email" ]; then
+      log "WARNING: TLS email is missing from this older installation; application is healthy but Nginx/Certbot was not changed."
+    else
+      configure_nginx "$domain" "$email" "$no_tls" "$port"
+    fi
+  fi
+  set_install_state complete
+  install_launcher
+  log "Recovery completed. The existing database and persistent volumes were retained."
 }
 
 install_launcher(){
@@ -265,7 +304,7 @@ install_cmd(){
   tag="$(resolve_release candidate "$requested")"
   image="$(image_for "$tag")"
   download_bundle "$tag"
-  write_env "$image" "$tag" "$port" "$domain" "$no_tls" "$admin_email" "$admin_pass"
+  write_env "$image" "$tag" "$port" "$domain" "$no_tls" "$admin_email" "$email" "$admin_pass"
   compose config --quiet
   compose pull
   compose up -d
