@@ -1,33 +1,7 @@
-# =============================================================================
-# Production Docker Compose Stack — Portfolio & Lightweight CMS (Ubuntu Server)
-#
-# Registry policy (why this file changed): registry-1.docker.io answers
-# `403 Forbidden` from restricted networks, which aborted the installer.
-# NOTHING here resolves from Docker Hub by default — CI publishes both the app
-# image and a vendored Redis image into this account's GHCR namespace and the
-# server only pulls them (no server-side build, no docker.io, no hang).
-#
-#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:stable       (built by CI on every push)
-#   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (mirrored by CI;
-#                    falls back to public.ecr.aws/docker/library/redis:7-alpine)
-#   NODE_IMAGE       only used when building locally (MODE=build)
-# `scripts/install.sh` writes the resolved values below into .env automatically.
-#
-# Deployed via `portfolio` (`scripts/install.sh`):
-#   - Binds app strictly to 127.0.0.1:${HOST_PORT:-3000}:3000 (zero public :3000)
-#   - Host Nginx reverse-proxies HTTPS (80/443, Let's Encrypt / Custom TLS) -> app
-#   - Internal password-protected Redis cache + persistent SQLite & media volumes
-# =============================================================================
-
+# Production Compose: immutable GHCR images only. No local builds or Docker Hub lookups.
 services:
   app:
-    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:stable}
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        NODE_IMAGE: ${NODE_IMAGE:-public.ecr.aws/docker/library/node:22-bookworm}
-    pull_policy: ${PULL_POLICY:-missing}
+    image: ${PORTFOLIO_IMAGE:?PORTFOLIO_IMAGE must be set}
     restart: unless-stopped
     depends_on:
       redis:
@@ -88,8 +62,7 @@ services:
 
   redis:
     # Vendored into GHCR by CI (`vendor-redis-image` job) so deploys never touch Docker Hub.
-    image: ${REDIS_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine}
-    pull_policy: ${PULL_POLICY:-missing}
+    image: ${REDIS_IMAGE:?REDIS_IMAGE must be set}
     restart: unless-stopped
     command:
       - redis-server
