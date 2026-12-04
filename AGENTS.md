@@ -115,7 +115,7 @@ Before completing any task or pushing to GitHub:
 1. `main` is the only development branch. Do not create develop, staging or release branches.
 2. Every successful push to `main` runs the full quality gate, builds one version-tagged immutable candidate image and publishes a numbered retained Pre-release (for example `v0.5.3-rc.1`, then `v0.5.3-rc.2`). Do not rebuild on the server.
 3. A server never changes automatically. The operator selects Update in the TUI to install the newest successful candidate.
-4. Only explicit owner approval permits promotion. The maintainer records the approved candidate in `.release-approval.json`; the approval workflow creates the Stable version/tag and promotes the exact candidate image to version, `:stable` and `:latest` without rebuilding.
+4. Only explicit owner approval permits promotion. The maintainer records the approved candidate tag in `.release-approval.json` in a dedicated commit whose exact message is `release-approve-stable`; this suppresses an unnecessary candidate build for the approval-only commit. The approval workflow creates the Stable version/tag and promotes the exact candidate image to version, `:stable` and `:latest` without rebuilding.
 5. Keep all older candidates and Stable releases available. Never move Stable or `:latest` on an ordinary main push.
 6. Downgrade selects the latest owner-approved Stable image, takes a backup first and changes the app image. SQLite/Prisma schema rollback is not automatic; restore a matching backup if the old application cannot use the migrated schema.
 7. Updates preserve `.env`, secrets, database, media, backups and host configuration. Verify readiness after deployment.
