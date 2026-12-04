@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ADMIN_SESSION_COOKIE,
+  adminPasswordSchema,
   authConfig,
   claimInitialAdmin,
   getAdminBootstrapState,
@@ -25,6 +26,12 @@ describe('Auth & OWASP ASVS 5.0.0 Security Primitives', () => {
     expect(hash.startsWith('$argon2id$')).toBe(true);
     expect(await verifyPassword(hash, password)).toBe(true);
     expect(await verifyPassword(hash, 'WrongPassword_2026!')).toBe(false);
+  });
+
+  it('accepts simple 8-character administrator passwords and rejects shorter ones', () => {
+    expect(adminPasswordSchema.safeParse('Abc12345').success).toBe(true);
+    expect(adminPasswordSchema.safeParse('Abc1234').success).toBe(false);
+    expect(adminPasswordSchema.safeParse('a'.repeat(129)).success).toBe(false);
   });
 
   it('uses secure HttpOnly cookie configuration for single-tier /admin auth', () => {

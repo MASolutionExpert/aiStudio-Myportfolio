@@ -75,7 +75,7 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
 
 export function hasValidBootstrapEnvPassword(): boolean {
   const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASSWORD;
-  return Boolean(password && password.length >= 12 && !password.includes('REPLACE_WITH'));
+  return Boolean(password && password.length >= 8 && password.length <= 128 && !password.includes('REPLACE_WITH'));
 }
 
 /**
@@ -99,7 +99,7 @@ export async function ensureBootstrapAdmin(): Promise<{
   const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASSWORD;
 
   if (!hasValidBootstrapEnvPassword()) {
-    logger.warn('Admin bootstrap skipped: ADMIN_BOOTSTRAP_PASSWORD is not configured (min 12 chars required)');
+    logger.warn('Admin bootstrap skipped: ADMIN_BOOTSTRAP_PASSWORD is not configured (min 8 chars required)');
     return { status: 'unconfigured' };
   }
 
@@ -163,7 +163,7 @@ export const adminEmailSchema = z
   .toLowerCase();
 export const adminPasswordSchema = z
   .string()
-  .min(12, 'Password must be at least 12 characters.')
+  .min(8, 'Password must be at least 8 characters.')
   .max(128, 'Password must be at most 128 characters.');
 
 // Precomputed Argon2id hash of a random dummy password. Verifying against it when

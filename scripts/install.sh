@@ -10,6 +10,7 @@ ENV_FILE="$INSTALL_DIR/.env"
 
 log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
+valid_admin_password(){ [[ "$1" =~ ^[A-Za-z0-9]{8,64}$ ]]; }
 need_root(){ [ "${EUID:-$(id -u)}" -eq 0 ] || die "Run with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" "$@"; }
 
@@ -181,8 +182,8 @@ install_cmd(){
     read -r -p "Initial administrator email: " admin_email
     [[ "$admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid administrator email is required."
     while true; do
-      read -r -s -p "Initial administrator password (minimum 12 characters): " admin_pass; printf '\n'
-      [[ "$admin_pass" =~ ^[A-Za-z0-9._-]{12,}$ ]] || { echo "Use at least 12 letters, numbers, dots, underscores or hyphens so the password is safely stored in the environment file."; continue; }
+      read -r -s -p "Initial administrator password (8-64 letters/numbers): " admin_pass; printf '\n'
+      valid_admin_password "$admin_pass" || { echo "Password must be 8-64 characters and contain English letters and numbers only (no spaces or symbols)."; continue; }
       local confirm_pass
       read -r -s -p "Confirm password: " confirm_pass; printf '\n'
       [ "$admin_pass" = "$confirm_pass" ] && break
@@ -363,6 +364,10 @@ selftest(){
   [ -f docker-compose.yml ] || die "docker-compose.yml missing"
   [ -f deploy/nginx/portfolio.conf.template ] || die "Nginx template missing"
   [ -f scripts/backup.sh ] || die "backup script missing"
+  valid_admin_password "Abc12345" || die "8-character admin password should be accepted"
+  valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
+  valid_admin_password "Abc1234!" && die "special characters should be rejected by installer"
+  valid_admin_password "Abc12345678901234567890123456789012345678901234567890123456789012345" && die "passwords over 64 characters should be rejected"
   log "selftest: passed"
 }
 main(){
