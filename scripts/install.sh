@@ -65,7 +65,7 @@ image_for(){
   printf '%s:%s\n' "$IMAGE_BASE" "$tag"
 }
 download_bundle(){
-  local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1" stage
+  local ref="$1" keep_manager="${2:-replace}" base="https://raw.githubusercontent.com/$REPO/$1" stage
   stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
   mkdir -p "$stage/scripts" "$stage/deploy/nginx" "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
   local release_json manifest_url
@@ -82,18 +82,27 @@ download_bundle(){
   for file in "${files[@]}"; do
     mkdir -p "$stage/$(dirname "$file")"
     if ! curl -fsSL "$base/$file" -o "$stage/$file"; then
-      rm -rf "$stage"
-      die "Could not download $file for $ref; installed files were left untouched."
+      if [ -z "$manifest_url" ] && [ "$file" = "scripts/prerequisites.sh" ] && [ -f "$INSTALL_DIR/scripts/prerequisites.sh" ]; then
+        cp "$INSTALL_DIR/scripts/prerequisites.sh" "$stage/scripts/prerequisites.sh"
+      else
+        rm -rf "$stage"
+        die "Could not download $file for $ref; installed files were left untouched."
+      fi
     fi
   done
   if [ -n "$manifest_url" ]; then
+    for file in "${files[@]}"; do
+      grep -Fq "  $file" "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Checksum manifest for $ref is missing $file."; }
+    done
     (cd "$stage" && sha256sum -c portfolio-bundle.sha256) || { rm -rf "$stage"; die "Checksum verification failed for release $ref."; }
   fi
   chmod 755 "$stage/scripts/"*.sh
-  mv "$stage/scripts/prerequisites.sh" "$INSTALL_DIR/scripts/prerequisites.sh"
-  mv "$stage/scripts/install.sh" "$INSTALL_DIR/scripts/install.sh"
-  mv "$stage/scripts/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
-  mv "$stage/scripts/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
+  if [ "$keep_manager" != "keep" ]; then
+    mv "$stage/scripts/prerequisites.sh" "$INSTALL_DIR/scripts/prerequisites.sh"
+    mv "$stage/scripts/install.sh" "$INSTALL_DIR/scripts/install.sh"
+    mv "$stage/scripts/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
+    mv "$stage/scripts/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
+  fi
   mv "$stage/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
   mv "$stage/deploy/nginx/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
   rm -rf "$stage"
@@ -274,7 +283,7 @@ downgrade_cmd(){
   backup_cmd
   cp "$ENV_FILE" "$STATE_DIR/env.previous"
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
-  download_bundle "$tag"
+  download_bundle "$tag" keep
   sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
   if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\\n' "$tag" >> "$ENV_FILE"; fi
   if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then

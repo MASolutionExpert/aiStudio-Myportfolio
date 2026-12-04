@@ -27,6 +27,7 @@ mkdir -p "$STAGE/scripts" "$STAGE/deploy/nginx"
 log "Downloading versioned installer bundle ($TAG)..."
 curl --retry 3 --connect-timeout 10 -fL "$MANIFEST_URL" -o "$STAGE/portfolio-bundle.sha256"
 for file in "${FILES[@]}"; do
+  grep -Fq "  $file" "$STAGE/portfolio-bundle.sha256" || die "Checksum manifest is missing required file: $file."
   mkdir -p "$STAGE/$(dirname "$file")"
   curl --retry 3 --connect-timeout 10 -fsSL "$RAW/$TAG/$file" -o "$STAGE/$file" || die "Could not download $file from $TAG."
 done
