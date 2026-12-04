@@ -272,37 +272,68 @@ downgrade_cmd(){
 }
 diagnostics_cmd(){
   need_root
-  local stamp out tmp
+  local stamp out tmp app_id redis_id port
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -p "$STATE_DIR/reports"
   out="$STATE_DIR/reports/portfolio-diagnostics-$stamp.tar.gz"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
+
   {
     echo "generated_at_utc=$stamp"
+    echo "installer_version=$VERSION"
     echo "hostname=$(hostname)"
     echo "kernel=$(uname -a)"
-    echo "installer_version=$VERSION"
-    echo "release=$(grep '^PORTFOLIO_RELEASE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
-    echo "disk=$(df -h / /opt 2>/dev/null | tail -n +2)"
-    echo "memory=$(free -h 2>/dev/null | tail -n +2)"
-    echo "docker=$(docker --version 2>&1 || true)"
-    echo "compose=$(docker compose version 2>&1 || true)"
-    echo "health=$(curl -sS --max-time 5 http://127.0.0.1:$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)/api/readyz 2>&1 || true)"
+    [ ! -r /etc/os-release ] || cat /etc/os-release
+    echo
+    echo "[disk]"
+    df -h / /opt /var 2>&1
+    echo
+    echo "[memory]"
+    free -h 2>&1
+    echo
+    echo "[ports]"
+    ss -lntp 2>&1 || true
+    echo
+    echo "[versions]"
+    docker --version 2>&1 || true
+    docker compose version 2>&1 || true
+    nginx -v 2>&1 || true
+    certbot --version 2>&1 || true
   } > "$tmp/system.txt"
-  compose ps -a > "$tmp/containers.txt" 2>&1 || true
-  compose logs --no-color --tail=300 > "$tmp/container-logs.txt" 2>&1 || true
-  journalctl -u docker --no-pager -n 150 > "$tmp/docker-journal.txt" 2>&1 || true
-  # Include only a redacted environment summary; never package secrets.
+
   if [ -f "$ENV_FILE" ]; then
-    sed -E 's/^([^=]*(PASSWORD|SECRET|TOKEN|KEY)[^=]*)=.*/\\1=[REDACTED]/I' "$ENV_FILE" > "$tmp/env-redacted.txt"
+    port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2- || true)"
+    echo "release=$(grep '^PORTFOLIO_RELEASE=' "$ENV_FILE" | cut -d= -f2- || true)" > "$tmp/release.txt"
+    sed -E 's/^([^=]*(PASSWORD|SECRET|TOKEN|KEY)[^=]*)=.*/\1=[REDACTED]/I' "$ENV_FILE" > "$tmp/env-redacted.txt"
+    [ -z "$port" ] || {
+      curl -sS --max-time 8 "http://127.0.0.1:$port/api/healthz" > "$tmp/healthz.json" 2> "$tmp/healthz-error.txt" || true
+      curl -sS --max-time 8 "http://127.0.0.1:$port/api/readyz" > "$tmp/readyz.json" 2> "$tmp/readyz-error.txt" || true
+    }
+    compose ps -a > "$tmp/containers.txt" 2>&1 || true
+    compose images > "$tmp/images.txt" 2>&1 || true
+    compose logs --no-color --tail=500 > "$tmp/container-logs.txt" 2>&1 || true
+    compose config --quiet > "$tmp/compose-validation.txt" 2>&1
+    echo "compose_config_exit=$?" >> "$tmp/compose-validation.txt"
+    app_id="$(compose ps -q app 2>/dev/null || true)"
+    redis_id="$(compose ps -q redis 2>/dev/null || true)"
+    [ -z "$app_id" ] || docker inspect --format 'name={{.Name}} image={{.Config.Image}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not-configured{{end}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$app_id" > "$tmp/app-container-state.txt" 2>&1 || true
+    [ -z "$redis_id" ] || docker inspect --format 'name={{.Name}} image={{.Config.Image}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not-configured{{end}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$redis_id" > "$tmp/redis-container-state.txt" 2>&1 || true
+  else
+    echo "No installed environment file found at $ENV_FILE" > "$tmp/install-state.txt"
   fi
+
+  journalctl -u docker --no-pager -n 250 > "$tmp/docker-journal.txt" 2>&1 || true
+  journalctl -u nginx --no-pager -n 150 > "$tmp/nginx-journal.txt" 2>&1 || true
+  systemctl status docker nginx --no-pager > "$tmp/services-status.txt" 2>&1 || true
+  nginx -t > "$tmp/nginx-validation.txt" 2>&1 || true
   tar -czf "$out" -C "$tmp" .
   chmod 600 "$out"
+  sha256sum "$out" > "$out.sha256"
   log "Diagnostic bundle created: $out"
-  log "Review the redacted bundle before sharing it."
+  log "SHA-256: $(cut -d' ' -f1 "$out.sha256")"
+  log "Review the archive before sharing it; application logs may contain personal or operational data."
 }
-
 list_cmd(){
   local filter="${1:-all}" data
   case "$filter" in all|candidates|stable) ;; *) die "Usage: portfolio list [all|candidates|stable]";; esac

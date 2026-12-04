@@ -16,38 +16,36 @@ SLUG="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
 IMAGE="${IMAGE:-ghcr.io/${SLUG}:${TAG}}"
 
 cat <<MD
-## ${TAG}
+## Test candidate ${TAG}
 
-Commit \`${SHA:0:7}\` · image \`ghcr.io/${SLUG}:latest\` (also \`${TAG}\`)
+Commit: \`${SHA}\`
 
-## Install on a fresh Ubuntu 22.04 / 24.04 server
+Image: \`${IMAGE}\`
 
-Repository and GHCR packages are **public** — no token required.
+Quality gate: passed. This candidate is not Stable until explicitly approved.
 
-\`\`\`bash
-git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
-cd aiStudio-Myportfolio
-sudo bash scripts/install.sh install --domain example.com --email admin@example.com --port 3000
-\`\`\`
-
-Flags: `--domain` (public hostname, default `localhost`), `--email` (Let's Encrypt contact), `--no-tls` (plain HTTP nginx, no certbot), `--port` (host port, default `3000`), `--build` (build images locally instead of pulling from GHCR), `--yes` (non-interactive).
-
-Everything needed ships inside the clone: `docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`.
-
-## Everyday commands
+## Install on Ubuntu 22.04 / 24.04
 
 \`\`\`bash
-sudo bash scripts/install.sh status      # containers and exposed ports
-sudo bash scripts/install.sh logs        # recent container logs
-sudo bash scripts/install.sh doctor      # environment prerequisites
-sudo bash scripts/install.sh update      # pull new images and restart
-sudo bash scripts/install.sh selftest    # installer self-checks
-sudo bash scripts/install.sh uninstall   # remove stack, data and nginx site
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
 \`\`\`
+
+The installer is interactive. It asks for the domain, HTTPS choice, certificate email when needed, application port and initial administrator credentials. No branch, release tag, Git operation or channel selection is required from the server operator.
+
+## Server menu
+
+Run \`sudo portfolio\` to open the TUI:
+- Install or update to the latest tested candidate
+- Downgrade to the latest owner-approved Stable release
+- Status and health checks
+- Live application logs
+- Diagnostic report archive
+- Backup, release list and deployment rollback
+
+The server never updates automatically. It changes version only when Update or Downgrade is explicitly selected.
 
 ## Changelog
 MD
-
 if [ -f "$(dirname "$0")/../CHANGELOG.md" ]; then
   awk -v ver="$VERSION" '
     started && /^```/ { exit }
