@@ -507,7 +507,7 @@ selftest(){
   declare -F repair_cmd >/dev/null || die "repair command must be defined"
   local original_env_file="$ENV_FILE" test_env
   test_env="$(mktemp)"
-  printf 'PORTFOLIO_INSTALL_STATE=installing\\n' > "$test_env"
+  printf 'PORTFOLIO_INSTALL_STATE=installing\n' > "$test_env"
   ENV_FILE="$test_env"
   set_install_state complete
   grep -qx 'PORTFOLIO_INSTALL_STATE=complete' "$test_env" || die "install state transition failed"
