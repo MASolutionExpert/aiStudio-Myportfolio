@@ -12,6 +12,7 @@ permissions:
 
 concurrency:
   group: portfolio-stable-promotion
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -35,7 +36,7 @@ jobs:
       - name: Validate owner approval and candidate
         id: candidate
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           CANDIDATE="$(jq -r '.candidate_tag // empty' .release-approval.json)"
@@ -57,9 +58,10 @@ jobs:
           CANDIDATE: ${{ steps.candidate.outputs.candidate }}
           VERSION: ${{ steps.candidate.outputs.version }}
           SHA: ${{ steps.candidate.outputs.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
+          gh auth setup-git
           SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           SOURCE="ghcr.io/${SLUG}:${CANDIDATE}"
           docker pull "$SOURCE"

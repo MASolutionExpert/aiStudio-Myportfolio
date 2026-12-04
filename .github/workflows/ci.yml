@@ -11,6 +11,7 @@ permissions:
 
 concurrency:
   group: portfolio-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -41,7 +42,7 @@ jobs:
       - name: Calculate next candidate version
         id: version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           BASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || echo v0.5.2)"
@@ -111,7 +112,7 @@ jobs:
 
       - name: Publish retained numbered candidate
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
