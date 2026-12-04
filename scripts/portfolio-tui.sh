@@ -39,6 +39,7 @@ menu(){
   7) Backup now
   8) List available releases
   9) Roll back deployment configuration
+ 10) Repair / resume incomplete installation
   0) Exit
 EOF
     printf '\n'
@@ -53,6 +54,7 @@ EOF
       7) run backup || true; pause;;
       8) run list || true; pause;;
       9) printf '\nRestores previous image/config snapshot only; database restore may be needed.\n'; read -r -p "Continue? [y/N] " yes; [[ "$yes" =~ ^[Yy]$ ]] && run rollback || true; pause;;
+     10) run repair || true; pause;;
       0) exit 0;;
       *) printf 'Invalid selection.\n'; sleep 1;;
     esac
