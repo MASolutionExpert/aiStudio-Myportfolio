@@ -165,14 +165,18 @@ jobs:
           chmod 755 "$LEGACY/bin/docker"
           : > "$LEGACY/docker-calls.log"
           chmod 666 "$LEGACY/docker-calls.log"
-          sudo env \
+          if ! timeout 90s sudo env \
             INSTALL_DIR="$LEGACY/install" \
             STATE_DIR="$LEGACY/state" \
             TEST_DB_MOUNT="$LEGACY/db" \
             TEST_STORAGE_MOUNT="$LEGACY/storage" \
             DOCKER_CALL_LOG="$LEGACY/docker-calls.log" \
             PATH="$LEGACY/bin:$PATH" \
-            bash "$LEGACY/install/scripts/install.sh" backup
+            bash -x "$LEGACY/install/scripts/install.sh" backup; then
+            echo "::error::Legacy image backup regression test failed or timed out. Docker calls:"
+            sudo cat "$LEGACY/docker-calls.log" || true
+            exit 1
+          fi
           CHECKSUM="$(sudo find "$LEGACY/state/backups" -maxdepth 1 -type f -name '*.sha256' -print -quit)"
           test -n "$CHECKSUM"
           sudo grep -q 'portfolio-backup-.*tar.gz' "$CHECKSUM"
