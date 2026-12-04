@@ -498,7 +498,7 @@ selftest(){
   valid_admin_password "Abc12345" || die "8-character admin password should be accepted"
   valid_admin_password "Abc1234!" || die "passwords containing symbols should be accepted"
   valid_admin_password "Abc1234@#_xyz" || die "strong passwords with common symbols should be accepted"
-  valid_admin_password "Abc$12345" && die "dollar expansion must be rejected in plain Compose env values"
+  valid_admin_password 'Abc$12345' && die "dollar expansion must be rejected in plain Compose env values"
   valid_admin_password "Abc 12345" && die "passwords containing spaces should be rejected"
   valid_admin_password "Abc1234" && die "7-character admin password should be rejected"
   valid_admin_password "$(printf 'A%.0s' {1..129})" && die "passwords over 128 characters should be rejected"
