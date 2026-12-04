@@ -73,7 +73,7 @@ download_bundle(){
 }
 
 write_env(){
-  local channel="$1" image="$2" port="$3" domain="$4" no_tls="$5"
+  local channel="$1" image="$2" tag="$3" port="$4" domain="$5" no_tls="$6"
   if [ ! -f "$ENV_FILE" ]; then
     umask 077
     mkdir -p "$INSTALL_DIR" "$STATE_DIR"
@@ -160,6 +160,8 @@ install_cmd(){
     esac
   done
   [ "$channel" = prerelease ] || [ "$channel" = stable ] || die "Channel must be prerelease or stable."
+  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Port must be between 1 and 65535."
+  if [ -n "$domain" ]; then [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain."; [ "$no_tls" -eq 1 ] || [ -n "$email" ] || die "--email is required when TLS is enabled."; fi
   need_root
   install_prerequisites
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
@@ -167,7 +169,7 @@ install_cmd(){
   tag="$(resolve_release "$channel" "$requested")"
   image="$(image_for "$channel" "$tag")"
   download_bundle "$tag"
-  write_env "$channel" "$image" "$port" "$domain" "$no_tls"
+  write_env "$channel" "$image" "$tag" "$port" "$domain" "$no_tls"
   compose config --quiet
   compose pull
   compose up -d
