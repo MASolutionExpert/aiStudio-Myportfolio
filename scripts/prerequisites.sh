@@ -35,7 +35,7 @@ command -v systemctl >/dev/null 2>&1 || die "systemd is required."
 export DEBIAN_FRONTEND=noninteractive
 log "Checking host utilities..."
 missing=()
-for tool in curl jq openssl sqlite3 tar sha256sum; do
+for tool in curl jq openssl sqlite3 tar sha256sum sudo; do
   command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
 done
 if [ "${#missing[@]}" -gt 0 ]; then
@@ -87,5 +87,5 @@ for _ in $(seq 1 30); do
 done
 [ "$ready" -eq 1 ] || die "Docker daemon did not become ready. Check: systemctl status docker"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is unavailable."
-for tool in curl jq openssl sqlite3 tar sha256sum; do command -v "$tool" >/dev/null 2>&1 || die "Required host utility is missing: $tool"; done
+for tool in curl jq openssl sqlite3 tar sha256sum sudo; do command -v "$tool" >/dev/null 2>&1 || die "Required host utility is missing: $tool"; done
 log "Prerequisites ready: $(docker --version); $(docker compose version | head -n 1); $(sqlite3 --version | awk '{print $1}')"
