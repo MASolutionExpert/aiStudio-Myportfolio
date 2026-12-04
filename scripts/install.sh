@@ -8,6 +8,8 @@ INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
 STATE_DIR="/var/lib/portfolio"
 ENV_FILE="$INSTALL_DIR/.env"
 COMPOSE_FILE="$INSTALL_DIR/docker-compose.yml"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUNDLE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 FILES=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
 
 log(){ printf '[portfolio] %s\n' "$*"; }
@@ -15,7 +17,7 @@ die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
 need_root(){ [ "$(id -u)" -eq 0 ] || die "Run this operation with sudo."; }
 compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 valid_password(){ [[ "$1" =~ ^[A-Za-z0-9!@#%^&*()_+=.,:?-]{8,128}$ ]]; }
-read_env(){ grep -m1 "^\$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
+read_env(){ grep -m1 "^${1}=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
 set_env(){
   local key="$1" value="$2"
   if grep -q "^${key}=" "$ENV_FILE"; then
@@ -195,12 +197,12 @@ prompt_install(){
     password=""
     IFS= read -r -s -p "Initial administrator password (8-128 chars; no spaces): " password </dev/tty
     printf '\n' > /dev/tty
-    valid_password "$password" || { log "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not."; continue; }
+    valid_password "$password" || { printf "%s\n" "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
     confirm=""
     IFS= read -r -s -p "Confirm password: " confirm </dev/tty
     printf '\n' > /dev/tty
     [ "$password" = "$confirm" ] && break
-    log "Passwords do not match."
+    printf "%s\n" "Passwords do not match." > /dev/tty
   done
   printf '%s\n' "$port" "$domain" "$tls" "$cert_email" "$admin_email" "$password"
 }
@@ -421,10 +423,10 @@ rollback_cmd(){
 
 selftest(){
   bash -n "$0"
-  for file in "${FILES[@]}"; do [ -f "$INSTALL_DIR/$file" ] || die "Required file missing: $file"; done
-  bash "$INSTALL_DIR/scripts/prerequisites.sh" --selftest
-  bash "$INSTALL_DIR/scripts/backup.sh" --selftest
-  bash "$INSTALL_DIR/scripts/restore-test.sh" --selftest
+  for file in "${FILES[@]}"; do [ -f "$BUNDLE_ROOT/$file" ] || die "Required file missing: $file"; done
+  bash "$BUNDLE_ROOT/scripts/prerequisites.sh" --selftest
+  bash "$BUNDLE_ROOT/scripts/backup.sh" --selftest
+  bash "$BUNDLE_ROOT/scripts/restore-test.sh" --selftest
   log "Manager selftest: passed"
 }
 
