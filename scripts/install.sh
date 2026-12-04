@@ -10,7 +10,7 @@ ENV_FILE="$INSTALL_DIR/.env"
 COMPOSE_FILE="$INSTALL_DIR/docker-compose.yml"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-FILES=(scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
+FILES=(scripts/apt-safe.sh scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
 
 log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -48,7 +48,7 @@ EOF
 
 install_prerequisites(){
   [ -f "$INSTALL_DIR/scripts/prerequisites.sh" ] || die "Prerequisite script missing. Run the one-line bootstrap installer."
-  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1 && command -v sqlite3 >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
     bash "$INSTALL_DIR/scripts/prerequisites.sh" --check
   else
     bash "$INSTALL_DIR/scripts/prerequisites.sh"

@@ -48,6 +48,8 @@ jobs:
           bash -n scripts/backup.sh
           bash -n scripts/restore-test.sh
           bash -n install.sh
+          bash -n scripts/apt-safe.sh
+          bash scripts/apt-safe.sh --selftest
           bash -n scripts/prerequisites.sh
           bash scripts/prerequisites.sh --selftest
           bash -n scripts/install.sh

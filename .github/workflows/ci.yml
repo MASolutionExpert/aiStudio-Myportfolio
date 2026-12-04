@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           NOTES="$(mktemp)"
           BUNDLE_MANIFEST="$RUNNER_TEMP/portfolio-bundle.sha256"
-          sha256sum scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
+          sha256sum scripts/apt-safe.sh scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
           sha256sum -c "$BUNDLE_MANIFEST"
           {
             echo "## Test candidate $TAG"
