@@ -58,6 +58,7 @@ jobs:
           PORTFOLIO_TUI_TEST=1 bash scripts/portfolio-tui.sh > /tmp/portfolio-tui.out
           grep -q '1) Install' /tmp/portfolio-tui.out
           grep -qi '6) Diagnostics report' /tmp/portfolio-tui.out
+          grep -q '10) Repair / resume incomplete installation' /tmp/portfolio-tui.out
 
       - name: Lint every documented command (README + generated release notes)
         run: |
