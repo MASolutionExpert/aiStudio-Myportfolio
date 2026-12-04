@@ -8,7 +8,7 @@ On a fresh Ubuntu 22.04 / 24.04 server, run this single command:
 
 ```bash
 # public-repo-ok: public repository bootstrap script
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
+sudo apt-get update && sudo apt-get install -y ca-certificates curl && curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/bootstrap.sh -o /tmp/portfolio-bootstrap.sh && sudo bash /tmp/portfolio-bootstrap.sh
 ```
 
 The installer opens an interactive terminal menu. On first installation it asks for the domain (optional for local-only HTTP), TLS choice, certificate email when HTTPS is enabled, application port, and initial administrator email/password. It installs and configures Docker, Compose, Nginx and TLS as needed, generates application secrets, applies migrations and checks application readiness.
