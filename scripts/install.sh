@@ -67,20 +67,13 @@ download_bundle(){
   stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
   mkdir -p "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
   if ! curl -fsSL "$base/docker-compose.yml" -o "$stage/docker-compose.yml" ||
-     ! curl -fsSL "$base/scripts/install.sh" -o "$stage/install.sh" ||
-     ! curl -fsSL "$base/scripts/backup.sh" -o "$stage/backup.sh" ||
-     ! curl -fsSL "$base/scripts/portfolio-tui.sh" -o "$stage/portfolio-tui.sh" ||
      ! curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$stage/portfolio.conf.template"; then
     rm -rf "$stage"
-    die "Could not download the complete deployment bundle for $ref; existing files were left untouched."
+    die "Could not download the deployment configuration for $ref; existing files were left untouched."
   fi
   mv "$stage/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
-  mv "$stage/install.sh" "$INSTALL_DIR/scripts/install.sh"
-  mv "$stage/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
-  mv "$stage/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
   mv "$stage/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
   rm -rf "$stage"
-  chmod 755 "$INSTALL_DIR/scripts/install.sh" "$INSTALL_DIR/scripts/backup.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
 }
 write_env(){
   local image="$1" tag="$2" port="$3" domain="$4" no_tls="$5" admin_email="$6" admin_pass="$7"
