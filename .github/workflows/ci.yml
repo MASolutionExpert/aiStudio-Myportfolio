@@ -49,7 +49,16 @@ jobs:
           PREFIX="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3]+1))-rc."
           RELEASES="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
           MAX="$(printf '%s' "$RELEASES" | jq -r --arg p "$PREFIX" '[.[] | select(.prerelease == true) | .tag_name | select(startswith($p)) | ltrimstr($p) | tonumber] | max // 0')"
-          TAG="${PREFIX}$((MAX+1))"
+          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          NEXT=$((MAX+1))
+          # A previous run may have pushed its immutable image but failed before creating
+          # the GitHub Release. Never reuse that image tag; advance until both are unused.
+          while true; do
+            TAG="${PREFIX}${NEXT}"
+            if gh release view "$TAG" >/dev/null 2>&1; then NEXT=$((NEXT+1)); continue; fi
+            if docker buildx imagetools inspect "ghcr.io/${SLUG}:${TAG}" >/dev/null 2>&1; then NEXT=$((NEXT+1)); continue; fi
+            break
+          done
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Build and publish immutable candidate image
         env:
