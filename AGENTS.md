@@ -56,7 +56,7 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
 
 ## 2. Permanent Ubuntu Server Docker & Private GitHub Deployment Contract
 
-Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `scripts/ubuntu.sh` (`portfolio-deploy`) and `docker-compose.yml`:
+Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `scripts/install.sh` and `docker-compose.yml`:
 
 1. **Zero Live Services Required at Build Time (`npm run build`):**
    - `Dockerfile` runs `npx prisma generate && npm run build` with `DATABASE_URL="file:/tmp/build-placeholder.sqlite"` and NO running Redis or SQLite file.
@@ -90,23 +90,10 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
 6. **Registry Policy — Zero Docker Hub Dependency at Deploy Time (MANDATORY):**
    - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions. That is a refusal, **not** a rate limit: logins, `registry-mirrors` and retry/backoff loops cannot fix it. Never build a deployment path around that assumption again.
    - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. The quality gate fails if `docker compose config` prints a Docker Hub image.
-   - GHCR packages for this repository are **private**, so authentication is mandatory. `scripts/lib/credentials.sh` owns that: exactly one token, requested with hidden input, verified twice (repository read + ghcr.io pull credential), then stored in `/etc/portfolio/credentials` (`root:root`, mode `0600`) — **outside** the repository so no git operation can copy it into an image or working tree. It must never be echoed, logged, passed as `docker login` argv, or embedded in a git remote URL; `redact()` in `scripts/lib/common.sh` filters token-shaped strings out of every log line.
-   - Deployment order in `resolve_images()`: login → pull app image → pull redis from GHCR → else `public.ecr.aws` → only then Docker Hub. If no image is obtainable, build locally with `NODE_IMAGE`. Failures are classified (`unauthorized` / `TLS timeout` / `403` / `manifest unknown`) and unreachable hosts are remembered for the rest of the run so no step waits on a timeout twice.
-   - **Never decide a deploy path from a curl probe.** GHCR has been observed answering `404` for valid private manifests on some requests; the registry API check in `doctor` is advisory only, real `docker pull` is authoritative.
-   - `scripts/ubuntu.sh` is the single source of truth for `portfolio-deploy`: the global command is a launcher that `exec`s the repository copy. Never install a copy of the script body into `/usr/local/bin`.
+   - Deployment order: CI builds and pushes the app image to GHCR (`:latest`, `:vX.Y.Z`, `:sha-<commit>`) and mirrors `redis`/`node` base images into GHCR; the server pulls (`MODE=registry`) and falls back to a local build only if the registry is unusable, using `public.ecr.aws` bases.
+   - `scripts/install.sh install --build` builds images locally on the server; the default (`--no-build`) pulls from GHCR. Failures should be surfaced with the concrete fix rather than silently retried.
 
-7. **Installer Structure (v0.5.0 rewrite — keep this shape):**
-   - `scripts/ubuntu.sh` — entry point: constants, `set -euo pipefail`, sourcing, argument parsing. No business logic.
-   - `scripts/lib/common.sh` — colors, `redact`, logging, `require_root`, host state file.
-   - `scripts/lib/credentials.sh` — the token lifecycle (ask/validate/store/persist/forget).
-   - `scripts/lib/image.sh` — docker/compose discovery and repair, authenticated pulls, classified failures.
-   - `scripts/lib/deploy.sh` — config, image plan, compose start, readiness, git self-update, summary.
-   - `scripts/lib/infra.sh` — apt packages, swap, UFW, Nginx, TLS, backups.
-   - `scripts/lib/actions.sh` — what each menu item does (install, update, status, logs, db, net, token, rollback, containers, edit, uninstall).
-   - `scripts/lib/menu.sh` — the ANSI console (numbers + arrow keys, no `dialog`/`whiptail` dependency).
-   - `scripts/lib/doctor.sh` — read-only diagnostics; changes nothing.
-   - `scripts/lib/selftest.sh` — offline logic checks (redaction, config round-trip, image plan strings, registry-state memory, menu arithmetic, JSON tolerance). `bash scripts/ubuntu.sh selftest` must pass without root, docker, network or a database, and CI gates on it.
-   - Documentation commands are linted by `scripts/check-readme.sh` (README + generated release notes).
+7. **Installer (`scripts/install.sh`):** a single-file, zero-dependency installer that ships inside the clone, together with `deploy/nginx/portfolio.conf.template`. Subcommands: `install` (`--domain/--email/--no-tls/--port/--build/--yes`), `update`, `status`, `logs`, `doctor`, `uninstall`, `selftest`, plus `--version`/`--help`. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` or `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
 
 ---
 
@@ -137,13 +124,8 @@ staging box, no `develop`/`qa` channel and no release ceremony:
 3. **`:latest` always means "the tip of main".** Nothing else may move it. Never publish
    an image from a branch that is not `main`.
 4. **Server deployment is one command, with zero manual prerequisite steps** (README "Ubuntu
-   Server Deployment"): `scripts/ubuntu.sh` must clone/login/pull/build/configure/nginx/ssl
-   without asking the operator to pre-create tokens, edit `.env`, or run `docker login` by
-   hand. If the prebuilt image cannot be authenticated or pulled, the script falls back to
-   building it locally; if that also fails it self-heals once and only then aborts with
-   `portfolio-deploy doctor` output.
-5. **Versioning:** bump `package.json` (and the `portfolio-deploy-version` marker when the
-   installer changed) in the same commit as the change. CI derives the release tag from it.
+   Server Deployment"): `git clone` then `sudo bash scripts/install.sh install [--domain ...] [--email ...] [--no-tls] [--port ...] [--build] [--yes]`. Everything ships inside the clone (`docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`); there is no `scripts/ubuntu.sh`, no `portfolio-deploy`, no pre-created tokens, no hand `docker login`.
+5. **Versioning:** bump `package.json` (and `scripts/install.sh` VERSION when the installer changed) in the same commit as the change. CI derives the release tag from it.
 6. **Never weaken, bypass or duplicate the gates.** The quality gate exists once, in
    `.github/workflows/_quality.yml`, and is called by CI; GitHub event values reach `run:`
    only through `env:`.
