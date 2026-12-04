@@ -1,224 +1,233 @@
 #!/usr/bin/env bash
-# scripts/install.sh — simple, zero-dependency portfolio installer
-#
-# Usage:
-#   ./scripts/install.sh install [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT] [--build] [--yes]
-#   ./scripts/install.sh update [--build] [--yes]
-#   ./scripts/install.sh status [--port PORT]
-#   ./scripts/install.sh logs [--port PORT] [--since SINCE]
-#   ./scripts/install.sh doctor [--port PORT]
-#   ./scripts/install.sh uninstall [--yes]
-#   ./scripts/install.sh selftest
-#   ./scripts/install.sh --version | --help
-#
-# Everything needed lives inside the repo (docker-compose.yml, .env.example,
-# deploy/nginx/portfolio.conf.template, scripts/docker-entrypoint.sh). No
-# external script bodies, no ANSI menus, no /dev/fd/9, no one-liner state files.
-set -euo pipefail
+set -Eeuo pipefail
 
-VERSION="0.5.3"
-PROJECT_NAME="aistudio-myportfolio"
+VERSION="0.6.0-rc.1"
+REPO="MASolutionExpert/aiStudio-Myportfolio"
+IMAGE_BASE="ghcr.io/massolutionexpert/aistudio-myportfolio"
 INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
-DATA_DIR="${DATA_DIR:-/var/lib/portfolio}"
-LOG_DIR="${LOG_DIR:-/var/log/portfolio}"
-ETC_DIR="${ETC_DIR:-/etc/portfolio}"
-NGINX_SITE="${NGINX_SITE:-/etc/nginx/sites-available/portfolio}"
-COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
+STATE_DIR="/var/lib/portfolio"
+ENV_FILE="$INSTALL_DIR/.env"
+CHANNEL=""
 
-say()  { printf '%s\n' "$*"; }
-err()  { printf '\033[31m%s\033[0m\n' "$*" >&2 || printf '%s\n' "$*" >&2; }
-warn() { printf '\033[33m%s\033[0m\n' "$*" || printf '%s\n' "$*"; }
-die()  { err "$*"; exit 1; }
+log(){ printf '[portfolio] %s\n' "$*"; }
+die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
+need_root(){ [ "${EUID:-$(id -u)}" -eq 0 ] || die "Run with sudo."; }
+compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" "$@"; }
 
-have() { command -v "$1" >/dev/null 2>&1; }
-
-need_root() {
-  if [ "${EUID:-$(id -u)}" -ne 0 ]; then
-    die "This subcommand requires root. Re-run with sudo."
-  fi
-}
-
-need_cmd() {
-  local missing=0 c
-  for c in "$@"; do
-    if ! have "$c"; then
-      err "missing required command: $c"
-      missing=1
-    fi
-  done
-  [ "$missing" -eq 0 ] || die "install prerequisites first (see doctor output)"
-}
-
-in_repo() {
-  [ -f "$COMPOSE_FILE" ] || die "run this from the repository root (docker-compose.yml not found)"
-}
-
-# ---------- subcommands ----------
-
-cmd_version() { say "$VERSION"; }
-
-cmd_help() {
-  cat <<EOF
-Usage: $0 {install|update|status|logs|doctor|uninstall|selftest} [options]
-       $0 {--version|--help}
-
-Subcommands:
-  install   Install the portfolio stack (docker compose + nginx optional TLS)
-  update    Pull new images and restart the stack
-  status    Show container status and exposed ports
-  logs      Show recent container logs
-  doctor    Check environment prerequisites
-  uninstall Remove the stack, data and nginx site
-  selftest  Run installer self-checks (this file only)
-
-Options (install):
-  --domain DOMAIN   public hostname for nginx (default: localhost)
-  --email EMAIL     contact email (used for Let's Encrypt when TLS is on)
-  --no-tls          run behind plain HTTP nginx (no certbot)
-  --port PORT       host port for the app (default: 3000)
-  --build           build images locally instead of pulling from GHCR
-  --yes             answer yes to all prompts (non-interactive)
-
-All files needed by the installer ship inside the clone:
-  docker-compose.yml, .env.example, deploy/nginx/portfolio.conf.template,
-  scripts/docker-entrypoint.sh.
+help(){
+cat <<'EOF'
+Usage:
+  portfolio install [--channel prerelease|stable] [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT]
+  portfolio update | status | logs | doctor | backup | rollback
+  portfolio --version | --help
 EOF
 }
 
-cmd_selftest() {
-  local fails=0
-  check() { if [ -r "$1" ]; then say "ok: $1"; else err "missing: $1"; fails=$((fails+1)); fi; }
-  check docker-compose.yml
-  check .env.example
-  check deploy/nginx/portfolio.conf.template
-  check scripts/docker-entrypoint.sh
-  have docker   || { err "missing: docker"; fails=$((fails+1)); }
-  have docker-compose || have docker && docker compose version >/dev/null 2>&1 || { err "missing: docker compose"; fails=$((fails+1)); }
-  if [ "$fails" -eq 0 ]; then say "selftest: all checks passed"; else say "selftest: $fails check(s) failed"; fi
-  return "$fails"
+install_prerequisites(){
+  command -v apt-get >/dev/null 2>&1 || die "This installer supports Ubuntu/Debian with apt."
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl jq openssl
+  if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-v2
+    systemctl enable --now docker
+  fi
 }
 
-cmd_doctor() {
-  say "== portfolio doctor =="
-  have docker   && say "ok: docker present"   || err "missing: docker"
-  have docker-compose || have docker && docker compose version >/dev/null 2>&1 && say "ok: docker compose present" || err "missing: docker compose"
-  have nginx    && say "ok: nginx present"     || warn "nginx not installed (only needed for --domain / TLS)"
-  have certbot  && say "ok: certbot present"   || warn "certbot not installed (only needed for TLS)"
-  have curl     && say "ok: curl present"      || err "missing: curl"
-  if [ -f "$COMPOSE_FILE" ]; then say "ok: docker-compose.yml present"; else err "missing: docker-compose.yml"; fi
-  say "== done =="
+release_tag(){
+  local channel="$1" data
+  if [ "$channel" = prerelease ]; then
+    data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=50")" || die "GitHub Releases API unavailable."
+    printf '%s' "$data" | jq -r '[.[] | select(.prerelease == true and .draft == false)] | sort_by(.published_at) | last | .tag_name // empty'
+  else
+    curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name // empty'
+  fi
 }
 
-cmd_install() {
-  local domain="localhost" email="" no_tls=0 port=3000 build=0 yes=0
+image_for(){
+  local channel="$1" tag
+  tag="$(release_tag "$channel")"
+  [ -n "$tag" ] || die "No $channel release exists yet."
+  if [ "$channel" = prerelease ]; then
+    [[ "$tag" == pre-* ]] || die "Unexpected pre-release tag: $tag"
+    printf '%s:sha-%s\n' "$IMAGE_BASE" "${tag#pre-}"
+  else
+    [[ "$tag" == v* ]] || die "Unexpected stable release tag: $tag"
+    printf '%s:%s\n' "$IMAGE_BASE" "$tag"
+  fi
+}
+
+download_bundle(){
+  local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1"
+  mkdir -p "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
+  curl -fsSL "$base/docker-compose.yml" -o "$INSTALL_DIR/docker-compose.yml"
+  curl -fsSL "$base/scripts/install.sh" -o "$INSTALL_DIR/scripts/install.sh"
+  curl -fsSL "$base/scripts/backup.sh" -o "$INSTALL_DIR/scripts/backup.sh"
+  curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
+  chmod 755 "$INSTALL_DIR/scripts/install.sh" "$INSTALL_DIR/scripts/backup.sh"
+}
+
+write_env(){
+  local channel="$1" image="$2" port="$3" domain="$4"
+  if [ ! -f "$ENV_FILE" ]; then
+    umask 077
+    mkdir -p "$INSTALL_DIR" "$STATE_DIR"
+    local admin_pass
+    admin_pass="$(openssl rand -hex 24)"
+    cat > "$ENV_FILE" <<EOF
+NODE_ENV=production
+HOST_PORT=$port
+APP_URL=http://127.0.0.1:$port
+SESSION_SECRET=$(openssl rand -hex 32)
+REDIS_PASSWORD=$(openssl rand -hex 24)
+AUTO_SEED=true
+ADMIN_BOOTSTRAP_USERNAME=admin
+ADMIN_BOOTSTRAP_EMAIL=
+ADMIN_BOOTSTRAP_PASSWORD=$admin_pass
+IMAGE_TAG=$channel
+PORTFOLIO_IMAGE=$image
+REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
+PULL_POLICY=always
+EOF
+    printf 'Username: admin\nPassword: %s\n' "$admin_pass" > /root/portfolio-admin-credentials.txt
+    chmod 600 /root/portfolio-admin-credentials.txt
+    log "Initial admin credentials saved to /root/portfolio-admin-credentials.txt (root-only)."
+  else
+    sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=$channel|" "$ENV_FILE"
+    sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$image|" "$ENV_FILE"
+    sed -i "s|^PULL_POLICY=.*|PULL_POLICY=always|" "$ENV_FILE"
+  fi
+  if [ -n "$domain" ]; then sed -i "s|^APP_URL=.*|APP_URL=https://$domain|" "$ENV_FILE"; fi
+  chmod 600 "$ENV_FILE"
+}
+
+wait_ready(){
+  local port="$1" i
+  for i in $(seq 1 60); do
+    if curl -fsS "http://127.0.0.1:$port/api/readyz" 2>/dev/null | grep -q '"status":"ready"'; then return 0; fi
+    sleep 3
+  done
+  return 1
+}
+
+configure_nginx(){
+  local domain="$1" email="$2" no_tls="$3" port="$4"
+  [ -n "$domain" ] || return 0
+  DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+  local site="/etc/nginx/sites-available/portfolio"
+  sed "s/__DOMAIN__/$domain/g; s/__PORT__/$port/g" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template" > "$site"
+  ln -sfn "$site" /etc/nginx/sites-enabled/portfolio
+  nginx -t
+  systemctl enable --now nginx
+  systemctl reload nginx
+  if [ "$no_tls" -eq 0 ]; then
+    [ -n "$email" ] || die "--email is required when TLS is enabled."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y certbot python3-certbot-nginx
+    certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect
+  fi
+}
+
+install_launcher(){
+  cat > /usr/local/bin/portfolio <<'EOF'
+#!/usr/bin/env bash
+if [ "$(id -u)" -eq 0 ]; then exec bash /opt/portfolio/scripts/install.sh "$@"; fi
+exec sudo bash /opt/portfolio/scripts/install.sh "$@"
+EOF
+  chmod 755 /usr/local/bin/portfolio
+}
+
+install_cmd(){
+  local channel=prerelease domain="" email="" no_tls=0 port=3000
   while [ $# -gt 0 ]; do
     case "$1" in
+      --channel) channel="$2"; shift 2;;
       --domain) domain="$2"; shift 2;;
       --email) email="$2"; shift 2;;
       --no-tls) no_tls=1; shift;;
       --port) port="$2"; shift 2;;
-      --build) build=1; shift;;
-      --yes|-y) yes=1; shift;;
-      --*) die "unknown option: $1";;
-      *) die "unexpected argument: $1";;
+      *) die "Unknown install option: $1";;
     esac
   done
+  [ "$channel" = prerelease ] || [ "$channel" = stable ] || die "Channel must be prerelease or stable."
   need_root
-  in_repo
-  need_cmd curl
-  if [ "$build" -eq 1 ]; then need_cmd docker; need_cmd docker-compose || true; fi
+  install_prerequisites
+  mkdir -p "$INSTALL_DIR" "$STATE_DIR"
+  local tag image
+  tag="$(release_tag "$channel")"
+  [ -n "$tag" ] || die "No $channel release found."
+  image="$(image_for "$channel")"
+  download_bundle "$tag"
+  write_env "$channel" "$image" "$port" "$domain"
+  compose config --quiet
+  compose pull
+  compose up -d
+  wait_ready "$port" || die "Application did not become ready. Run: portfolio logs"
+  configure_nginx "$domain" "$email" "$no_tls" "$port"
+  install_launcher
+  log "Installed $tag on channel $channel."
+}
 
-  mkdir -p "$INSTALL_DIR" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR"
+backup_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "Not installed."
+  compose exec -T app ./scripts/backup.sh || die "Backup failed; operation aborted."
+}
 
-  cp -a . "$INSTALL_DIR"/
-  cp .env.example "$INSTALL_DIR/.env"
-  sed -i "s|^HOST_PORT=.*|HOST_PORT=$port|" "$INSTALL_DIR/.env"
-  sed -i "s|^APP_URL=.*|APP_URL=http://$domain:$port|" "$INSTALL_DIR/.env"
-  [ -n "$email" ] && sed -i "s|^SSL_EMAIL=.*|SSL_EMAIL=$email|" "$INSTALL_DIR/.env"
-  if [ "$no_tls" -eq 1 ]; then sed -i "s|^ENABLE_TLS=.*|ENABLE_TLS=false|" "$INSTALL_DIR/.env"; else sed -i "s|^ENABLE_TLS=.*|ENABLE_TLS=true|" "$INSTALL_DIR/.env"; fi
-  if [ "$build" -eq 1 ]; then sed -i "s|^MODE=.*|MODE=build|" "$INSTALL_DIR/.env"; fi
-
-  if [ "$no_tls" -eq 0 ] && [ "$domain" != "localhost" ]; then
-    if ! have nginx; then err "nginx required for TLS domain installs"; fi
-    if ! have certbot; then err "certbot required for TLS domain installs"; fi
-    install -m 0644 deploy/nginx/portfolio.conf.template "$ETC_DIR/portfolio.conf"
-    sed -i "s|__DOMAIN__|$domain|g; s|__PORT__|$port|g" "$ETC_DIR/portfolio.conf"
-    ln -sf "$ETC_DIR/portfolio.conf" "$NGINX_SITE"
-    nginx -t && systemctl reload nginx || true
-    certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect || warn "TLS certificate not obtained; stack still runs on HTTP"
+update_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "Not installed."
+  local channel old_image port tag new_image
+  channel="$(grep '^IMAGE_TAG=' "$ENV_FILE" | cut -d= -f2-)"
+  old_image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
+  port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)"
+  tag="$(release_tag "$channel")"
+  [ -n "$tag" ] || die "No release found for channel $channel."
+  new_image="$(image_for "$channel")"
+  [ "$new_image" != "$old_image" ] || { log "Already on latest $channel release ($tag)."; return; }
+  backup_cmd
+  cp "$ENV_FILE" "$STATE_DIR/env.previous"
+  cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
+  download_bundle "$tag"
+  sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
+  if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then
+    log "Update failed; restoring previous image and compose configuration."
+    cp "$STATE_DIR/env.previous" "$ENV_FILE"
+    cp "$STATE_DIR/docker-compose.previous" "$INSTALL_DIR/docker-compose.yml"
+    compose up -d || true
+    die "Update failed. Previous application image was restarted; inspect migration state before further action."
   fi
-
-  (cd "$INSTALL_DIR" && if [ "$build" -eq 1 ]; then docker compose build; else docker compose pull; fi && docker compose up -d)
-  say "installed: $INSTALL_DIR  (app on :$port)"
+  log "Updated successfully to $tag."
 }
 
-cmd_update() {
-  local build=0 yes=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --build) build=1; shift;;
-      --yes|-y) yes=1; shift;;
-      *) die "unknown option: $1";;
-    esac
-  done
-  need_root
-  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
-  (cd "$INSTALL_DIR" && if [ "$build" -eq 1 ]; then docker compose build; else docker compose pull; fi && docker compose up -d)
-  say "updated"
+status_cmd(){ compose ps; }
+logs_cmd(){ compose logs --tail=150 -f; }
+doctor_cmd(){
+  echo "Installer: $VERSION"
+  echo "Install: $INSTALL_DIR"
+  docker --version 2>/dev/null || true
+  docker compose version 2>/dev/null || true
+  [ -f "$ENV_FILE" ] && echo "Environment file: present (secrets hidden)" || echo "Environment file: missing"
+  compose ps 2>/dev/null || true
 }
-
-cmd_status() {
-  local port="${1:-3000}"
-  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
-  (cd "$INSTALL_DIR" && docker compose ps)
-  say "app port: $port"
+main(){
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    --version) echo "$VERSION";;
+    --help|help|-h) help;;
+    install) install_cmd "$@";;
+    update) update_cmd;;
+    backup) backup_cmd;;
+    status) status_cmd;;
+    logs) logs_cmd;;
+    doctor) doctor_cmd;;
+    rollback)
+      need_root
+      [ -f "$STATE_DIR/env.previous" ] || die "No previous deployment snapshot."
+      cp "$STATE_DIR/env.previous" "$ENV_FILE"
+      [ ! -f "$STATE_DIR/docker-compose.previous" ] || cp "$STATE_DIR/docker-compose.previous" "$INSTALL_DIR/docker-compose.yml"
+      compose up -d
+      log "Previous image reference restored. Database restore may be required if the migration changed schema incompatibly."
+      ;;
+    *) die "Unknown command: $cmd";;
+  esac
 }
-
-cmd_logs() {
-  local port="${1:-3000}" since=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --port) port="$2"; shift 2;;
-      --since) since="$2"; shift 2;;
-      *) die "unknown option: $1";;
-    esac
-  done
-  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
-  (cd "$INSTALL_DIR" && docker compose logs --tail=100 ${since:+--since "$since"})
-}
-
-cmd_uninstall() {
-  local yes=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --yes|-y) yes=1; shift;;
-      *) die "unknown option: $1";;
-    esac
-  done
-  need_root
-  [ -d "$INSTALL_DIR" ] || die "nothing installed at $INSTALL_DIR"
-  if [ "$yes" -eq 0 ]; then
-    read -r -p "Remove stack and data at $INSTALL_DIR? [y/N] " ans
-    [ "$ans" = "y" ] || [ "$ans" = "Y" ] || die "cancelled"
-  fi
-  (cd "$INSTALL_DIR" && docker compose down -v || true)
-  rm -rf "$INSTALL_DIR" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR/portfolio.conf" "$NGINX_SITE"
-  nginx -t 2>/dev/null && systemctl reload nginx || true
-  say "uninstalled"
-}
-
-# ---------- main ----------
-
-if [ $# -eq 0 ]; then cmd_help; exit 0; fi
-case "$1" in
-  --version) cmd_version;;
-  --help|-h) cmd_help;;
-  install) shift; cmd_install "$@";;
-  update) shift; cmd_update "$@";;
-  status) shift; cmd_status "${1:-3000}";;
-  logs) shift; cmd_logs "$@";;
-  doctor) cmd_doctor;;
-  uninstall) shift; cmd_uninstall "$@";;
-  selftest) cmd_selftest;;
-  *) die "unknown command: $1 (run --help)";;
-esac
+main "$@"

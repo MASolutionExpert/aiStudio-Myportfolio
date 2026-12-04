@@ -11,9 +11,9 @@
 #   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (mirrored by CI;
 #                    falls back to public.ecr.aws/docker/library/redis:7-alpine)
 #   NODE_IMAGE       only used when building locally (MODE=build)
-# `scripts/ubuntu.sh` writes the resolved values below into .env automatically.
+# `scripts/install.sh` writes the resolved values below into .env automatically.
 #
-# Deployed via `portfolio-deploy` (`scripts/ubuntu.sh`):
+# Deployed via `portfolio` (`scripts/install.sh`):
 #   - Binds app strictly to 127.0.0.1:${HOST_PORT:-3000}:3000 (zero public :3000)
 #   - Host Nginx reverse-proxies HTTPS (80/443, Let's Encrypt / Custom TLS) -> app
 #   - Internal password-protected Redis cache + persistent SQLite & media volumes
@@ -43,6 +43,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
       AUTO_SEED: ${AUTO_SEED:-true}
+      ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:-admin}
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      BACKUP_DIR: /data/backups
       CACHE_TTL: ${CACHE_TTL:-300}
       UPLOAD_MAX_SIZE: ${UPLOAD_MAX_SIZE:-26214400}
       MEDIA_PUBLIC_URL: ${MEDIA_PUBLIC_URL:-}
@@ -53,6 +57,7 @@ services:
     volumes:
       - portfolio_database:/data/database
       - portfolio_storage:/data/storage
+      - portfolio_backups:/data/backups
     networks:
       - internal
     # The entrypoint drops root -> uid 1001 via setpriv, which requires SETUID/SETGID;
@@ -126,6 +131,8 @@ volumes:
   portfolio_database:
     driver: local
   portfolio_storage:
+    driver: local
+  portfolio_backups:
     driver: local
 
 networks:
