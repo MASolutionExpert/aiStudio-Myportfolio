@@ -313,8 +313,12 @@ diagnostics_cmd(){
     compose ps -a > "$tmp/containers.txt" 2>&1 || true
     compose images > "$tmp/images.txt" 2>&1 || true
     compose logs --no-color --tail=500 > "$tmp/container-logs.txt" 2>&1 || true
-    compose config --quiet > "$tmp/compose-validation.txt" 2>&1
-    echo "compose_config_exit=$?" >> "$tmp/compose-validation.txt"
+    if compose config --quiet > "$tmp/compose-validation.txt" 2>&1; then
+      echo "compose_config_exit=0" >> "$tmp/compose-validation.txt"
+    else
+      rc=$?
+      echo "compose_config_exit=$rc" >> "$tmp/compose-validation.txt"
+    fi
     app_id="$(compose ps -q app 2>/dev/null || true)"
     redis_id="$(compose ps -q redis 2>/dev/null || true)"
     [ -z "$app_id" ] || docker inspect --format 'name={{.Name}} image={{.Config.Image}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}not-configured{{end}} restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$app_id" > "$tmp/app-container-state.txt" 2>&1 || true
