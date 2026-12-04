@@ -14,14 +14,14 @@ portfolio_apt_update_without_docker(){
   stage="$(mktemp -d /tmp/portfolio-apt.XXXXXX)"
   sources="$stage/sources.list"; parts="$stage/sources.list.d"; mkdir -p "$parts"
   if [ -f /etc/apt/sources.list ]; then
-    awk 'BEGIN{IGNORECASE=1} !/download\.docker\.com|apt\.dockerproject\.org/' /etc/apt/sources.list > "$sources"
+    awk 'tolower($0) !~ /download\.docker\.com|apt\.dockerproject\.org/' /etc/apt/sources.list > "$sources"
   else : > "$sources"; fi
   if [ -d /etc/apt/sources.list.d ]; then
     while IFS= read -r -d '' file; do
       base="$(basename "$file")"
       case "$base" in
-        *.list) awk 'BEGIN{IGNORECASE=1} !/download\.docker\.com|apt\.dockerproject\.org/' "$file" > "$parts/$base" ;;
-        *.sources) awk 'BEGIN{IGNORECASE=1; RS=""; ORS="\n\n"} !/download\.docker\.com|apt\.dockerproject\.org/ {print}' "$file" > "$parts/$base" ;;
+        *.list) awk 'tolower($0) !~ /download\.docker\.com|apt\.dockerproject\.org/' "$file" > "$parts/$base" ;;
+        *.sources) awk 'BEGIN{RS=""; ORS="\n\n"} tolower($0) !~ /download\.docker\.com|apt\.dockerproject\.org/ {print}' "$file" > "$parts/$base" ;;
         *) cp -a "$file" "$parts/$base" ;;
       esac
     done < <(find /etc/apt/sources.list.d -maxdepth 1 -type f -print0)
