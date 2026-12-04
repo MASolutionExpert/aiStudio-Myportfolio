@@ -69,7 +69,7 @@ jobs:
           IMAGE="ghcr.io/${SLUG}:${TAG}"
           docker buildx build --push --tag "$IMAGE" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-      - name: Smoke-test the exact Compose one-off backup workflow
+      - name: Smoke-test host-side backup against real Compose volumes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -84,26 +84,20 @@ jobs:
           SESSION_SECRET=ci-placeholder-session-secret-32chars
           REDIS_PASSWORD=ci-placeholder-redis-password
           AUTO_SEED=false
-          PULL_POLICY=never
           EOF
-          docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" \
-            run --rm --no-deps --pull never \
-            -v "$RUNNER_TEMP/portfolio-backup-host:/host-backups" \
-            -e BACKUP_DIR=/host-backups \
-            -v "$GITHUB_WORKSPACE/scripts/backup.sh:/portfolio-backup.sh:ro" \
-            -v "$GITHUB_WORKSPACE/scripts/restore-test.sh:/portfolio-restore-test.sh:ro" \
-            --entrypoint /bin/bash app -lc '
-              set -Eeuo pipefail
-              ./node_modules/.bin/prisma migrate deploy
-              mkdir -p /data/storage/images
-              printf "compose-backup-fixture\\n" > /data/storage/images/fixture.txt
-              bash /portfolio-backup.sh
-              archive="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
-              test -n "$archive"
-              bash /portfolio-restore-test.sh "$archive"
-            '
+          dc=(docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" -f "$GITHUB_WORKSPACE/docker-compose.yml")
+          "${dc[@]}" run --rm --no-deps --pull never --entrypoint /bin/bash app -lc './node_modules/.bin/prisma migrate deploy'
+          config="$("${dc[@]}" config --format json)"
+          db_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_database.name')"
+          storage_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_storage.name')"
+          db_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$db_volume")"
+          storage_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$storage_volume")"
+          mkdir -p "$storage_mount/images"
+          printf 'compose-volume-fixture\\n' > "$storage_mount/images/fixture.txt"
+          DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-host" bash scripts/backup.sh
           ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-host" -maxdepth 1 -type f -name 'portfolio-backup-*.tar.gz' | head -n 1)"
           test -n "$ARCHIVE"
+          bash scripts/restore-test.sh "$ARCHIVE"
           (cd "$RUNNER_TEMP/portfolio-backup-host" && sha256sum -c "$(basename "$ARCHIVE").sha256")
 
       - name: Clean up Compose backup smoke-test volumes
