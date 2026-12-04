@@ -61,6 +61,9 @@ URIs: http://archive.ubuntu.com/ubuntu
 Suites: jammy jammy-updates
 Components: main universe
 SOURCES
+  cat > "$test_root/etc/sources.list.d/docker.list" <<'SOURCES'
+deb https://download.docker.com/linux/ubuntu jammy stable
+SOURCES
   cat > "$test_root/etc/sources.list.d/docker.sources" <<'SOURCES'
 Types: deb
 URIs: https://download.docker.com/linux/ubuntu
