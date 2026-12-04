@@ -173,40 +173,43 @@ EOF
   chmod 0755 /usr/local/bin/portfolio
 }
 
+PROMPT_PORT=""
+PROMPT_DOMAIN=""
+PROMPT_TLS="0"
+PROMPT_CERT_EMAIL=""
+PROMPT_ADMIN_EMAIL=""
+PROMPT_PASSWORD=""
 prompt_install(){
-  local domain="" tls_choice="y" tls="1" cert_email="" port="3000" admin_email="" password="" confirm=""
+  local tls_choice="y" confirm=""
   [ -r /dev/tty ] || die "Interactive terminal required. Run the installer directly in a terminal."
-  read -r -p "Domain name (leave blank for local-only HTTP): " domain </dev/tty
-  if [ -n "$domain" ]; then
-    [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain name."
+  read -r -p "Domain name (leave blank for local-only HTTP): " PROMPT_DOMAIN </dev/tty
+  if [ -n "$PROMPT_DOMAIN" ]; then
+    [[ "$PROMPT_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain name."
     read -r -p "Enable HTTPS with Let's Encrypt? [Y/n]: " tls_choice </dev/tty
-    [[ "$tls_choice" =~ ^[Nn]$ ]] && tls="0"
-    if [ "$tls" = "1" ]; then
-      read -r -p "Certificate contact email: " cert_email </dev/tty
-      [[ "$cert_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid certificate email is required."
+    PROMPT_TLS="1"
+    [[ "$tls_choice" =~ ^[Nn]$ ]] && PROMPT_TLS="0"
+    if [ "$PROMPT_TLS" = "1" ]; then
+      read -r -p "Certificate contact email: " PROMPT_CERT_EMAIL </dev/tty
+      [[ "$PROMPT_CERT_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid certificate email is required."
     fi
-  else
-    tls="0"
   fi
   read -r -p "Application port [3000]: " entered_port </dev/tty
-  [ -z "$entered_port" ] || port="$entered_port"
-  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Port must be between 1 and 65535."
-  read -r -p "Initial administrator email: " admin_email </dev/tty
-  [[ "$admin_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid administrator email is required."
+  PROMPT_PORT="${entered_port:-3000}"
+  [[ "$PROMPT_PORT" =~ ^[0-9]+$ ]] && [ "$PROMPT_PORT" -ge 1 ] && [ "$PROMPT_PORT" -le 65535 ] || die "Port must be between 1 and 65535."
+  read -r -p "Initial administrator email: " PROMPT_ADMIN_EMAIL </dev/tty
+  [[ "$PROMPT_ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid administrator email is required."
   while true; do
-    password=""
-    IFS= read -r -s -p "Initial administrator password (8-128 chars; no spaces): " password </dev/tty
-    printf '\n' > /dev/tty
-    valid_password "$password" || { printf "%s\n" "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
+    PROMPT_PASSWORD=""
+    IFS= read -r -s -p "Initial administrator password (8-128 chars; no spaces): " PROMPT_PASSWORD </dev/tty
+    printf '\\n' > /dev/tty
+    valid_password "$PROMPT_PASSWORD" || { printf '%s\\n' "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
     confirm=""
     IFS= read -r -s -p "Confirm password: " confirm </dev/tty
-    printf '\n' > /dev/tty
-    [ "$password" = "$confirm" ] && break
-    printf "%s\n" "Passwords do not match." > /dev/tty
+    printf '\\n' > /dev/tty
+    [ "$PROMPT_PASSWORD" = "$confirm" ] && break
+    printf '%s\\n' "Passwords do not match." > /dev/tty
   done
-  printf '%s\n' "$port" "$domain" "$tls" "$cert_email" "$admin_email" "$password"
 }
-
 install_cmd(){
   need_root
   if [ -f "$ENV_FILE" ]; then
@@ -222,10 +225,10 @@ install_cmd(){
   fi
   install_prerequisites
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
-  local values port domain tls cert_email admin_email password tag image
-  mapfile -t values < <(prompt_install)
-  port="${values[0]:-3000}"; domain="${values[1]:-}"; tls="${values[2]:-0}"
-  cert_email="${values[3]:-}"; admin_email="${values[4]:-}"; password="${values[5]:-}"
+  local port domain tls cert_email admin_email password tag image
+  prompt_install
+  port="$PROMPT_PORT"; domain="$PROMPT_DOMAIN"; tls="$PROMPT_TLS"
+  cert_email="$PROMPT_CERT_EMAIL"; admin_email="$PROMPT_ADMIN_EMAIL"; password="$PROMPT_PASSWORD"
   tag="$(resolve_release candidate)"
   download_bundle "$tag"
   image="$(image_for "$tag")"
@@ -245,15 +248,30 @@ volume_mountpoint(){
   [ -n "$volume" ] || return 1
   docker volume inspect -f '{{.Mountpoint}}' "$volume" 2>/dev/null
 }
-
+resolve_data_volume(){
+  local destination="$1" compose_key="$2" container name matches count
+  container="$(compose ps -aq app 2>/dev/null | head -n1 || true)"
+  if [ -n "$container" ]; then
+    name="$(docker inspect -f "{{range .Mounts}}{{if eq .Destination \\"$destination\\"}}{{.Name}}{{end}}{{end}}" "$container" 2>/dev/null || true)"
+    [ -n "$name" ] && { printf '%s\\n' "$name"; return 0; }
+  fi
+  matches="$(docker volume ls -q --filter "label=com.docker.compose.volume=$compose_key" 2>/dev/null || true)"
+  count="$(printf '%s\\n' "$matches" | sed '/^$/d' | wc -l)"
+  if [ "$count" -gt 1 ]; then
+    die "Multiple Docker volumes match $compose_key. Refusing to guess which data volume to back up."
+  fi
+  name="$(printf '%s\\n' "$matches" | head -n1)"
+  [ -n "$name" ] && { printf '%s\\n' "$name"; return 0; }
+  return 1
+}
 backup_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "No installation configuration exists."
   [ -f "$INSTALL_DIR/scripts/backup.sh" ] || die "Host backup script is missing. Run the one-line bootstrap installer."
   local config db_volume storage_volume db_mount storage_mount output archive
   config="$(compose config --format json)" || die "Compose configuration is invalid; backup cannot identify the data volumes."
-  db_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_database.name // empty')"
-  storage_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_storage.name // empty')"
+  db_volume="$(resolve_data_volume /data/database portfolio_database || true)"
+  storage_volume="$(resolve_data_volume /data/storage portfolio_storage || true)"
   db_mount="$(volume_mountpoint "$db_volume" || true)"
   storage_mount="$(volume_mountpoint "$storage_volume" || true)"
   db_mount="${db_mount:-$STATE_DIR/nonexistent-database-volume}"
