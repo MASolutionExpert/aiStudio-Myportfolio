@@ -90,15 +90,17 @@ jobs:
             run --rm --no-deps --pull never \
             -v "$RUNNER_TEMP/portfolio-backup-host:/host-backups" \
             -e BACKUP_DIR=/host-backups \
+            -v "$GITHUB_WORKSPACE/scripts/backup.sh:/portfolio-backup.sh:ro" \
+            -v "$GITHUB_WORKSPACE/scripts/restore-test.sh:/portfolio-restore-test.sh:ro" \
             --entrypoint /bin/bash app -lc '
               set -Eeuo pipefail
               ./node_modules/.bin/prisma migrate deploy
               mkdir -p /data/storage/images
               printf "compose-backup-fixture\\n" > /data/storage/images/fixture.txt
-              ./scripts/backup.sh
+              bash /portfolio-backup.sh
               archive="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\\n" | sort -nr | head -n1 | cut -d" " -f2-)"
               test -n "$archive"
-              ./scripts/restore-test.sh "$archive"
+              bash /portfolio-restore-test.sh "$archive"
             '
           ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-host" -maxdepth 1 -type f -name 'portfolio-backup-*.tar.gz' | head -n 1)"
           test -n "$ARCHIVE"
@@ -119,7 +121,7 @@ jobs:
           set -euo pipefail
           NOTES="$(mktemp)"
           BUNDLE_MANIFEST="$RUNNER_TEMP/portfolio-bundle.sha256"
-          sha256sum scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
+          sha256sum scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
           sha256sum -c "$BUNDLE_MANIFEST"
           {
             echo "## Test candidate $TAG"
