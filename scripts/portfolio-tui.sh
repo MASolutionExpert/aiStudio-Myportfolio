@@ -73,6 +73,7 @@ if [ "${PORTFOLIO_TUI_TEST:-0}" = "1" ]; then
   7) Backup now
   8) List available releases
   9) Roll back deployment configuration
+ 10) Repair / resume incomplete installation
   0) Exit
 EOF
   exit 0
