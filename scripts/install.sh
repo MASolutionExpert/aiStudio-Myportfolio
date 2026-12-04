@@ -201,13 +201,13 @@ prompt_install(){
   while true; do
     PROMPT_PASSWORD=""
     IFS= read -r -s -p "Initial administrator password (8-128 chars; no spaces): " PROMPT_PASSWORD </dev/tty
-    printf '\\n' > /dev/tty
-    valid_password "$PROMPT_PASSWORD" || { printf '%s\\n' "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
+    printf '\n' > /dev/tty
+    valid_password "$PROMPT_PASSWORD" || { printf '%s\n' "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
     confirm=""
     IFS= read -r -s -p "Confirm password: " confirm </dev/tty
-    printf '\\n' > /dev/tty
+    printf '\n' > /dev/tty
     [ "$PROMPT_PASSWORD" = "$confirm" ] && break
-    printf '%s\\n' "Passwords do not match." > /dev/tty
+    printf '%s\n' "Passwords do not match." > /dev/tty
   done
 }
 install_cmd(){
@@ -252,16 +252,20 @@ resolve_data_volume(){
   local destination="$1" compose_key="$2" container name matches count
   container="$(compose ps -aq app 2>/dev/null | head -n1 || true)"
   if [ -n "$container" ]; then
-    name="$(docker inspect -f "{{range .Mounts}}{{if eq .Destination \\"$destination\\"}}{{.Name}}{{end}}{{end}}" "$container" 2>/dev/null || true)"
-    [ -n "$name" ] && { printf '%s\\n' "$name"; return 0; }
+    if [ "$destination" = "/data/database" ]; then
+      name="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/database"}}{{.Name}}{{end}}{{end}}' "$container" 2>/dev/null || true)"
+    else
+      name="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data/storage"}}{{.Name}}{{end}}{{end}}' "$container" 2>/dev/null || true)"
+    fi
+    [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
   fi
   matches="$(docker volume ls -q --filter "label=com.docker.compose.volume=$compose_key" 2>/dev/null || true)"
-  count="$(printf '%s\\n' "$matches" | sed '/^$/d' | wc -l)"
+  count="$(printf '%s\n' "$matches" | sed '/^$/d' | wc -l)"
   if [ "$count" -gt 1 ]; then
     die "Multiple Docker volumes match $compose_key. Refusing to guess which data volume to back up."
   fi
-  name="$(printf '%s\\n' "$matches" | head -n1)"
-  [ -n "$name" ] && { printf '%s\\n' "$name"; return 0; }
+  name="$(printf '%s\n' "$matches" | head -n1)"
+  [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
   return 1
 }
 backup_cmd(){
