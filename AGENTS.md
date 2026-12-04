@@ -90,10 +90,11 @@ Every code change MUST preserve **zero-touch deployment** on Ubuntu Server via `
 6. **Registry Policy — Zero Docker Hub Dependency at Deploy Time (MANDATORY):**
    - `registry-1.docker.io` answers `403 Forbidden` from restricted networks/regions. That is a refusal, **not** a rate limit: logins, `registry-mirrors` and retry/backoff loops cannot fix it. Never build a deployment path around that assumption again.
    - `docker-compose.yml` MUST resolve every image from GHCR (`PORTFOLIO_IMAGE`, `REDIS_IMAGE`) and the `Dockerfile` base image MUST come from `ARG NODE_IMAGE`. The quality gate fails if `docker compose config` prints a Docker Hub image.
-   - Deployment order: CI builds an immutable SHA-tagged app image and publishes a pre-release for each main commit. A stable tag is created only after owner approval and promotes that exact image; no server-side build is required.
-   - `scripts/install.sh install --channel prerelease|stable` selects the release channel. The server pulls immutable images from GHCR; no build occurs on the server.
+   - Deployment order: every successful push to main builds a numbered, immutable candidate image and retained numbered GitHub Pre-release. Owner approval promotes the exact candidate image to Stable without rebuilding.
+   - The Ubuntu server always stays on its installed image until the operator explicitly selects Update in the TUI. There are no server-side release channels or branch selections.
+   - Candidate images and Stable images are version-tagged in GHCR; server operations never build images.
 
-7. **Installer (`scripts/install.sh`):** a single-file, zero-dependency installer that ships inside the clone, together with `deploy/nginx/portfolio.conf.template`. Commands: install, list [all|prerelease|stable], update [--version TAG], status, logs, doctor, backup, rollback, selftest, --version and --help. Install supports --channel prerelease|stable, --version TAG, --domain, --email, --no-tls and --port. No unsupported --build, --yes or uninstall options. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` or `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
+7. **Installer and TUI (`scripts/install.sh`, `scripts/portfolio-tui.sh`):** one bootstrap command opens an interactive terminal menu. The menu provides Install, Update, Downgrade to latest Stable, Status/Health, Live Logs, Diagnostics Report, Backup, Release List and deployment rollback. Install asks for domain, TLS choice, certificate email when needed, application port, and initial administrator email/password. Diagnostics collect health, container status/logs, Docker journal, disk/memory and a redacted environment summary; users must review the archive before sharing. Do not ask the operator to run Git, create tags, select release channels, or manually publish GitHub Releases. Updates and downgrades back up first. Image downgrade does not automatically reverse Prisma/SQLite schema migrations.
 
 ---
 
@@ -109,17 +110,16 @@ Before completing any task or pushing to GitHub:
 6. Report exact commands executed and literal observed results—never claim unexecuted checks passed.
 
 ---
-## 4. Release Model — Single Branch, Owner-Gated Stable Promotion
+## 4. Release Model — Single Branch, Numbered Candidates, Owner-Gated Stable
 
-1. `main` is the only branch used for delivery. Do not create a develop/staging branch.
-2. Every push to `main` must pass the quality gate, build an immutable GHCR image tagged `sha-<12-char-commit>`, and publish a GitHub pre-release named `pre-<short-sha>`.
-3. A pre-release is for the owner's test environment only. Never publish `:latest` or move the stable tag on a main push.
-4. Only after explicit owner approval may a stable version tag such as `v0.6.0` be created on the exact tested commit.
-5. The stable workflow promotes the existing SHA image to version, `:stable` and `:latest` tags without rebuilding it.
-6. Test installs/updates resolve only GitHub pre-releases, including exact older tags. Production installs/updates resolve only stable GitHub releases.
-7. Installer updates preserve `.env`, secrets, SQLite database, media, backups and custom host configuration. Back up before migration/update and verify readiness afterwards.
-8. Image rollback alone is not a database rollback. For incompatible migrations, restore the matching pre-update database and media backup.
-9. Never claim a test, deployment, backup or rollback succeeded unless the corresponding command/workflow completed and its result was inspected.
+1. `main` is the only development branch. Do not create develop, staging or release branches.
+2. Every successful push to `main` runs the full quality gate, builds one version-tagged immutable candidate image and publishes a numbered retained Pre-release (for example `v0.5.3-rc.1`, then `v0.5.3-rc.2`). Do not rebuild on the server.
+3. A server never changes automatically. The operator selects Update in the TUI to install the newest successful candidate.
+4. Only explicit owner approval permits promotion. The maintainer records the approved candidate in `.release-approval.json`; the approval workflow creates the Stable version/tag and promotes the exact candidate image to version, `:stable` and `:latest` without rebuilding.
+5. Keep all older candidates and Stable releases available. Never move Stable or `:latest` on an ordinary main push.
+6. Downgrade selects the latest owner-approved Stable image, takes a backup first and changes the app image. SQLite/Prisma schema rollback is not automatic; restore a matching backup if the old application cannot use the migrated schema.
+7. Updates preserve `.env`, secrets, database, media, backups and host configuration. Verify readiness after deployment.
+8. Never claim a test, deployment, backup, downgrade or restore succeeded unless its workflow/command completed and the result was inspected.
 
 ## 5. Agent Working Law
 

@@ -50,6 +50,8 @@ jobs:
           # Offline logic checks: every file the installer needs exists, docker/compose present.
           # No root, docker, network or database needed.
           bash scripts/install.sh selftest
+          bash -n scripts/portfolio-tui.sh
+          bash -n scripts/bootstrap.sh
 
       - name: Lint every documented command (README + generated release notes)
         run: |

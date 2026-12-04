@@ -7,7 +7,6 @@ IMAGE_BASE="ghcr.io/massolutionexpert/aistudio-myportfolio"
 INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
 STATE_DIR="/var/lib/portfolio"
 ENV_FILE="$INSTALL_DIR/.env"
-CHANNEL=""
 
 log(){ printf '[portfolio] %s\n' "$*"; }
 die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -17,9 +16,11 @@ compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FI
 help(){
 cat <<'EOF'
 Usage:
-  portfolio install [--channel prerelease|stable] [--version TAG] [--domain DOMAIN] [--email EMAIL] [--no-tls] [--port PORT]
-  portfolio list [all|prerelease|stable]
-  portfolio update [--version TAG] | status | logs | doctor | backup | rollback
+  portfolio                 Open interactive TUI
+  portfolio install         Install latest tested candidate (interactive)
+  portfolio update          Update to latest tested candidate
+  portfolio downgrade       Return to latest stable application image
+  portfolio status | logs | doctor | diagnostics | backup | rollback
   portfolio --version | --help
 EOF
 }
@@ -35,50 +36,57 @@ install_prerequisites(){
 }
 
 release_tag(){
-  local channel="$1" data
-  if [ "$channel" = prerelease ]; then
-    data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=50")" || die "GitHub Releases API unavailable."
-    printf '%s' "$data" | jq -r '[.[] | select(.prerelease == true and .draft == false)] | sort_by(.published_at) | last | .tag_name // empty'
-  else
+  local kind="${1:-candidate}" data
+  if [ "$kind" = stable ]; then
     curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r '.tag_name // empty'
+  else
+    data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "GitHub Releases API unavailable."
+    printf '%s' "$data" | jq -r '[.[] | select(.prerelease == true and .draft == false)] | sort_by(.published_at) | last | .tag_name // empty'
   fi
 }
-
 resolve_release(){
-  local channel="$1" requested="${2:-}" tag data expected_pre=false
+  local kind="${1:-candidate}" requested="${2:-}" tag data expected_pre=true
   if [ -n "$requested" ]; then
-    tag="$requested"; data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$tag")" || die "Release $tag not found."
+    tag="$requested"
+    data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$tag")" || die "Release $tag not found."
     [ "$(printf '%s' "$data" | jq -r '.draft')" = false ] || die "$tag is a draft."
-    [ "$channel" = prerelease ] && expected_pre=true
-    [ "$(printf '%s' "$data" | jq -r '.prerelease')" = "$expected_pre" ] || die "$tag is not in channel $channel."
-  else tag="$(release_tag "$channel")"; fi
-  [ -n "$tag" ] || die "No $channel release exists."
-  if [ "$channel" = prerelease ]; then [[ "$tag" =~ ^pre-[0-9a-f]{12}$ ]] || die "Invalid pre-release tag: $tag"
-  else [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || die "Invalid stable tag: $tag"; fi
+    if [ "$kind" = stable ]; then expected_pre=false; fi
+    [ "$(printf '%s' "$data" | jq -r '.prerelease')" = "$expected_pre" ] || die "$tag is not an eligible $kind release."
+  else tag="$(release_tag "$kind")"; fi
+  [ -n "$tag" ] || die "No $kind release exists."
+  if [ "$kind" = candidate ]; then [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || die "Invalid candidate tag: $tag"
+  else [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Invalid stable tag: $tag"; fi
   printf '%s\n' "$tag"
 }
 image_for(){
-  local channel="$1" tag="$2"
-  if [ "$channel" = prerelease ]; then printf '%s:sha-%s\n' "$IMAGE_BASE" "${tag#pre-}"
-  else printf '%s:%s\n' "$IMAGE_BASE" "$tag"; fi
+  local tag="$1"
+  printf '%s:%s\n' "$IMAGE_BASE" "$tag"
 }
 download_bundle(){
-  local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1"
+  local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1" stage
+  stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
   mkdir -p "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
-  curl -fsSL "$base/docker-compose.yml" -o "$INSTALL_DIR/docker-compose.yml"
-  curl -fsSL "$base/scripts/install.sh" -o "$INSTALL_DIR/scripts/install.sh"
-  curl -fsSL "$base/scripts/backup.sh" -o "$INSTALL_DIR/scripts/backup.sh"
-  curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
-  chmod 755 "$INSTALL_DIR/scripts/install.sh" "$INSTALL_DIR/scripts/backup.sh"
+  if ! curl -fsSL "$base/docker-compose.yml" -o "$stage/docker-compose.yml" ||
+     ! curl -fsSL "$base/scripts/install.sh" -o "$stage/install.sh" ||
+     ! curl -fsSL "$base/scripts/backup.sh" -o "$stage/backup.sh" ||
+     ! curl -fsSL "$base/scripts/portfolio-tui.sh" -o "$stage/portfolio-tui.sh" ||
+     ! curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$stage/portfolio.conf.template"; then
+    rm -rf "$stage"
+    die "Could not download the complete deployment bundle for $ref; existing files were left untouched."
+  fi
+  mv "$stage/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
+  mv "$stage/install.sh" "$INSTALL_DIR/scripts/install.sh"
+  mv "$stage/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
+  mv "$stage/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
+  mv "$stage/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
+  rm -rf "$stage"
+  chmod 755 "$INSTALL_DIR/scripts/install.sh" "$INSTALL_DIR/scripts/backup.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
 }
-
 write_env(){
-  local channel="$1" image="$2" tag="$3" port="$4" domain="$5" no_tls="$6"
+  local image="$1" tag="$2" port="$3" domain="$4" no_tls="$5" admin_email="$6" admin_pass="$7"
   if [ ! -f "$ENV_FILE" ]; then
     umask 077
     mkdir -p "$INSTALL_DIR" "$STATE_DIR"
-    local admin_pass
-    admin_pass="$(openssl rand -hex 24)"
     cat > "$ENV_FILE" <<EOF
 NODE_ENV=production
 HOST_PORT=$port
@@ -87,19 +95,17 @@ SESSION_SECRET=$(openssl rand -hex 32)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 AUTO_SEED=true
 ADMIN_BOOTSTRAP_USERNAME=admin
-ADMIN_BOOTSTRAP_EMAIL=admin@example.com
+ADMIN_BOOTSTRAP_EMAIL=$admin_email
 ADMIN_BOOTSTRAP_PASSWORD=$admin_pass
-IMAGE_TAG=$channel
 PORTFOLIO_RELEASE=$tag
 PORTFOLIO_IMAGE=$image
 REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
 PULL_POLICY=always
 EOF
-    printf 'Username: admin\nPassword: %s\n' "$admin_pass" > /root/portfolio-admin-credentials.txt
+    printf 'Username: admin\nEmail: %s\nPassword: %s\n' "$admin_email" "$admin_pass" > /root/portfolio-admin-credentials.txt
     chmod 600 /root/portfolio-admin-credentials.txt
     log "Initial admin credentials saved to /root/portfolio-admin-credentials.txt (root-only)."
   else
-    sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=$channel|" "$ENV_FILE"
     sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$image|" "$ENV_FILE"
     sed -i "s|^PULL_POLICY=.*|PULL_POLICY=always|" "$ENV_FILE"
   fi
@@ -147,10 +153,9 @@ EOF
 }
 
 install_cmd(){
-  local channel=prerelease domain="" email="" no_tls=0 port=3000 requested=""
+  local domain="" email="" no_tls=0 port=3000 requested="" admin_email="" admin_pass=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --channel) channel="$2"; shift 2;;
       --version) requested="$2"; shift 2;;
       --domain) domain="$2"; shift 2;;
       --email) email="$2"; shift 2;;
@@ -159,24 +164,52 @@ install_cmd(){
       *) die "Unknown install option: $1";;
     esac
   done
-  [ "$channel" = prerelease ] || [ "$channel" = stable ] || die "Channel must be prerelease or stable."
+  if [ -t 0 ]; then
+    [ -n "$domain" ] || read -r -p "Domain name (blank for local-only HTTP): " domain
+    if [ -n "$domain" ]; then
+      [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain."
+      read -r -p "Enable HTTPS with Let's Encrypt? [Y/n] " tls_choice
+      [[ "$tls_choice" =~ ^[Nn]$ ]] && no_tls=1
+      if [ "$no_tls" -eq 0 ]; then
+        read -r -p "Certificate contact email: " email
+        [[ "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid email is required for TLS."
+      fi
+    fi
+    read -r -p "Application port [3000]: " entered_port
+    [ -z "$entered_port" ] || port="$entered_port"
+    read -r -p "Initial administrator email: " admin_email
+    [[ "$admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || die "A valid administrator email is required."
+    while true; do
+      read -r -s -p "Initial administrator password (minimum 12 characters): " admin_pass; printf '\n'
+      [ "${#admin_pass}" -ge 12 ] || { echo "Password is too short."; continue; }
+      local confirm_pass
+      read -r -s -p "Confirm password: " confirm_pass; printf '\n'
+      [ "$admin_pass" = "$confirm_pass" ] && break
+      echo "Passwords do not match."
+    done
+  else
+    [ -n "$domain" ] || true
+    admin_email="admin@example.com"
+    admin_pass="$(openssl rand -hex 24)"
+  fi
   [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "Port must be between 1 and 65535."
-  if [ -n "$domain" ]; then [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain."; [ "$no_tls" -eq 1 ] || [ -n "$email" ] || die "--email is required when TLS is enabled."; fi
+  if [ -n "$domain" ]; then [[ "$domain" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain."; [ "$no_tls" -eq 1 ] || [ -n "$email" ] || die "TLS requires a certificate email."; fi
   need_root
+  [ ! -f "$ENV_FILE" ] || die "Already installed. Choose Update from the menu."
   install_prerequisites
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
   local tag image
-  tag="$(resolve_release "$channel" "$requested")"
-  image="$(image_for "$channel" "$tag")"
+  tag="$(resolve_release candidate "$requested")"
+  image="$(image_for "$tag")"
   download_bundle "$tag"
-  write_env "$channel" "$image" "$tag" "$port" "$domain" "$no_tls"
+  write_env "$image" "$tag" "$port" "$domain" "$no_tls" "$admin_email" "$admin_pass"
   compose config --quiet
   compose pull
   compose up -d
   wait_ready "$port" || die "Application did not become ready. Run: portfolio logs"
   configure_nginx "$domain" "$email" "$no_tls" "$port"
   install_launcher
-  log "Installed $tag on channel $channel."
+  log "Installed candidate $tag."
 }
 
 backup_cmd(){
@@ -188,14 +221,13 @@ backup_cmd(){
 update_cmd(){
   need_root
   [ -f "$ENV_FILE" ] || die "Not installed."
-  local channel old_image port tag new_image requested=""
+  local old_image port tag new_image requested=""
   while [ $# -gt 0 ]; do case "$1" in --version) requested="$2"; shift 2;; *) die "Unknown update option: $1";; esac; done
-  channel="$(grep '^IMAGE_TAG=' "$ENV_FILE" | cut -d= -f2-)"
   old_image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
   port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)"
-  tag="$(resolve_release "$channel" "$requested")"
-  new_image="$(image_for "$channel" "$tag")"
-  [ "$new_image" != "$old_image" ] || { log "Already on latest $channel release ($tag)."; return; }
+  tag="$(resolve_release candidate "$requested")"
+  new_image="$(image_for "$tag")"
+  [ "$new_image" != "$old_image" ] || { log "Already on latest candidate ($tag)."; return; }
   backup_cmd
   cp "$ENV_FILE" "$STATE_DIR/env.previous"
   cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
@@ -212,15 +244,72 @@ update_cmd(){
   log "Updated successfully to $tag."
 }
 
+
+downgrade_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "Not installed."
+  local old_image port tag new_image
+  old_image="$(grep '^PORTFOLIO_IMAGE=' "$ENV_FILE" | cut -d= -f2-)"
+  port="$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)"
+  tag="$(resolve_release stable)"
+  new_image="$(image_for "$tag")"
+  [ "$new_image" != "$old_image" ] || { log "Already running the latest stable release ($tag)."; return; }
+  log "A backup will be created before downgrading to stable $tag."
+  backup_cmd
+  cp "$ENV_FILE" "$STATE_DIR/env.previous"
+  cp "$INSTALL_DIR/docker-compose.yml" "$STATE_DIR/docker-compose.previous"
+  download_bundle "$tag"
+  sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$new_image|" "$ENV_FILE"
+  if grep -q '^PORTFOLIO_RELEASE=' "$ENV_FILE"; then sed -i "s|^PORTFOLIO_RELEASE=.*|PORTFOLIO_RELEASE=$tag|" "$ENV_FILE"; else printf 'PORTFOLIO_RELEASE=%s\\n' "$tag" >> "$ENV_FILE"; fi
+  if ! compose config --quiet || ! compose pull || ! compose up -d || ! wait_ready "$port"; then
+    cp "$STATE_DIR/env.previous" "$ENV_FILE"
+    cp "$STATE_DIR/docker-compose.previous" "$INSTALL_DIR/docker-compose.yml"
+    compose up -d || true
+    die "Stable downgrade failed; previous image/config was restarted. Database migration compatibility must be checked."
+  fi
+  log "Downgraded application image to stable $tag. A database backup is available; schema rollback is not automatic."
+}
+diagnostics_cmd(){
+  need_root
+  local stamp out tmp
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$STATE_DIR/reports"
+  out="$STATE_DIR/reports/portfolio-diagnostics-$stamp.tar.gz"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' RETURN
+  {
+    echo "generated_at_utc=$stamp"
+    echo "hostname=$(hostname)"
+    echo "kernel=$(uname -a)"
+    echo "installer_version=$VERSION"
+    echo "release=$(grep '^PORTFOLIO_RELEASE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+    echo "disk=$(df -h / /opt 2>/dev/null | tail -n +2)"
+    echo "memory=$(free -h 2>/dev/null | tail -n +2)"
+    echo "docker=$(docker --version 2>&1 || true)"
+    echo "compose=$(docker compose version 2>&1 || true)"
+    echo "health=$(curl -sS --max-time 5 http://127.0.0.1:$(grep '^HOST_PORT=' "$ENV_FILE" | cut -d= -f2-)/api/readyz 2>&1 || true)"
+  } > "$tmp/system.txt"
+  compose ps -a > "$tmp/containers.txt" 2>&1 || true
+  compose logs --no-color --tail=300 > "$tmp/container-logs.txt" 2>&1 || true
+  journalctl -u docker --no-pager -n 150 > "$tmp/docker-journal.txt" 2>&1 || true
+  # Include only a redacted environment summary; never package secrets.
+  if [ -f "$ENV_FILE" ]; then
+    sed -E 's/^([^=]*(PASSWORD|SECRET|TOKEN|KEY)[^=]*)=.*/\\1=[REDACTED]/I' "$ENV_FILE" > "$tmp/env-redacted.txt"
+  fi
+  tar -czf "$out" -C "$tmp" .
+  chmod 600 "$out"
+  log "Diagnostic bundle created: $out"
+  log "Review the redacted bundle before sharing it."
+}
+
 list_cmd(){
-  local channel="${1:-all}" data
-  case "$channel" in all|prerelease|stable) ;; *) die "Usage: portfolio list [all|prerelease|stable]";; esac
+  local filter="${1:-all}" data
+  case "$filter" in all|candidates|stable) ;; *) die "Usage: portfolio list [all|candidates|stable]";; esac
   data="$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "GitHub Releases API unavailable."
-  printf '%s' "$data" | jq -r --arg channel "$channel" '.[] | select(.draft == false) | select($channel == "all" or ($channel == "prerelease" and .prerelease == true) or ($channel == "stable" and .prerelease == false)) | [if .prerelease then "PRE" else "STABLE" end, .tag_name, (.published_at // "")] | @tsv'
+  printf '%s' "$data" | jq -r --arg filter "$filter" '.[] | select(.draft == false) | select($filter == "all" or ($filter == "candidates" and .prerelease == true) or ($filter == "stable" and .prerelease == false)) | [if .prerelease then "CANDIDATE" else "STABLE" end, .tag_name, (.published_at // "")] | @tsv'
 }
 status_cmd(){
   [ -f "$ENV_FILE" ] || die "Not installed."
-  printf 'Channel: '; grep '^IMAGE_TAG=' "$ENV_FILE" | cut -d= -f2-
   printf 'Release: '; grep '^PORTFOLIO_RELEASE=' "$ENV_FILE" | cut -d= -f2- || true
   compose ps
 }
@@ -241,12 +330,15 @@ selftest(){
   log "selftest: passed"
 }
 main(){
-  local cmd="${1:-help}"; shift || true
+  local cmd="${1:-menu}"; shift || true
   case "$cmd" in
+    menu) exec bash "$INSTALL_DIR/scripts/portfolio-tui.sh";;
     --version) echo "$VERSION";;
     --help|help|-h) help;;
     install) install_cmd "$@";;
     update) update_cmd "$@";;
+    downgrade) downgrade_cmd;;
+    diagnostics) diagnostics_cmd;;
     list) list_cmd "$@";;
     backup) backup_cmd;;
     status) status_cmd;;
