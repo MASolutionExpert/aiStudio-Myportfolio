@@ -2,6 +2,7 @@
 set -eu
 
 STORAGE_DIR="${STORAGE_ROOT:-/data/storage}"
+BACKUP_DIR="${BACKUP_DIR:-/data/backups}"
 DB_DIR="/data/database"
 
 # Derive database directory from DATABASE_URL when it points to a custom SQLite path
@@ -25,9 +26,11 @@ if [ "$(id -u)" = "0" ]; then
     "$STORAGE_DIR/documents" \
     "$STORAGE_DIR/thumbnails" \
     "$STORAGE_DIR/generated" \
-    "$STORAGE_DIR/temp"
+    "$STORAGE_DIR/temp" \
+  "$BACKUP_DIR" \
+    "$BACKUP_DIR"
 
-  chown -R nextjs:nodejs "$DB_DIR" "$STORAGE_DIR" 2>/dev/null || true
+  chown -R nextjs:nodejs "$DB_DIR" "$STORAGE_DIR" "$BACKUP_DIR" 2>/dev/null || true
 
   export HOME=/home/nextjs
   export USER=nextjs

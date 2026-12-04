@@ -208,6 +208,13 @@ doctor_cmd(){
   [ -f "$ENV_FILE" ] && echo "Environment file: present (secrets hidden)" || echo "Environment file: missing"
   compose ps 2>/dev/null || true
 }
+selftest(){
+  bash -n "$0"
+  [ -f docker-compose.yml ] || die "docker-compose.yml missing"
+  [ -f deploy/nginx/portfolio.conf.template ] || die "Nginx template missing"
+  [ -f scripts/backup.sh ] || die "backup script missing"
+  log "selftest: passed"
+}
 main(){
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
@@ -219,6 +226,7 @@ main(){
     status) status_cmd;;
     logs) logs_cmd;;
     doctor) doctor_cmd;;
+    selftest) selftest;;
     rollback)
       need_root
       [ -f "$STATE_DIR/env.previous" ] || die "No previous deployment snapshot."

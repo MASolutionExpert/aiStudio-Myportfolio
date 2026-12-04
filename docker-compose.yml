@@ -7,7 +7,7 @@
 # image and a vendored Redis image into this account's GHCR namespace and the
 # server only pulls them (no server-side build, no docker.io, no hang).
 #
-#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:latest       (built by CI on every push)
+#   PORTFOLIO_IMAGE  ghcr.io/<owner>/<repo>:stable       (built by CI on every push)
 #   REDIS_IMAGE      ghcr.io/<owner>/<repo>-redis:7-alpine (mirrored by CI;
 #                    falls back to public.ecr.aws/docker/library/redis:7-alpine)
 #   NODE_IMAGE       only used when building locally (MODE=build)
@@ -21,7 +21,7 @@
 
 services:
   app:
-    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:latest}
+    image: ${PORTFOLIO_IMAGE:-ghcr.io/massolutionexpert/aistudio-myportfolio:stable}
     build:
       context: .
       dockerfile: Dockerfile
