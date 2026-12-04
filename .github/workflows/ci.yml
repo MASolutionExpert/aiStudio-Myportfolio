@@ -3,7 +3,7 @@ name: CI — Quality, Pre-release & Stable Promotion
 on:
   push:
     branches: [main]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -12,7 +12,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: portfolio-\${{ github.ref }}
+  group: portfolio-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,8 +35,8 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
-          password: \${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and publish immutable commit image
         id: meta
         shell: bash
@@ -44,18 +44,18 @@ jobs:
           set -euo pipefail
           SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           SHORT="$(git rev-parse --short=12 "$GITHUB_SHA")"
-          IMAGE="ghcr.io/\${SLUG}:sha-\${SHORT}"
+          IMAGE="ghcr.io/${SLUG}:sha-${SHORT}"
           docker buildx build --push --tag "$IMAGE" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "short=$SHORT" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub pre-release for this exact commit
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-          IMAGE: \${{ steps.meta.outputs.image }}
-          SHORT: \${{ steps.meta.outputs.short }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          SHORT: ${{ steps.meta.outputs.short }}
         run: |
           set -euo pipefail
-          TAG="pre-\${SHORT}"
+          TAG="pre-${SHORT}"
           NOTES="$(mktemp)"
           {
             echo "## Test build"
@@ -85,28 +85,28 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: \${{ github.actor }}
-          password: \${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Promote the already-tested image without rebuilding
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          VERSION="\${GITHUB_REF_NAME}"
+          VERSION="${GITHUB_REF_NAME}"
           SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           SHORT="$(git rev-parse --short=12 "$GITHUB_SHA")"
-          SOURCE="ghcr.io/\${SLUG}:sha-\${SHORT}"
+          SOURCE="ghcr.io/${SLUG}:sha-${SHORT}"
           docker pull "$SOURCE"
-          docker tag "$SOURCE" "ghcr.io/\${SLUG}:\${VERSION}"
-          docker push "ghcr.io/\${SLUG}:\${VERSION}"
-          docker tag "$SOURCE" "ghcr.io/\${SLUG}:stable"
-          docker push "ghcr.io/\${SLUG}:stable"
+          docker tag "$SOURCE" "ghcr.io/${SLUG}:${VERSION}"
+          docker push "ghcr.io/${SLUG}:${VERSION}"
+          docker tag "$SOURCE" "ghcr.io/${SLUG}:stable"
+          docker push "ghcr.io/${SLUG}:stable"
           NOTES="$(mktemp)"
           {
-            echo "## Stable release \${VERSION}"
+            echo "## Stable release ${VERSION}"
             echo
             echo "- Promoted tested commit: \`$GITHUB_SHA\`"
-            echo "- Image: \`ghcr.io/\${SLUG}:\${VERSION}\`"
+            echo "- Image: \`ghcr.io/${SLUG}:${VERSION}\`"
             echo "- Source image: \`$SOURCE\`"
           } > "$NOTES"
           gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file "$NOTES" --latest

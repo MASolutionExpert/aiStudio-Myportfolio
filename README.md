@@ -1,47 +1,95 @@
 # Mohammadreza Alborzi — Portfolio & Lightweight CMS
 
-Full-stack portfolio and lightweight CMS built with Next.js, SQLite + Prisma, and Redis. Deployed on Ubuntu with Docker Compose.
+Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — deployed on **Ubuntu Server (`22.04` / `24.04`)** via **`scripts/install.sh`**.
 
-## Release and deployment model
+Port `3000` is **never** exposed publicly to the internet in production: containers bind strictly to `127.0.0.1`, while **Nginx** + **Let's Encrypt SSL** (or your own TLS certificate) serve HTTPS cleanly on ports `80/443`.
 
-This is intentionally a **single-branch project**. All development happens on `main`.
+Repository and GHCR container images are **public** — no tokens required.
 
-1. Every push to `main` runs the quality gate, builds an immutable image tagged with the commit SHA, and publishes a GitHub **Pre-release**.
-2. Install/update the **test** instance using the pre-release channel.
-3. After the owner tests and approves that exact commit, create a stable version tag such as `v0.6.0` on that commit in GitHub.
-4. The tag workflow promotes the already-built SHA image to the stable tags. It does not rebuild the application.
-5. The production instance only follows the stable channel.
+---
 
-Never use `:latest` as a deployment channel. Pre-release and stable images are separate.
+## Ubuntu Server Deployment
 
-## Install
+Simple workflow on a fresh **Ubuntu 22.04 / 24.04** server
+(64-bit, root access, ports 80/443 free, DNS `A` record pointing at the server).
 
-On Ubuntu 22.04/24.04, run the installer directly from the repository:
+Clone and install on a fresh **Ubuntu 22.04 / 24.04** server
+(64-bit, root access, ports 80/443 free, DNS `A` record pointing at the server).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- install --channel prerelease --domain example.com --email admin@example.com
+git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
+cd aiStudio-Myportfolio
+sudo bash scripts/install.sh install --domain example.com --email admin@example.com --port 3000
 ```
 
-For a stable production installation, use `--channel stable`.
+Flags: `--domain` (public hostname, default `localhost`), `--email` (Let's Encrypt contact), `--no-tls` (plain HTTP nginx, no certbot), `--port` (host port, default `3000`), `--build` (build images locally instead of pulling from GHCR), `--yes` (non-interactive).
 
-## Update and operations
+Everything needed ships inside the clone: `docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`.
+
+## Everyday operations
 
 ```bash
-sudo portfolio update
-sudo portfolio status
-sudo portfolio logs
-sudo portfolio doctor
-sudo portfolio backup
-sudo portfolio rollback
+sudo bash scripts/install.sh status      # containers and exposed ports
+sudo bash scripts/install.sh logs        # recent container logs
+sudo bash scripts/install.sh doctor      # environment prerequisites
+sudo bash scripts/install.sh update      # pull new images and restart
+sudo bash scripts/install.sh selftest    # installer self-checks
+sudo bash scripts/install.sh uninstall   # remove stack, data and nginx site
 ```
 
-The selected channel is stored on the server. Test updates resolve the latest GitHub pre-release; stable updates resolve the latest stable GitHub release. The installer must preserve the existing `.env`, database, media and backup data across updates.
+## Why Docker Hub is never required
 
-## Release verification
+`registry-1.docker.io` answers **403 Forbidden** to some networks. That is a refusal, not a
+rate limit, so logins, mirrors and retry loops cannot fix it. This project therefore:
 
-CI runs typecheck, lint, unit/integration tests, production build and installer checks before publishing a pre-release image. A stable tag is only a promotion request; it must point to a commit that already has a successful pre-release build and has been tested by the owner.
+- builds the image in CI and publishes it to **ghcr.io** (`:latest`, `:vX.Y.Z`, `:sha-<commit>`)
+- mirrors the `redis` and `node` base images into ghcr.io from CI as well
+- has the server **pull** (no compilation on your VPS) and fall back to a local build only if
+  the registry is unusable, using `public.ecr.aws` bases
+- contains a CI gate that fails if `docker-compose.yml` ever references a Docker Hub image again
 
-## Local development
+## Branches, tags and images
+
+| Thing | Value | Notes |
+|---|---|---|
+Branch | **`main` only** | no develop/QA channels
+Image tags | `:latest`, `:vX.Y.Z`, `:sha-<commit>` | `:latest` is always the tip of `main`
+GitHub Release | `vX.Y.Z` | rolling, published by CI on every push
+Server default | `ghcr.io/masolutionexpert/aistudio-myportfolio:latest` | change with `IMAGE_TAG` in `.env`
+
+---
+
+## First administrator
+
+The container bootstraps the admin account from `ADMIN_BOOTSTRAP_USERNAME`,
+`ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (set in `.env`) when zero `AdminUser`
+records exist; existing admins are never overwritten. Sign in at **`https://your-domain.com/admin/login`**.
+
+If `ADMIN_BOOTSTRAP_PASSWORD` is empty, `/admin/login` instead shows a **one-time setup form**
+that stays open to the public internet until someone claims it (it locks permanently afterwards).
+On a public host always set the password during install, otherwise a scanner can reach the site
+before you do.
+
+---
+
+## Versioning & GitHub Actions CI/CD
+
+```text
+push ──▶ main ──▶ ci.yml: quality gate ──▶ GHCR :latest / :vX.Y.Z / :sha-<commit>
+                                        ├─▶ compose boot + /api/readyz assertion
+                                        └─▶ rolling GitHub Release vX.Y.Z
+```
+
+```bash
+npm run release:bump -- 0.5.0   # Updates package.json, package-lock.json & CHANGELOG.md
+npm run deploy:verify           # Runs typecheck, lint, vitest, and production build
+```
+
+---
+
+## Local Development & Verification
+
+**Prerequisites:** Node.js `22.x` LTS + `npm` `10+`.
 
 ```bash
 cp .env.example .env
@@ -51,4 +99,11 @@ npm run seed
 npm run dev
 ```
 
-`npm run deploy:verify` runs typecheck, lint, tests and production build.
+| Command | Purpose |
+| :--- | :--- |
+| `npm run check` | `typecheck` + `lint` + `vitest run` |
+| `npm run deploy:verify` | Full pre-release verification (`check` + `build`) |
+| `npm run test:e2e` | Playwright end-to-end suite |
+| `docker compose exec app ./scripts/backup.sh` | Create WAL-safe SQLite + media archive in `./backups/` |
+| `./scripts/restore-test.sh` | Verify SHA-256 checksum and SQLite integrity of backup |
+```
