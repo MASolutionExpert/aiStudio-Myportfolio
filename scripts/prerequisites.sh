@@ -14,7 +14,7 @@ if [ "${1:-}" = "--selftest" ]; then
 fi
 
 if [ "${1:-}" = "--check" ]; then
-  for tool in curl jq openssl docker systemctl sqlite3 tar sha256sum; do
+  for tool in curl jq openssl docker systemctl sqlite3 tar sha256sum sudo; do
     command -v "$tool" >/dev/null 2>&1 || die "Missing prerequisite: $tool"
   done
   docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing."

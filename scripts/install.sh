@@ -276,8 +276,8 @@ resolve_data_volume(){
 }
 backup_cmd(){
   need_root
-  install_prerequisites
   [ -f "$ENV_FILE" ] || die "No installation configuration exists."
+  install_prerequisites
   [ -f "$INSTALL_DIR/scripts/backup.sh" ] || die "Host backup script is missing. Run the one-line bootstrap installer."
   local config db_volume storage_volume db_mount storage_mount output archive
   config="$(compose config --format json)" || die "Compose configuration is invalid; backup cannot identify the data volumes."
