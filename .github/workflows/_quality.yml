@@ -86,6 +86,24 @@ jobs:
           npx prisma generate
           npx prisma migrate deploy
 
+      - name: Backup and restore integration test
+        run: |
+          set -euo pipefail
+          mkdir -p "$STORAGE_ROOT/images" "$RUNNER_TEMP/portfolio-backup-test"
+          printf 'backup-fixture\\n' > "$STORAGE_ROOT/images/backup-fixture.txt"
+          DB_PATH="${DATABASE_URL#file:}"
+          test -s "$DB_PATH"
+          BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-test" \
+            STORAGE_ROOT="$STORAGE_ROOT" \
+            DATABASE_URL="$DATABASE_URL" \
+            bash scripts/backup.sh
+          ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-test" -maxdepth 1 -name 'portfolio-backup-*.tar.gz' -type f | head -n 1)"
+          test -n "$ARCHIVE"
+          test -s "$ARCHIVE.sha256"
+          bash scripts/restore-test.sh "$ARCHIVE"
+          tar -tzf "$ARCHIVE" | grep -qx 'portfolio.sqlite'
+          tar -tzf "$ARCHIVE" | grep -qx 'storage.tar.gz'
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
