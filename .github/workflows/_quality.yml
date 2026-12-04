@@ -131,7 +131,7 @@ jobs:
           set -euo pipefail
           LEGACY="$RUNNER_TEMP/legacy-local-image-backup"
           mkdir -p "$LEGACY/install/scripts" "$LEGACY/bin" "$LEGACY/db" "$LEGACY/storage/images" "$LEGACY/state"
-          cp scripts/install.sh scripts/backup.sh scripts/restore-test.sh "$LEGACY/install/scripts/"
+          cp scripts/install.sh scripts/apt-safe.sh scripts/prerequisites.sh scripts/backup.sh scripts/restore-test.sh "$LEGACY/install/scripts/"
           cp docker-compose.yml "$LEGACY/install/docker-compose.yml"
           sqlite3 "$LEGACY/db/portfolio.sqlite" 'CREATE TABLE backup_fixture (id INTEGER PRIMARY KEY, value TEXT); INSERT INTO backup_fixture(value) VALUES ("must-survive");'
           printf 'legacy-media-fixture\n' > "$LEGACY/storage/images/fixture.txt"
