@@ -10,7 +10,7 @@ Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
 
 ## Fresh installation — Ubuntu 22.04 / 24.04
 
-No Git clone, GitHub token, or manual Docker setup is required:
+Clone the public repository first. No GitHub token or manual Docker setup is required:
 
 ```bash
 git clone --depth 1 https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
@@ -28,6 +28,7 @@ The initial administrator password is saved in /root/portfolio-admin-credentials
 sudo portfolio list
 sudo portfolio list prerelease
 sudo portfolio list stable
+sudo bash scripts/install.sh install --channel prerelease --version pre-0123456789ab --domain example.com --email admin@example.com
 sudo portfolio update
 sudo portfolio update --version pre-0123456789ab
 sudo portfolio update --version v0.7.0
