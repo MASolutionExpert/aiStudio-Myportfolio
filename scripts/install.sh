@@ -81,7 +81,7 @@ SESSION_SECRET=$(openssl rand -hex 32)
 REDIS_PASSWORD=$(openssl rand -hex 24)
 AUTO_SEED=true
 ADMIN_BOOTSTRAP_USERNAME=admin
-ADMIN_BOOTSTRAP_EMAIL=
+ADMIN_BOOTSTRAP_EMAIL=admin@example.com
 ADMIN_BOOTSTRAP_PASSWORD=$admin_pass
 IMAGE_TAG=$channel
 PORTFOLIO_IMAGE=$image
@@ -96,7 +96,11 @@ EOF
     sed -i "s|^PORTFOLIO_IMAGE=.*|PORTFOLIO_IMAGE=$image|" "$ENV_FILE"
     sed -i "s|^PULL_POLICY=.*|PULL_POLICY=always|" "$ENV_FILE"
   fi
-  if [ -n "$domain" ]; then sed -i "s|^APP_URL=.*|APP_URL=https://$domain|" "$ENV_FILE"; fi
+  if [ -n "$domain" ]; then
+    local scheme=https
+    [ "$no_tls" -eq 1 ] && scheme=http
+    sed -i "s|^APP_URL=.*|APP_URL=$scheme://$domain|" "$ENV_FILE"
+  fi
   chmod 600 "$ENV_FILE"
 }
 

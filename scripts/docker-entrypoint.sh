@@ -27,7 +27,6 @@ if [ "$(id -u)" = "0" ]; then
     "$STORAGE_DIR/thumbnails" \
     "$STORAGE_DIR/generated" \
     "$STORAGE_DIR/temp" \
-  "$BACKUP_DIR" \
     "$BACKUP_DIR"
 
   chown -R nextjs:nodejs "$DB_DIR" "$STORAGE_DIR" "$BACKUP_DIR" 2>/dev/null || true
@@ -50,7 +49,8 @@ mkdir -p \
   "$STORAGE_DIR/documents" \
   "$STORAGE_DIR/thumbnails" \
   "$STORAGE_DIR/generated" \
-  "$STORAGE_DIR/temp"
+  "$STORAGE_DIR/temp" \
+  "$BACKUP_DIR"
 
 # Step 3: Apply pending Prisma SQLite migrations safely
 echo "[entrypoint] Applying Prisma SQLite migrations..."
