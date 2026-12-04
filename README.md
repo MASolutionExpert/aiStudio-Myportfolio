@@ -1,6 +1,6 @@
 # Mohammadreza Alborzi — Portfolio & Lightweight CMS
 
-Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — deployed on **Ubuntu Server (`22.04` / `24.04`)** via the interactive **`portfolio-deploy`** console (`scripts/install.sh`).
+Full-stack portfolio and lightweight CMS powered by **Next.js 15 App Router**, **SQLite + Prisma ORM (WAL)**, and **Redis caching (with automatic in-memory LRU fallback)** — deployed on **Ubuntu Server (`22.04` / `24.04`)** via **`scripts/install.sh`**.
 
 Port `3000` is **never** exposed publicly to the internet in production: containers bind strictly to `127.0.0.1`, while **Nginx** + **Let's Encrypt SSL** (or your own TLS certificate) serve HTTPS cleanly on ports `80/443`.
 
@@ -13,50 +13,28 @@ Repository and GHCR container images are **public** — no tokens required.
 Simple workflow on a fresh **Ubuntu 22.04 / 24.04** server
 (64-bit, root access, ports 80/443 free, DNS `A` record pointing at the server).
 
-### Option A — Quick one-liner (non-interactive)
-
-```bash
-# public-repo-ok
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
-```
-
-Optional environment variables:
-
-```bash
-# public-repo-ok
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo DOMAIN=example.com SSL_EMAIL=admin@example.com ADMIN_PASSWORD=yourpassword bash -s -- --one-liner
-```
-
-### Option B — Interactive install (recommended for first time)
+Clone and install on a fresh **Ubuntu 22.04 / 24.04** server
+(64-bit, root access, ports 80/443 free, DNS `A` record pointing at the server).
 
 ```bash
 git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
 cd aiStudio-Myportfolio
-sudo bash scripts/install.sh install
+sudo bash scripts/install.sh install --domain example.com --email admin@example.com --port 3000
 ```
 
-The console asks for domain, Let's Encrypt email, admin account, then does everything:
-host packages, Docker + Compose, source, secrets, domain and TLS, admin account, container image (pulled from public ghcr.io), Nginx, firewall, migrations and health check.
+Flags: `--domain` (public hostname, default `localhost`), `--email` (Let's Encrypt contact), `--no-tls` (plain HTTP nginx, no certbot), `--port` (host port, default `3000`), `--build` (build images locally instead of pulling from GHCR), `--yes` (non-interactive).
+
+Everything needed ships inside the clone: `docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`.
 
 ## Everyday operations
 
 ```bash
-sudo portfolio-deploy                  # the menu again
-sudo portfolio-deploy update           # backup → git pull → pull :latest → migrate → restart
-sudo portfolio-deploy doctor           # read-only diagnostics report
-sudo portfolio-deploy status           # containers, endpoints, versions
-sudo portfolio-deploy logs             # application / nginx / installer logs
-sudo portfolio-deploy backup           # create backup
-sudo portfolio-deploy rollback         # restore from last backup
-sudo portfolio-deploy uninstall        # remove everything
-```
-
-Non-interactive use (CI, provisioners):
-
-```bash
-sudo bash /opt/portfolio/scripts/install.sh install
-sudo bash /opt/portfolio/scripts/install.sh update
-sudo bash /opt/portfolio/scripts/install.sh doctor
+sudo bash scripts/install.sh status      # containers and exposed ports
+sudo bash scripts/install.sh logs        # recent container logs
+sudo bash scripts/install.sh doctor      # environment prerequisites
+sudo bash scripts/install.sh update      # pull new images and restart
+sudo bash scripts/install.sh selftest    # installer self-checks
+sudo bash scripts/install.sh uninstall   # remove stack, data and nginx site
 ```
 
 ## Why Docker Hub is never required
@@ -77,24 +55,15 @@ rate limit, so logins, mirrors and retry loops cannot fix it. This project there
 Branch | **`main` only** | no develop/QA channels
 Image tags | `:latest`, `:vX.Y.Z`, `:sha-<commit>` | `:latest` is always the tip of `main`
 GitHub Release | `vX.Y.Z` | rolling, published by CI on every push
-Server default | `ghcr.io/massolutionexpert/aistudio-myportfolio:latest` | change with `IMAGE_TAG` in `.env`
-
----
-
-## How the console is installed
-
-`install` writes a two-line launcher at `/usr/local/bin/portfolio-deploy` that executes
-`/opt/portfolio/scripts/install.sh`. There is only one copy of the installer on the machine, so
-`portfolio-deploy update` always runs the logic that is actually checked out — no stale copies,
-no version drift.
+Server default | `ghcr.io/masolutionexpert/aistudio-myportfolio:latest` | change with `IMAGE_TAG` in `.env`
 
 ---
 
 ## First administrator
 
-The install wizard asks for the admin username, email and password and stores them as
-`ADMIN_BOOTSTRAP_*` in `/opt/portfolio/.env` (0600); the account is created by the container on
-first boot. Sign in at **`https://your-domain.com/admin/login`**.
+The container bootstraps the admin account from `ADMIN_BOOTSTRAP_USERNAME`,
+`ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` (set in `.env`) when zero `AdminUser`
+records exist; existing admins are never overwritten. Sign in at **`https://your-domain.com/admin/login`**.
 
 If `ADMIN_BOOTSTRAP_PASSWORD` is empty, `/admin/login` instead shows a **one-time setup form**
 that stays open to the public internet until someone claims it (it locks permanently afterwards).
@@ -137,3 +106,4 @@ npm run dev
 | `npm run test:e2e` | Playwright end-to-end suite |
 | `docker compose exec app ./scripts/backup.sh` | Create WAL-safe SQLite + media archive in `./backups/` |
 | `./scripts/restore-test.sh` | Verify SHA-256 checksum and SQLite integrity of backup |
+```

@@ -47,28 +47,9 @@ jobs:
           bash -n scripts/install.sh
           bash scripts/install.sh --version
           bash scripts/install.sh --help
-          # Offline logic checks: redaction, config round-trip, image plan, registry state,
-          # menu arithmetic, JSON parsing. No root, docker, network or database needed.
+          # Offline logic checks: every file the installer needs exists, docker/compose present.
+          # No root, docker, network or database needed.
           bash scripts/install.sh selftest
-
-      - name: Console session smoke test (drives the real menu loop)
-        env:
-          PORTFOLIO_ALLOW_UNPRIVILEGED: 'true'
-        run: |
-          # A menu whose functions silently vanished from a truncated source, and a hot redraw
-          # loop on stray key bytes, both reached the owner's server. bash -n cannot see either,
-          # so run an actual session with scripted keystrokes and assert sane behaviour.
-          set -uo pipefail
-          printf '2\n4\nq\n' > /tmp/console-keys     # Status(read-only), Doctor, then quit
-          INSTALL_DIR=/tmp/no-installyet \
-            bash -c 'PORTFOLIO_UI_TTY=/dev/fd/9 bash scripts/install.sh' 9</tmp/console-keys \
-              >/tmp/console.log 2>&1 </dev/null || true
-          echo "--- last console lines ---"; tail -n 20 /tmp/console.log
-          grep -q "deployment console" /tmp/console.log            || { echo "::error::menu never rendered"; exit 1; }
-          grep -qE "command not found|syntax error|unbound variable|bad substitution" /tmp/console.log \
-            && { echo "::error::the console raised an internal error"; exit 1; }
-          renders=$(grep -c "deployment console" /tmp/console.log || true)
-          [ "${renders:-0}" -le 25 ] || { echo "::error::hot redraw loop ($renders repaints)"; exit 1; }
 
       - name: Lint every documented command (README + generated release notes)
         run: |

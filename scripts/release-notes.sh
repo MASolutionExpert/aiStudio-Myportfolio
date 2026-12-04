@@ -6,7 +6,7 @@
 #   verify:  bash scripts/release-notes.sh v0.5.0 ghcr.io/owner/repo:v0.5.0 owner/repo <sha>
 set -uo pipefail
 
-TAG="${1:?usage: release-notes.sh <tag> <image> <repo> [sha]}"
+TAG="${1:?usage: release-notes.sh <tag>  <repo> [sha]}"
 IMAGE="${2:-}"
 REPO="${3:-MASolutionExpert/aiStudio-Myportfolio}"
 SHA="${4:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
@@ -24,40 +24,25 @@ Commit \`${SHA:0:7}\` · image \`ghcr.io/${SLUG}:latest\` (also \`${TAG}\`)
 
 Repository and GHCR packages are **public** — no token required.
 
-### Quick one-liner (non-interactive)
-
-\`\`\`bash
-# public-repo-ok
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo bash -s -- --one-liner
-\`\`\`
-
-Optional environment variables:
-
-\`\`\`bash
-# public-repo-ok
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/scripts/install.sh | sudo DOMAIN=example.com SSL_EMAIL=admin@example.com ADMIN_PASSWORD=yourpassword bash -s -- --one-liner
-\`\`\`
-
-### Interactive install (recommended for first time)
-
 \`\`\`bash
 git clone https://github.com/MASolutionExpert/aiStudio-Myportfolio.git
 cd aiStudio-Myportfolio
-sudo bash scripts/install.sh install
+sudo bash scripts/install.sh install --domain example.com --email admin@example.com --port 3000
 \`\`\`
 
-Pick **1** (Install). The console asks for domain, email, admin account, then does everything:
-host packages, Docker + Compose, source, secrets, domain and TLS, admin account, container image (pulled from ghcr.io), Nginx, firewall, migrations and health check.
+Flags: `--domain` (public hostname, default `localhost`), `--email` (Let's Encrypt contact), `--no-tls` (plain HTTP nginx, no certbot), `--port` (host port, default `3000`), `--build` (build images locally instead of pulling from GHCR), `--yes` (non-interactive).
+
+Everything needed ships inside the clone: `docker-compose.yml`, `.env.example`, `deploy/nginx/portfolio.conf.template`, `scripts/docker-entrypoint.sh`.
 
 ## Everyday commands
 
 \`\`\`bash
-sudo portfolio-deploy                  # the menu again
-sudo portfolio-deploy update           # backup, git pull, pull :latest, migrate, restart
-sudo portfolio-deploy doctor           # read-only diagnostics report
-sudo portfolio-deploy status           # containers, endpoints, versions
-sudo portfolio-deploy logs             # application / nginx / installer
-sudo portfolio-deploy uninstall        # remove everything
+sudo bash scripts/install.sh status      # containers and exposed ports
+sudo bash scripts/install.sh logs        # recent container logs
+sudo bash scripts/install.sh doctor      # environment prerequisites
+sudo bash scripts/install.sh update      # pull new images and restart
+sudo bash scripts/install.sh selftest    # installer self-checks
+sudo bash scripts/install.sh uninstall   # remove stack, data and nginx site
 \`\`\`
 
 ## Changelog
