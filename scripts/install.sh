@@ -333,7 +333,12 @@ backup_cmd(){
     -v "$backup_dir:/host-backups" -e BACKUP_DIR=/host-backups \
     --entrypoint /bin/bash app -lc '
       set -Eeuo pipefail
-      ./scripts/backup.sh
+      backup_output="$(./scripts/backup.sh)"
+      printf "%s\n" "$backup_output"
+      if printf "%s\n" "$backup_output" | grep -qx "PORTFOLIO_BACKUP_NOT_REQUIRED=1"; then
+        printf "PORTFOLIO_BACKUP_VERIFIED=NONE\n"
+        exit 0
+      fi
       latest="$(find /host-backups -maxdepth 1 -type f -name "portfolio-backup-*.tar.gz" -printf "%T@ %p\n" | sort -nr | head -n1 | cut -d" " -f2-)"
       [ -n "$latest" ] || { echo "[backup] ERROR: archive was not created" >&2; exit 1; }
       ./scripts/restore-test.sh "$latest"
@@ -342,6 +347,10 @@ backup_cmd(){
   printf '%s\n' "$output"
   verified="$(printf '%s\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n 1)"
   [ -n "$verified" ] || die "Backup task exited without a verification marker."
+  if [ "$verified" = "NONE" ]; then
+    log "No initialized database or media files exist; no backup was necessary for this first-install recovery."
+    return 0
+  fi
   archive_name="$(basename "$verified")"
   [ -s "$backup_dir/$archive_name" ] || die "Verified backup was not found on the host."
   (cd "$backup_dir" && sha256sum -c "$archive_name.sha256") || die "Host-side backup checksum verification failed."
