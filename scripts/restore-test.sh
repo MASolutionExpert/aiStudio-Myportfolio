@@ -20,10 +20,16 @@ fi
 if [ -f "${ARCHIVE_PATH}.sha256" ]; then
   echo "[restore-test] Verifying SHA-256 checksum..."
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -c "${ARCHIVE_PATH}.sha256"
+    EXPECTED="$(awk '{print $1}' "${ARCHIVE_PATH}.sha256")"
+    ACTUAL="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
   else
-    shasum -a 256 -c "${ARCHIVE_PATH}.sha256"
+    EXPECTED="$(awk '{print $1}' "${ARCHIVE_PATH}.sha256")"
+    ACTUAL="$(shasum -a 256 "$ARCHIVE_PATH" | awk '{print $1}')"
   fi
+  [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] || {
+    echo "[restore-test] ERROR: SHA-256 checksum mismatch." >&2
+    exit 1
+  }
 fi
 
 WORK_DIR="$(mktemp -d)"
@@ -44,6 +50,24 @@ if command -v sqlite3 >/dev/null 2>&1; then
     echo "[restore-test] ERROR: Integrity check failed: $CHECK_RESULT" >&2
     exit 1
   fi
+elif command -v node >/dev/null 2>&1 && [ -f "./node_modules/@prisma/client/index.js" ]; then
+  echo "[restore-test] Running Prisma/SQLite integrity_check..."
+  RESTORE_DB="${WORK_DIR}/portfolio.sqlite" node -e '
+    import("./node_modules/@prisma/client/index.js").then(async ({ PrismaClient }) => {
+      const client = new PrismaClient({ datasources: { db: { url: `file:${process.env.RESTORE_DB}` } } });
+      try {
+        const result = await client.$queryRawUnsafe("PRAGMA integrity_check;");
+        if (!Array.isArray(result) || result[0]?.integrity_check !== "ok") {
+          throw new Error("SQLite integrity_check failed: " + JSON.stringify(result));
+        }
+      } finally {
+        await client.$disconnect();
+      }
+    }).catch((error) => { console.error(error); process.exit(1); });
+  '
+else
+  echo "[restore-test] ERROR: sqlite3 or generated Prisma Client is required to verify the restored database." >&2
+  exit 1
 fi
 
 mkdir -p "${WORK_DIR}/storage_restored"
