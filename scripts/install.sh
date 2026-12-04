@@ -65,14 +65,22 @@ image_for(){
 download_bundle(){
   local ref="$1" base="https://raw.githubusercontent.com/$REPO/$1" stage
   stage="$(mktemp -d "$INSTALL_DIR/.bundle.XXXXXX")"
-  mkdir -p "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
-  if ! curl -fsSL "$base/docker-compose.yml" -o "$stage/docker-compose.yml" ||
-     ! curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$stage/portfolio.conf.template"; then
+  mkdir -p "$stage/scripts" "$stage/deploy/nginx" "$INSTALL_DIR/scripts" "$INSTALL_DIR/deploy/nginx"
+  # Fetch the complete manager/config bundle before replacing any installed file.
+  if ! curl -fsSL "$base/scripts/install.sh" -o "$stage/scripts/install.sh" ||
+     ! curl -fsSL "$base/scripts/portfolio-tui.sh" -o "$stage/scripts/portfolio-tui.sh" ||
+     ! curl -fsSL "$base/scripts/backup.sh" -o "$stage/scripts/backup.sh" ||
+     ! curl -fsSL "$base/docker-compose.yml" -o "$stage/docker-compose.yml" ||
+     ! curl -fsSL "$base/deploy/nginx/portfolio.conf.template" -o "$stage/deploy/nginx/portfolio.conf.template"; then
     rm -rf "$stage"
-    die "Could not download the deployment configuration for $ref; existing files were left untouched."
+    die "Could not download the complete deployment bundle for $ref; installed files were left untouched."
   fi
+  chmod 755 "$stage/scripts/"*.sh
+  mv "$stage/scripts/install.sh" "$INSTALL_DIR/scripts/install.sh"
+  mv "$stage/scripts/portfolio-tui.sh" "$INSTALL_DIR/scripts/portfolio-tui.sh"
+  mv "$stage/scripts/backup.sh" "$INSTALL_DIR/scripts/backup.sh"
   mv "$stage/docker-compose.yml" "$INSTALL_DIR/docker-compose.yml"
-  mv "$stage/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
+  mv "$stage/deploy/nginx/portfolio.conf.template" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template"
   rm -rf "$stage"
 }
 write_env(){
