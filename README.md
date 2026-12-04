@@ -1,65 +1,65 @@
-# Mohammadreza Alborzi — Portfolio & Lightweight CMS
+# Portfolio — Next.js Portfolio & Lightweight CMS
 
-Next.js, SQLite + Prisma ORM, and Redis. Deployment target: Ubuntu Server with Docker Compose.
-
-## Install
-
-On a fresh Ubuntu 22.04 / 24.04 or Debian 12 / 13 server, run this single command:
-
-```bash
-# public-repo-ok: public repository bootstrap script
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh
-```
-
-This one-line command downloads the public bootstrap entrypoint. It finds the latest CI-passed candidate release, downloads the versioned deployment bundle and verifies its SHA-256 manifest **before installing it**. It installs and verifies the core server prerequisites (Docker Engine, Docker Compose v2, curl, jq, OpenSSL and sudo) before opening the main menu. Supported systems are Ubuntu and Debian on amd64 and arm64.
-
-Choose **Install** from the menu to enter the domain (optional for local-only HTTP), HTTPS choice, certificate email when needed, application port, and initial administrator email/password. Nginx and Certbot are installed only when a domain-based deployment needs them. The initial administrator password must be 8–128 characters and is entered twice. Letters, numbers, and common punctuation are supported; spaces, quotes, backslashes, and `# Mohammadreza Alborzi — Portfolio & Lightweight CMS
-
-Next.js, SQLite + Prisma ORM, and Redis. Deployment target: Ubuntu Server with Docker Compose.
+Next.js App Router, SQLite + Prisma ORM, Redis, Docker Compose. Production deployment targets Ubuntu and Debian servers.
 
 ## Install
 
-On a fresh Ubuntu 22.04 / 24.04 or Debian 12 / 13 server, run this single command:
+Supported: Ubuntu 22.04/24.04 and Debian 12/13, amd64 or arm64.
+
+Run the bootstrap command from an interactive terminal:
 
 ```bash
-# public-repo-ok: public repository bootstrap script
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh
 ```
 
-This one-line command downloads the public bootstrap entrypoint. It finds the latest CI-passed candidate release, downloads the versioned deployment bundle and verifies its SHA-256 manifest **before installing it**. It installs and verifies the core server prerequisites (Docker Engine, Docker Compose v2, curl, jq, OpenSSL and sudo) before opening the main menu. Supported systems are Ubuntu and Debian on amd64 and arm64.
+The bootstrap installs the host prerequisites, downloads the latest CI-passed candidate bundle, verifies every bundled file against its SHA-256 manifest, installs the `portfolio` command, and opens the menu. It does not install or update the application until you choose an action.
 
-Choose **Install** from the menu to enter the domain (optional for local-only HTTP), HTTPS choice, certificate email when needed, application port, and initial administrator email/password. Nginx and Certbot are installed only when a domain-based deployment needs them.  are excluded to prevent Docker Compose `.env` interpolation issues.
-
-The bootstrap prepares the server and opens the menu; it does not install or update the application until you choose an action.
+Choose **Install** and answer the prompts for domain (optional), HTTPS, certificate email when needed, application port, and initial administrator email/password. The password is entered twice. Nginx and Certbot are installed only for a domain-based deployment.
 
 ## Manage the server
 
-Run `portfolio` to open the TUI menu. The command is installed before the first menu appears and requests sudo internally for privileged operations.
+Run:
 
-- **Install** — guided first-time installation. If an earlier attempt stopped midway, Install detects the incomplete state and attempts a safe recovery without deleting persistent data.
-- **Repair** — restart and verify the exact configured release after an interrupted or stopped deployment.
-- **Update** — install the latest CI-passed candidate. The server does not update until you select this.
-- **Downgrade** — switch to the latest owner-approved Stable application image. A backup is created first.
-- **Status / Health** — container state and application readiness.
-- **Live Logs** — follow application and service logs.
-- **Diagnostics Report** — collect health checks, container status, recent logs, Docker journal, disk/memory information and a redacted environment summary.
-- **Backup** — create a database and media backup in an isolated one-off container, verify its checksum and test restore, then save it on the host under `/var/lib/portfolio/backups`.
-- **Release List** — see available candidates and Stable versions.
-- **Rollback** — restore the previous image/configuration snapshot.
+```bash
+portfolio
+```
 
-Diagnostic archives are saved under `/var/lib/portfolio/reports`. Review the archive before sharing it. Environment secrets are redacted; logs may still contain operational or personal information.
+The interactive menu provides:
+
+- **Install** — guided first install; detects and safely resumes an interrupted setup.
+- **Update** — install the latest tested candidate only when explicitly selected.
+- **Downgrade** — switch to the latest owner-approved Stable release.
+- **Status / Health** — inspect containers and application readiness.
+- **Live Logs** — follow application logs.
+- **Diagnostics** — create a redacted diagnostic archive.
+- **Backup** — create and verify a SQLite and media backup.
+- **Release List** — list retained candidates and Stable releases.
+- **Rollback** — restore the previous deployment configuration.
+- **Repair** — restart the currently configured image without pulling a replacement image.
+
+The bootstrap command can be run again when the installer itself needs to be refreshed. It updates the manager scripts without deleting the application's `.env` file or Docker data volumes.
+
+## Backup and data safety
+
+Backups run on the **host**, directly against the Docker volume mountpoints. The process uses the host's SQLite `.backup` command to take a consistent snapshot while the application is running, archives persistent media, calculates SHA-256, and performs an isolated restore/integrity check.
+
+The backup process does not start an application container, does not use the configured application image, and does not pull from Docker Hub. Therefore a legacy local image such as `portfolio-app:latest` cannot block backup or update.
+
+Verified backups are stored under:
+
+```text
+/var/lib/portfolio/backups
+```
+
+Application data remains in persistent Docker volumes. Update and downgrade stop before changing the deployment if backup or restore verification fails. Changing an application image does not automatically reverse Prisma/SQLite schema migrations; a database restore may be needed if an older application is incompatible with a newer schema.
 
 ## Release policy
 
-There is only one development branch: `main`. Every successful push runs the quality gate, builds a numbered immutable candidate image and publishes a retained GitHub Pre-release (for example `v0.5.3-rc.1`, then `v0.5.3-rc.2`). Older candidates remain available.
+There is one development branch: `main`. Each successful push runs the quality gate, builds an immutable candidate image, and publishes a numbered GitHub Pre-release. Older candidates remain available.
 
-The server stays on its current version until Update is explicitly selected. After the owner approves a tested candidate, the maintainer promotes that exact image to a green Latest Stable release. Promotion does not rebuild the image. No server operator needs to use Git, create tags, select branches/channels, or manually publish a GitHub Release.
+The server never updates automatically. After the owner approves a tested candidate, the exact candidate image is promoted to Stable without rebuilding it. No server operator needs Git, branches, tags, or a personal access token.
 
 Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
-
-## Data safety
-
-Database and uploaded media use persistent Docker volumes. Verified update/downgrade backups are also copied to the host under `/var/lib/portfolio/backups` before switching the application image. Downgrading the image does not automatically reverse Prisma/SQLite schema migrations. If the older application is incompatible with the migrated schema, restore the matching pre-update database and media backup.
 
 ## Local development
 
@@ -71,4 +71,4 @@ npm run seed
 npm run dev
 ```
 
-Run `npm run deploy:verify` for typecheck, lint, tests and production build.
+Run `npm run deploy:verify` for typecheck, lint, tests, and production build.
