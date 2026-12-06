@@ -1,21 +1,50 @@
-## [0.5.3] — 2026-12-04
-Rewrite the installer as a simple single-file `scripts/install.sh` that ships everything inside the clone, so a fresh server only needs `git clone` + `sudo bash scripts/install.sh install`.
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.5.3] — 2026-12-06
+
+Rebuilt the deployment package around one verifiable installer bundle and a CI-driven release
+train: every push to `main` publishes a numbered, immutable Preview, and only an owner approval
+commit promotes a tested Preview to Stable. The server never rebuilds and never updates itself.
 
 ### Added
-- `scripts/install.sh` — subcommands `install` (`--domain/--email/--no-tls/--port/--build/--yes`), `update`, `status`, `logs`, `doctor`, `uninstall`, `selftest`, plus `--version`/`--help`. No ANSI menus, no `/dev/fd/9`, no `scripts/ubuntu.sh` / `scripts/lib/*`, no `portfolio-deploy` launcher, no state files outside the repo.
-- `deploy/nginx/portfolio.conf.template` — in-repo Nginx site template (placeholders `__DOMAIN__`, `__PORT__`) installed by the installer.
-- `install` copies the repo into `/opt/portfolio`, renders `.env` from `.env.example` (port, app URL, email, TLS flag, build mode), optionally installs Nginx + certbot + Let's Encrypt for a real domain, and brings the stack up with `docker compose`.
-- `selftest` verifies every file the installer needs exists and that docker/compose are present, without root or network.
-
-### Removed
-- `scripts/ubuntu.sh`, `scripts/lib/*`, the ANSI `portfolio-deploy` menu, `/dev/fd/9` input, the `is_deployed` guards, the global launcher, backup/rollback/db/net/edit menu items.
+- `install.sh` (repository root) — the one-command bootstrap. It verifies the host, resolves the
+  newest CI-passed candidate from the GitHub Releases API, downloads its bundle, checks every file
+  against `portfolio-bundle.sha256`, installs the prerequisites and opens the manager.
+- `scripts/install.sh` — the deployment manager: `install`, `update`, `downgrade`, `repair`,
+  `status`, `logs`, `doctor`, `backup`, `diagnostics`, `list`, `rollback`, `selftest`. Every image
+  switch is preceded by a verified host-side backup and restore test, and a failed switch restores
+  the previous deployment configuration.
+- `scripts/portfolio-tui.sh` — the interactive operator menu.
+- `scripts/backup.sh` / `scripts/restore-test.sh` — host-side backups taken directly from the
+  Docker volume mountpoints: a consistent SQLite online backup, a media archive, a SHA-256 manifest
+  and an isolated integrity check. No image is pulled and no container is started.
+- `scripts/apt-safe.sh` / `scripts/prerequisites.sh` — Ubuntu/Debian prerequisite setup that
+  isolates a broken third-party Docker APT source instead of failing the whole installation.
+- `deploy/nginx/portfolio.conf.template` — the Nginx site template installed by the manager.
+- `.github/workflows/_quality.yml` — the single shared quality gate: installer syntax and
+  self-tests, Compose validation against Docker Hub, Prisma migration, backup/restore integration
+  test, legacy-image backup regression, typecheck, lint, Vitest, production build, and live probes
+  of the public contract.
+- `.github/workflows/ci.yml` — publishes one numbered, immutable candidate image and a retained
+  GitHub Pre-release for every push to `main`.
+- `.github/workflows/stable-approval.yml` — promotes an approved candidate image to Stable
+  (`:vX.Y.Z`, `:stable`, `:latest`) by reusing the tested image instead of rebuilding it.
+- `docs/RELEASE-PROCESS.md` — the Preview to Latest operating contract.
+- `SECURITY.md`, GitHub issue templates, and a release-track pull-request template.
 
 ### Changed
-- README, `scripts/release-notes.sh` and AGENTS.md now describe the clone-and-run `scripts/install.sh` flow instead of the interactive console / one-liner.
-- CI quality gate replaced the fd9 console session test with CLI checks (`--version`, `--help`, `selftest`).
+- The deploy path is registry-independent: the server pulls finished, version-tagged images from
+  GHCR and never builds on the host.
+- The installer bundle is versioned and checksum-verified before anything is installed.
+- Dependabot targets `main`, the only branch that exists, so dependency updates are proposed again.
 
-### Fixed
-- `package-lock.json` version fields resynchronized with `package.json` (they had drifted to 0.5.1).
+### Removed
+- The previous `scripts/ubuntu.sh` + `scripts/lib/*` console, the `portfolio-deploy` launcher and
+  the on-host build fallback.
 
 ## [0.5.2] — 2026-12-03
 Complete rebuild of the installation system into a single, professional, standalone bash script with beautiful TUI menu, private GitHub repository support, full automation from prerequisites to production deployment, and update capability.
@@ -41,12 +70,6 @@ Complete rebuild of the installation system into a single, professional, standal
 ### Added
 - `scripts/install.sh selftest` concept: every function verifiable, menu contract testable.
 - Comprehensive logging to `/var/log/portfolio-install.log` with timestamps and levels.
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
 ## [0.5.1] — 2026-12-03
 The v0.5.0 console was unusable: it printed nothing and quit on Enter. Root cause found and fixed, and now impossible to ship silently.
 
