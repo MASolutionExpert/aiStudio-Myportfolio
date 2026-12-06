@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Release policy and deployment contract
+    url: https://github.com/MASolutionExpert/aiStudio-Myportfolio/blob/main/docs/RELEASE-PROCESS.md
+    about: How Preview (rc) and Stable (latest) releases are produced and promoted.

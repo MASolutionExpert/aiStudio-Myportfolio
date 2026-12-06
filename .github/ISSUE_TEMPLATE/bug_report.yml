@@ -1,0 +1,42 @@
+name: Bug report
+description: Something is broken on the site, the installer, or the release pipeline.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please include the exact version, the command you ran, and the literal output.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release or image tag you are running (for example `v0.5.3-rc.24`).
+      placeholder: v0.5.3-rc.24
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Website / UI
+        - Admin CMS
+        - Installer / deployment package
+        - GitHub release pipeline
+        - Docker / host infrastructure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: Paste `portfolio diagnostics` output or CI logs. Redact secrets and personal data.
+    validations:
+      required: false
