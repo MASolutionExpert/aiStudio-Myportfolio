@@ -115,11 +115,26 @@ host_port(){ read_env HOST_PORT; }
 # ---------------------------------------------------------------------------
 token_file(){ printf '%s/ghcr.token' "$CREDENTIALS_DIR"; }
 
+# A credential is only needed when the container package is not public. The
+# installer looks for one in a fixed order and never blocks a run that has no
+# terminal attached:
+#   1. PORTFOLIO_GHCR_TOKEN   2. GHCR_TOKEN   3. GITHUB_TOKEN
+#   4. /etc/portfolio/ghcr.token (written by an earlier run)
+#   5. the GitHub CLI, when it is installed and logged in
 read_ghcr_token(){
-  local f; f="$(token_file)"
-  if [ -n "${GHCR_TOKEN:-}" ]; then printf '%s' "$GHCR_TOKEN"; return 0; fi
-  if [ -n "${GITHUB_TOKEN:-}" ]; then printf '%s' "$GITHUB_TOKEN"; return 0; fi
-  if [ -r "$f" ]; then tr -d '\r\n' < "$f"; return 0; fi
+  local f name token; f="$(token_file)"
+  for name in PORTFOLIO_GHCR_TOKEN GHCR_TOKEN GITHUB_TOKEN; do
+    token="${!name:-}"
+    if [ -n "$token" ]; then printf '%s' "$token"; return 0; fi
+  done
+  if [ -r "$f" ]; then
+    token="$(head -n1 "$f" 2>/dev/null | tr -d '\r\n' || true)"
+    if [ -n "$token" ]; then printf '%s' "$token"; return 0; fi
+  fi
+  if command -v gh >/dev/null 2>&1; then
+    token="$(gh auth token 2>/dev/null | head -n1 | tr -d '\r\n' || true)"
+    if [ -n "$token" ]; then printf '%s' "$token"; return 0; fi
+  fi
   return 1
 }
 
@@ -135,23 +150,29 @@ registry_login(){
   printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1
 }
 
-# Anonymous pull first (the packages may be public), then the stored token, then
-# an interactive prompt. Returns non-zero only when the image is truly unreachable.
+# Make sure the image is in the local cache. The order is deliberate:
+#   1. the local cache         - no network at all
+#   2. an anonymous pull       - the normal case for a public package
+#   3. the stored credentials  - a private package
+#   4. the operator            - only when a terminal is attached
+# A run without a terminal never waits for an answer.
 ensure_registry_access(){
   local image="$1" token
+  if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
   if docker pull "$image" >/dev/null 2>&1; then return 0; fi
   if token="$(read_ghcr_token)"; then
     if registry_login "$token"; then
-      info "authenticated to ghcr.io with the stored token"
+      info "authenticated to ghcr.io with the stored credentials"
       docker pull "$image" >/dev/null 2>&1 && return 0
     fi
+    warn "the stored ghcr.io credentials were rejected"
   fi
   if [ -t 0 ] || [ -r /dev/tty ]; then
     warn "ghcr.io refused an anonymous pull of $image"
     if [ -t 0 ]; then
-      read -r -s -p "GHCR token with read:packages (empty to skip): " token || true
+      read -r -s -t 120 -p "GHCR token with read:packages (empty to skip): " token || true
     else
-      read -r -s -p "GHCR token with read:packages (empty to skip): " token < /dev/tty || true
+      read -r -s -t 120 -p "GHCR token with read:packages (empty to skip): " token < /dev/tty || true
     fi
     printf '\n' > /dev/tty 2>/dev/null || true
     if [ -n "$token" ]; then
@@ -159,7 +180,71 @@ ensure_registry_access(){
         save_ghcr_token "$token" || warn "the token could not be persisted; it stays valid for this session only"
         docker pull "$image" >/dev/null 2>&1 && return 0
       fi
+      warn "the token was rejected by ghcr.io"
     fi
+  fi
+  return 1
+}
+# ---------------------------------------------------------------------------
+# how the application image is obtained
+# ---------------------------------------------------------------------------
+#   registry : pull the immutable image that CI built and signed (the default)
+#   source   : build the image on this server from the released source tree
+#
+# The registry mode needs no credential when the container package is public.
+# The source mode never needs a credential at all: the sources come from
+# GitHub and the Dockerfile pulls only a public base image. It is therefore the
+# safe fallback whenever the package is private.
+image_mode(){
+  local mode="${PORTFOLIO_IMAGE_MODE:-}"
+  [ -n "$mode" ] || mode="$(read_env PORTFOLIO_IMAGE_MODE)"
+  printf '%s' "${mode:-registry}"
+}
+
+set_image_mode(){ set_env PORTFOLIO_IMAGE_MODE "$1"; }
+
+source_archive_url(){ printf 'https://github.com/%s/archive/refs/tags/%s.tar.gz' "$REPO" "$1"; }
+
+# Build the application image on this server from the released source tree.
+build_source_image(){
+  local tag="$1" image="$2" archive dir digest
+  archive="$STATE_DIR/source-$tag.tar.gz"
+  dir="$STATE_DIR/source-$tag"
+  install -d -m 700 "$STATE_DIR" 2>/dev/null || true
+  step "Downloading the release source $tag"
+  if [ ! -s "$archive" ]; then
+    curl --retry 3 --connect-timeout 15 -fsSL "$(source_archive_url "$tag")" -o "$archive" \
+      || { rm -f "$archive"; die "Could not download the release source of $tag."; }
+  fi
+  digest="$(sha256sum "$archive" | cut -d' ' -f1)"
+  printf '%s  %s\n' "$digest" "$(basename "$archive")" > "$STATE_DIR/source-$tag.sha256"
+  info "source archive SHA-256: $digest"
+  rm -rf "$dir"
+  install -d -m 700 "$dir"
+  tar -xzf "$archive" -C "$dir" --strip-components=1 || die "The release source archive could not be extracted."
+  [ -f "$dir/Dockerfile" ] || die "The release source of $tag has no Dockerfile."
+  step "Building $image on this server"
+  info "the first build takes a few minutes and pulls only the public base image"
+  docker build -t "$image" "$dir" || die "The application image could not be built on this server."
+  ok "Built $image from the $tag source."
+}
+
+# Make sure the application image is available in the chosen mode.
+ensure_application_image(){
+  local tag="$1" image="$2" mode
+  mode="$(image_mode)"
+  if [ "$mode" = "source" ]; then
+    build_source_image "$tag" "$image"
+    return 0
+  fi
+  if ensure_registry_access "$image"; then return 0; fi
+  # The package is private and no usable credential was found. Building the
+  # release source locally keeps the deployment working without any token.
+  if [ "${PORTFOLIO_ALLOW_SOURCE_FALLBACK:-1}" = "1" ]; then
+    warn "the prebuilt image is not reachable - building the release source on this server instead"
+    set_image_mode source
+    build_source_image "$tag" "$image"
+    return 0
   fi
   return 1
 }
@@ -322,7 +407,7 @@ wait_ready(){
 # ---------------------------------------------------------------------------
 write_env(){
   local image="$1" tag="$2" port="$3" domain="$4" tls="$5" cert_email="$6" \
-        admin_user="$7" admin_email="$8" admin_password="$9" redis_image="${10}"
+        admin_user="$7" admin_email="$8" admin_password="$9" redis_image="${10}" image_mode="${11:-registry}"
   local app_url
   if [ -n "$domain" ]; then
     if [ "$tls" = "1" ]; then app_url="https://$domain"; else app_url="http://$domain"; fi
@@ -344,6 +429,7 @@ write_env(){
     printf 'PORTFOLIO_RELEASE=%s\n' "$tag"
     printf 'PORTFOLIO_IMAGE=%s\n' "$image"
     printf 'REDIS_IMAGE=%s\n' "$redis_image"
+    printf 'PORTFOLIO_IMAGE_MODE=%s\n' "$image_mode"
     printf 'DOMAIN=%s\n' "$domain"
     printf 'TLS_ENABLED=%s\n' "$tls"
     printf 'CERTIFICATE_EMAIL=%s\n' "$cert_email"
@@ -467,8 +553,8 @@ install_cmd(){
   write_env "$image" "$tag" "$port" "$domain" "$tls" "$cert_email" "$admin_user" "$admin_email" "$admin_password" "$redis_image"
   install_launcher
 
-  step "Pulling the images"
-  ensure_registry_access "$image" || die "Could not download the application image. No volumes were changed."
+  step "Preparing the images"
+  ensure_application_image "$tag" "$image" || die "The application image $image could not be obtained. No volumes were changed."
   ensure_registry_access "$redis_image" || warn "Could not pre-pull $redis_image; Docker will retry during startup."
 
   step "Starting the stack"
@@ -498,6 +584,19 @@ install_cmd(){
 
 prompt_install(){
   local tls_choice="y" confirm="" entered_port
+  if [ "${PORTFOLIO_UNATTENDED:-0}" = "1" ]; then
+    PROMPT_DOMAIN="${PORTFOLIO_DOMAIN:-}"
+    PROMPT_TLS="${PORTFOLIO_TLS:-0}"
+    PROMPT_CERT_EMAIL="${PORTFOLIO_CERT_EMAIL:-}"
+    PROMPT_PORT="${PORTFOLIO_PORT:-3000}"
+    PROMPT_ADMIN_USER="${PORTFOLIO_ADMIN_USER:-admin}"
+    PROMPT_ADMIN_EMAIL="${PORTFOLIO_ADMIN_EMAIL:-}"
+    PROMPT_ADMIN_PASSWORD="${PORTFOLIO_ADMIN_PASSWORD:-}"
+    valid_password "$PROMPT_ADMIN_PASSWORD" || die "PORTFOLIO_ADMIN_PASSWORD must be 8-128 characters without spaces."
+    [[ "$PROMPT_ADMIN_USER" =~ ^[a-zA-Z0-9._-]{3,60}$ ]] || die "PORTFOLIO_ADMIN_USER must be 3-60 letters, digits, dots, underscores or dashes."
+    [[ "$PROMPT_PORT" =~ ^[0-9]+$ ]] || die "PORTFOLIO_PORT must be a number."
+    return 0
+  fi
   [ -r /dev/tty ] || die "An interactive terminal is required. Run the installer from a terminal."
   printf '%s\n' ""
   printf '%sPortfolio installation%s\n' "$C_BOLD" "$C_RESET"
@@ -556,8 +655,8 @@ resume_install_cmd(){
   [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
   step "Verifying a host-side backup before resuming"
   backup_cmd >/dev/null || die "The backup failed. The deployment was not touched."
-  step "Pulling the configured image"
-  ensure_registry_access "$image" || die "Could not download the configured image. The existing volumes were kept."
+  step "Preparing the configured image"
+  ensure_application_image "${tag:-$(installed_release)}" "$image" || die "Could not obtain the configured image. The existing volumes were kept."
   compose config --quiet || die "The Compose configuration is invalid. No containers were changed."
   ensure_redis_image || die "No usable Redis image could be pulled. The existing volumes were kept."
   compose up -d --no-build || die "Could not start the configured release. The existing volumes were kept."
@@ -624,10 +723,10 @@ switch_release(){
     [ -n "$redis_image" ] && set_env REDIS_IMAGE "$redis_image"
   fi
   set_install_state installing
-  step "Pulling $new_image"
-  if ! ensure_registry_access "$new_image"; then
+  step "Preparing $new_image"
+  if ! ensure_application_image "$tag" "$new_image"; then
     restore_previous_configuration
-    die "Could not download the new image. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
+    die "Could not obtain the new image. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
   fi
   step "Starting $tag"
   ensure_redis_image || { restore_previous_configuration; die "No usable Redis image could be pulled. Rolled back to $previous_tag."; }
@@ -716,7 +815,7 @@ repair_cmd(){
     # A missing image is the usual reason: the release was never pulled, or the
     # configured Redis image does not exist in the registry.
     warn "The configured images are not in the local cache - downloading them first."
-    ensure_registry_access "$image" || die "Could not download $image. The existing volumes were kept."
+    ensure_application_image "$(installed_release)" "$image" || die "Could not obtain $image. The existing volumes were kept."
     ensure_redis_image || die "Could not download a usable Redis image. The existing volumes were kept."
     compose up -d --no-build || die "Could not start the application. The existing volumes were kept."
   fi
@@ -731,6 +830,7 @@ repair_cmd(){
 status_cmd(){
   [ -f "$ENV_FILE" ] || die "The portfolio is not installed."
   printf 'Release   : %s\n' "$(installed_release)"
+  printf 'Image mode: %s\n' "$(image_mode)"
   printf 'Image     : %s\n' "$(installed_image)"
   printf 'State     : %s\n' "$(read_env PORTFOLIO_INSTALL_STATE)"
   printf 'Site URL  : %s\n' "$(read_env APP_URL)"
@@ -826,6 +926,28 @@ list_cmd(){
   fi
 }
 
+# Switch how the application image is obtained. The registry mode pulls the
+# immutable image that CI built; the source mode builds the released source on
+# this server and needs no container registry credential at all.
+mode_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed."
+  local current choice
+  current="$(image_mode)"
+  printf '  %-14s%s\n' "Image source" "$current"
+  printf '  %sregistry%s  pull the image CI built (a public package or a token)\n' "$C_DIM" "$C_RESET"
+  printf '  %ssource%s    build the released source on this server (no credentials)\n' "$C_DIM" "$C_RESET"
+  if [ -r /dev/tty ]; then
+    read -r -p "Select the image source [registry/source]: " choice < /dev/tty || choice=""
+  else
+    choice=""
+  fi
+  case "$choice" in
+    registry) set_image_mode registry; ok "Image source set to registry.";;
+    source) set_image_mode source; ok "Image source set to source. The next update builds the image here.";;
+    *) info "Nothing was changed.";;
+  esac
+}
 rollback_cmd(){
   need_root
   [ -s "$STATE_DIR/env.previous" ] || die "There is no previous deployment snapshot."
@@ -922,28 +1044,55 @@ portfolio restore            Restore the database and media from a backup
 portfolio diagnostics        Create a redacted diagnostic archive
 portfolio list               List the candidate and Stable releases
 portfolio rollback           Restore the previous deployment configuration
+portfolio mode              Choose how the application image is obtained
 portfolio selftest           Run the offline self-test
 portfolio --version          Show the manager version
+
+Options:
+  --mode=registry|source       how the application image is obtained
+                               registry = pull the image CI built (default)
+                               source   = build the released source on this server
+  --unattended                 never ask a question; read the configuration from
+                               the PORTFOLIO_* environment variables
+  --token-stdin                read a ghcr.io token from the terminal
 EOF
 }
 
 main(){
-  local cmd="${1:-menu}"
-  [ $# -eq 0 ] || shift
+  local cmd="" arg
+  local args=() flags=()
+  while [ $# -gt 0 ]; do
+    arg="$1"; shift
+    case "$arg" in
+      --version|-V|version) printf '%s\n' "$VERSION"; exit 0;;
+      --help|-h|help) usage; exit 0;;
+      --mode=*) PORTFOLIO_IMAGE_MODE="${arg#*=}"; export PORTFOLIO_IMAGE_MODE;;
+      --unattended) PORTFOLIO_UNATTENDED=1; export PORTFOLIO_UNATTENDED;;
+      --token-stdin)
+        IFS= read -r -s PORTFOLIO_GHCR_TOKEN < /dev/tty || PORTFOLIO_GHCR_TOKEN=""
+        export PORTFOLIO_GHCR_TOKEN;;
+      -*) flags+=("$arg");;
+      *) if [ -z "$cmd" ]; then cmd="$arg"; else args+=("$arg"); fi;;
+    esac
+  done
+  [ -n "$cmd" ] || cmd="menu"
+  args=("${args[@]}" "${flags[@]}")
+
   case "$cmd" in
     menu) exec bash "$INSTALL_DIR/scripts/portfolio-tui.sh";;
-    install) install_cmd "$@";;
-    update) update_cmd "$@";;
-    downgrade) downgrade_cmd "$@";;
-    repair) repair_cmd "$@";;
-    backup) backup_cmd "$@";;
-    restore) restore_cmd "$@";;
-    status) status_cmd "$@";;
-    logs) logs_cmd "$@";;
-    doctor) doctor_cmd "$@";;
-    diagnostics) diagnostics_cmd "$@";;
-    list) list_cmd "$@";;
-    rollback) rollback_cmd "$@";;
+    install) install_cmd "${args[@]}";;
+    update) update_cmd "${args[@]}";;
+    downgrade) downgrade_cmd "${args[@]}";;
+    repair) repair_cmd "${args[@]}";;
+    backup) backup_cmd "${args[@]}";;
+    restore) restore_cmd "${args[@]}";;
+    status) status_cmd "${args[@]}";;
+    logs) logs_cmd "${args[@]}";;
+    doctor) doctor_cmd "${args[@]}";;
+    diagnostics) diagnostics_cmd "${args[@]}";;
+    list) list_cmd "${args[@]}";;
+    rollback) rollback_cmd "${args[@]}";;
+    mode) mode_cmd "${args[@]}";;
     selftest) selftest;;
     --version|-V|version) echo "$VERSION";;
     --help|-h|help) usage;;

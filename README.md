@@ -6,16 +6,31 @@ Next.js App Router, SQLite + Prisma ORM, Redis, Docker Compose. Production deplo
 
 Supported: Ubuntu 22.04/24.04 and Debian 12/13, amd64 or arm64.
 
-Run the bootstrap command from an interactive terminal:
+Run the installer from an interactive terminal:
 
 ```bash
 # public-repo-ok: public repository bootstrap script
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh -o /tmp/portfolio-install.sh && sudo bash /tmp/portfolio-install.sh
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash
 ```
 
-The bootstrap installs the host prerequisites, downloads the latest CI-passed candidate bundle, verifies every bundled file against its SHA-256 manifest, installs the `portfolio` command, and opens the menu. It does not install or update the application until you choose an action.
+The installer installs the host prerequisites (Docker + Compose v2, nginx, certbot, jq, sqlite3), downloads the newest CI-passed candidate bundle, verifies every bundled file against its SHA-256 manifest, installs the `portfolio` command, and opens the menu. It does not install or update the application until you choose an action.
+
+**No access token is required.** The application image is pulled anonymously from GHCR. When the container package is private, the installer builds the released source tree on the server instead, so a deployment never depends on a personal access token.
 
 Choose **Install** and answer the prompts for domain (optional), HTTPS, certificate email when needed, application port, and initial administrator email/password. The password is entered twice. Nginx and Certbot are installed only for a domain-based deployment.
+
+### Installer options
+
+```bash
+# Provision a server without a single question
+PORTFOLIO_DOMAIN=example.com PORTFOLIO_ADMIN_PASSWORD=change-me sudo -E bash install.sh --unattended
+
+# Build the application image on this server instead of pulling it
+sudo portfolio update --mode=source
+
+# Switch the image source of an existing installation
+sudo portfolio mode
+```
 
 ## Manage the server
 
@@ -37,6 +52,7 @@ The interactive menu provides:
 - **Release List** — list retained candidates and Stable releases.
 - **Rollback** — restore the previous deployment configuration.
 - **Repair** — restart the currently configured image without pulling a replacement image.
+- **Image source** — choose between pulling the image CI built and building the released source on the server.
 
 The bootstrap command can be run again when the installer itself needs to be refreshed. It updates the manager scripts without deleting the application's `.env` file or Docker data volumes.
 

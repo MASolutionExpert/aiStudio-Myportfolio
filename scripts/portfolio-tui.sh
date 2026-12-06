@@ -47,6 +47,7 @@ summary(){
     printf '  %-14s%s\n' "Release" "${release:-unknown}"
     printf '  %-14s%s\n' "Image" "${image:-unknown}"
     printf '  %-14s%s\n' "State" "${state:-unknown}"
+    printf '  %-14s%s\n' "Image source" "$(env_value PORTFOLIO_IMAGE_MODE)"
     printf '  %-14s%s\n' "Port" "${port:-3000}"
     if curl -fsS --max-time 4 "http://127.0.0.1:${port:-3000}/api/readyz" 2>/dev/null | grep -q '"status":"ready"'; then
       printf '  %-14s%shealthy%s\n' "Health" "$C_GREEN" "$C_RESET"
@@ -78,10 +79,11 @@ menu(){
    9) Release list
   10) Repair / resume incomplete installation
   11) Roll back the deployment configuration
-  12) Exit
+  12) Image source (registry pull or source build)
+  13) Exit
 MENU
     printf '\n'
-    read -r -p "Select an option [1-12]: " choice || exit 0
+    read -r -p "Select an option [1-13]: " choice || exit 0
     case "$choice" in
       1) run install || true; pause;;
       2) run update || true; pause;;
@@ -104,7 +106,11 @@ MENU
         read -r -p "Continue? [y/N]: " yes || true
         [[ "$yes" =~ ^[Yy]$ ]] && run rollback || true
         pause;;
-      12|0|q|Q) exit 0;;
+      12)
+        printf '\n%sThe registry mode pulls the image CI built; the source mode builds the released source here.\n%s\n\n' "$C_DIM" "$C_RESET"
+        run mode || true
+        pause;;
+      13|0|q|Q) exit 0;;
       *) printf 'Invalid selection.\n'; sleep 1;;
     esac
   done
@@ -124,7 +130,8 @@ if [ "${PORTFOLIO_TUI_TEST:-0}" = "1" ]; then
    9) Release list
   10) Repair / resume incomplete installation
   11) Roll back the deployment configuration
-  12) Exit
+  12) Image source (registry pull or source build)
+  13) Exit
 MENU
   exit 0
 fi
