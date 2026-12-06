@@ -757,11 +757,15 @@ doctor_cmd(){
   jq --version 2>/dev/null || echo "jq            : MISSING"
   echo ""
   echo "Registry access:"
-  local image; image="$(installed_image)"
+  local image redis; image="$(installed_image)"; redis="$(read_env REDIS_IMAGE)"
   if [ -n "$image" ]; then
-    if docker manifest inspect "$image" >/dev/null 2>&1; then echo "  $image : reachable"; else echo "  $image : NOT reachable (a GHCR token may be required)"; fi
+    if docker image inspect "$image" >/dev/null 2>&1; then echo "  $image : cached locally"; else echo "  $image : NOT cached locally"; fi
+    if docker manifest inspect "$image" >/dev/null 2>&1; then echo "  $image : reachable in the registry"; else echo "  $image : NOT reachable (a GHCR token may be required)"; fi
   else
     echo "  no release installed"
+  fi
+  if [ -n "$redis" ]; then
+    if docker image inspect "$redis" >/dev/null 2>&1; then echo "  $redis : cached locally"; else echo "  $redis : NOT cached locally - run 'portfolio repair' or 'portfolio update'"; fi
   fi
   echo ""
   if [ -f "$ENV_FILE" ]; then compose ps -a 2>/dev/null || true; fi
