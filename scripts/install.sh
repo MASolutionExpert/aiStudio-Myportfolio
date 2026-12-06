@@ -19,6 +19,10 @@ REPO="${REPO:-MASolutionExpert/aiStudio-Myportfolio}"
 IMAGE_BASE="${IMAGE_BASE:-ghcr.io/massolutionexpert/aistudio-myportfolio}"
 REDIS_IMAGE_VENDORED="${REDIS_IMAGE_VENDORED:-ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine}"
 REDIS_IMAGE_MIRROR="${REDIS_IMAGE_MIRROR:-public.ecr.aws/docker/library/redis:7-alpine}"
+# Docker Hub carries the very same official image. Some networks block the AWS
+# mirror (TLS handshake timeout) and others block Docker Hub, so all three
+# public sources are tried before the installation gives up.
+REDIS_IMAGE_HUB="${REDIS_IMAGE_HUB:-redis:7-alpine}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
 STATE_DIR="${STATE_DIR:-/var/lib/portfolio}"
 CREDENTIALS_DIR="${CREDENTIALS_DIR:-/etc/portfolio}"
@@ -145,9 +149,36 @@ save_ghcr_token(){
   chmod 600 "$f" 2>/dev/null || true
 }
 
+# The username of a GitHub container package is the owner of the image path.
+# The account that runs the installer is usually "root", and a personal access
+# token is rejected for the wrong username, so the owner of the image is used.
+ghcr_username(){
+  local u="${GHCR_USERNAME:-}"
+  if [ -z "$u" ]; then
+    u="${IMAGE_BASE#ghcr.io/}"
+    u="${u%%/*}"
+  fi
+  printf '%s' "${u:-owner}"
+}
+
+# The candidates for the login name, best first: the owner of the image path
+# and, as a fallback, the account the token actually belongs to.
+ghcr_usernames(){
+  local token="${1:-}" login
+  printf '%s\n' "$(ghcr_username)"
+  [ -n "$token" ] || return 0
+  login="$(curl --retry 2 --connect-timeout 10 -fsSL -H "Authorization: Bearer $token" https://api.github.com/user 2>/dev/null | jq -r '.login' 2>/dev/null || true)"
+  if [ -n "$login" ] && [ "$login" != "null" ]; then printf '%s\n' "$login"; fi
+}
+
 registry_login(){
-  local token="$1" user="${GHCR_USERNAME:-${USER:-owner}}"
-  printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1
+  local token="$1" user
+  for user in $(ghcr_usernames "$token"); do
+    if printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1; then
+      printf '%s' "$user"; return 0
+    fi
+  done
+  return 1
 }
 
 # Make sure the image is in the local cache. The order is deliberate:
@@ -157,13 +188,16 @@ registry_login(){
 #   4. the operator            - only when a terminal is attached
 # A run without a terminal never waits for an answer.
 ensure_registry_access(){
-  local image="$1" token
+  local image="$1" token out user
   if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
-  if docker pull "$image" >/dev/null 2>&1; then return 0; fi
+  if out="$(docker pull "$image" 2>&1)"; then return 0; fi
+  info "the anonymous pull of $image failed:"
+  printf '%s\n' "$out" | tail -n 3 | sed 's/^/       /'
   if token="$(read_ghcr_token)"; then
-    if registry_login "$token"; then
-      info "authenticated to ghcr.io with the stored credentials"
-      docker pull "$image" >/dev/null 2>&1 && return 0
+    if user="$(registry_login "$token")"; then
+      info "authenticated to ghcr.io as $user"
+      if out="$(docker pull "$image" 2>&1)"; then return 0; fi
+      printf '%s\n' "$out" | tail -n 3 | sed 's/^/       /'
     fi
     warn "the stored ghcr.io credentials were rejected"
   fi
@@ -176,9 +210,11 @@ ensure_registry_access(){
     fi
     printf '\n' > /dev/tty 2>/dev/null || true
     if [ -n "$token" ]; then
-      if registry_login "$token"; then
+      if user="$(registry_login "$token")"; then
+        info "authenticated to ghcr.io as $user"
         save_ghcr_token "$token" || warn "the token could not be persisted; it stays valid for this session only"
-        docker pull "$image" >/dev/null 2>&1 && return 0
+        if out="$(docker pull "$image" 2>&1)"; then return 0; fi
+        printf '%s\n' "$out" | tail -n 3 | sed 's/^/       /'
       fi
       warn "the token was rejected by ghcr.io"
     fi
@@ -229,8 +265,12 @@ source_archive_url(){ printf 'https://github.com/%s/archive/refs/tags/%s.tar.gz'
   pick_base_image(){
     local candidate
     for candidate in "$BASE_IMAGE_PRIMARY" "$BASE_IMAGE_FALLBACK"; do
-      if docker manifest inspect "$candidate" >/dev/null 2>&1; then
-        printf '%s' "$candidate"; return 0
+      # A registry that cannot be reached hangs instead of failing fast, so
+      # every probe is bounded; otherwise one dead mirror blocks the build.
+      if command -v timeout >/dev/null 2>&1; then
+        timeout 45 docker manifest inspect "$candidate" >/dev/null 2>&1 && { printf '%s' "$candidate"; return 0; }
+      else
+        docker manifest inspect "$candidate" >/dev/null 2>&1 && { printf '%s' "$candidate"; return 0; }
       fi
     done
     return 1
@@ -308,7 +348,7 @@ ensure_application_image(){
 # upstream image is an equally valid fallback that needs no credentials.
 resolve_redis_image(){
   local candidate
-  for candidate in "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+  for candidate in "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR" "$REDIS_IMAGE_HUB"; do
     if docker pull "$candidate" >/dev/null 2>&1; then
       printf '%s' "$candidate"; return 0
     fi
@@ -324,7 +364,7 @@ resolve_redis_image(){
 ensure_redis_image(){
   local current candidate
   current="$(read_env REDIS_IMAGE)"
-  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR" "$REDIS_IMAGE_HUB"; do
     [ -n "$candidate" ] || continue
     if docker image inspect "$candidate" >/dev/null 2>&1; then
       if [ "$candidate" != "$current" ]; then
@@ -334,7 +374,7 @@ ensure_redis_image(){
       return 0
     fi
   done
-  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR" "$REDIS_IMAGE_HUB"; do
     [ -n "$candidate" ] || continue
     if docker pull "$candidate" >/dev/null 2>&1; then
       set_env REDIS_IMAGE "$candidate"
