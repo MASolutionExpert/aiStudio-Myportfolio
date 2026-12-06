@@ -228,7 +228,6 @@ download_bundle(){
   # reachable when the API is rate limited.
   [ -n "$manifest_url" ] || manifest_url="https://github.com/$REPO/releases/download/$tag/portfolio-bundle.sha256"
   curl --retry 3 --connect-timeout 10 -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Release $tag has no checksum manifest. Refusing an unverified installation."; }
-  curl --retry 3 --connect-timeout 10 -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Could not download the checksum manifest."; }
   for file in "${FILES[@]}"; do
     curl --retry 3 --connect-timeout 10 -fsSL "$RAW/$tag/$file" -o "$stage/$file" || { rm -rf "$stage"; die "Could not download $file from $tag."; }
     grep -Fq "  $file" "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "The checksum manifest does not include $file."; }
