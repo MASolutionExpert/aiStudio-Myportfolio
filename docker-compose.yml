@@ -61,7 +61,10 @@ services:
       start_period: 25s
 
   redis:
-    # Vendored into GHCR by CI (`vendor-redis-image` job) so deploys never touch Docker Hub.
+    # The image is chosen by the installer and must exist in the local cache:
+    # a missing image is a hard Docker error. CI does not publish a vendored
+    # Redis image, so the installer falls back to the public AWS mirror of the
+    # same upstream image.
     image: ${REDIS_IMAGE:?REDIS_IMAGE must be set}
     restart: unless-stopped
     command:

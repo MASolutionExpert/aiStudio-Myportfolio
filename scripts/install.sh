@@ -169,8 +169,37 @@ ensure_registry_access(){
 resolve_redis_image(){
   local candidate
   for candidate in "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
-    if docker manifest inspect "$candidate" >/dev/null 2>&1; then
+    if docker pull "$candidate" >/dev/null 2>&1; then
       printf '%s' "$candidate"; return 0
+    fi
+  done
+  return 1
+}
+
+# The Redis image has to exist in the local cache before the stack starts: a
+# missing image is a hard Docker error ("No such image"), not a warning. CI
+# does not publish the vendored GHCR image, so the public mirror of the same
+# upstream image is used whenever the vendored one cannot be pulled. A
+# configuration written by an older release heals itself instead of failing.
+ensure_redis_image(){
+  local current candidate
+  current="$(read_env REDIS_IMAGE)"
+  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+    [ -n "$candidate" ] || continue
+    if docker image inspect "$candidate" >/dev/null 2>&1; then
+      if [ "$candidate" != "$current" ]; then
+        set_env REDIS_IMAGE "$candidate"
+        info "Redis image switched to $candidate"
+      fi
+      return 0
+    fi
+  done
+  for candidate in "$current" "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+    [ -n "$candidate" ] || continue
+    if docker pull "$candidate" >/dev/null 2>&1; then
+      set_env REDIS_IMAGE "$candidate"
+      ok "Redis image ready: $candidate"
+      return 0
     fi
   done
   return 1
@@ -444,6 +473,7 @@ install_cmd(){
 
   step "Starting the stack"
   compose config --quiet || die "The Compose configuration is invalid. No containers were started."
+  ensure_redis_image || die "No usable Redis image could be pulled. Check the network access to the registry."
   compose up -d --no-build || die "Could not start the application. Run 'portfolio doctor' for the details."
   if ! wait_ready "$port" 300; then
     compose ps -a >&2 || true
@@ -529,6 +559,7 @@ resume_install_cmd(){
   step "Pulling the configured image"
   ensure_registry_access "$image" || die "Could not download the configured image. The existing volumes were kept."
   compose config --quiet || die "The Compose configuration is invalid. No containers were changed."
+  ensure_redis_image || die "No usable Redis image could be pulled. The existing volumes were kept."
   compose up -d --no-build || die "Could not start the configured release. The existing volumes were kept."
   wait_ready "$port" 300 || { compose ps -a >&2 || true; compose logs --tail=120 app redis >&2 || true; die "The application did not become ready."; }
   domain="$(read_env DOMAIN)"; tls="$(read_env TLS_ENABLED)"; cert_email="$(read_env CERTIFICATE_EMAIL)"
@@ -599,6 +630,7 @@ switch_release(){
     die "Could not download the new image. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
   fi
   step "Starting $tag"
+  ensure_redis_image || { restore_previous_configuration; die "No usable Redis image could be pulled. Rolled back to $previous_tag."; }
   if ! compose config --quiet; then
     restore_previous_configuration
     die "The Compose configuration is invalid. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
@@ -678,7 +710,16 @@ repair_cmd(){
   [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
   step "Restarting the configured image from the local cache"
   compose config --quiet || die "The Compose configuration is invalid. No containers were changed."
-  compose up -d --no-build --pull never || die "The configured image is not cached. Choose Update to pull a published release."
+  if compose up -d --no-build --pull never; then
+    :
+  else
+    # A missing image is the usual reason: the release was never pulled, or the
+    # configured Redis image does not exist in the registry.
+    warn "The configured images are not in the local cache - downloading them first."
+    ensure_registry_access "$image" || die "Could not download $image. The existing volumes were kept."
+    ensure_redis_image || die "Could not download a usable Redis image. The existing volumes were kept."
+    compose up -d --no-build || die "Could not start the application. The existing volumes were kept."
+  fi
   wait_ready "$port" 300 || { compose ps -a >&2 || true; compose logs --tail=120 app redis >&2 || true; die "The application did not become ready. No volume or database was deleted."; }
   if [ -n "$(read_env DOMAIN)" ]; then
     configure_nginx "$(read_env DOMAIN)" "$(read_env CERTIFICATE_EMAIL)" "$(read_env TLS_ENABLED)" "$port"
@@ -716,11 +757,15 @@ doctor_cmd(){
   jq --version 2>/dev/null || echo "jq            : MISSING"
   echo ""
   echo "Registry access:"
-  local image; image="$(installed_image)"
+  local image redis; image="$(installed_image)"; redis="$(read_env REDIS_IMAGE)"
   if [ -n "$image" ]; then
-    if docker manifest inspect "$image" >/dev/null 2>&1; then echo "  $image : reachable"; else echo "  $image : NOT reachable (a GHCR token may be required)"; fi
+    if docker image inspect "$image" >/dev/null 2>&1; then echo "  $image : cached locally"; else echo "  $image : NOT cached locally"; fi
+    if docker manifest inspect "$image" >/dev/null 2>&1; then echo "  $image : reachable in the registry"; else echo "  $image : NOT reachable (a GHCR token may be required)"; fi
   else
     echo "  no release installed"
+  fi
+  if [ -n "$redis" ]; then
+    if docker image inspect "$redis" >/dev/null 2>&1; then echo "  $redis : cached locally"; else echo "  $redis : NOT cached locally - run 'portfolio repair' or 'portfolio update'"; fi
   fi
   echo ""
   if [ -f "$ENV_FILE" ]; then compose ps -a 2>/dev/null || true; fi
@@ -788,6 +833,7 @@ rollback_cmd(){
   backup_cmd >/dev/null || die "The backup failed - the rollback was stopped."
   cp -f "$STATE_DIR/env.previous" "$ENV_FILE"
   cp -f "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE" 2>/dev/null || true
+  ensure_redis_image || warn "The Redis image could not be prepared; the stack may not start."
   compose up -d --no-build --pull never || die "The previous image could not be restarted. The data volumes were not changed."
   ok "The previous deployment configuration was restored."
   warn "A configuration rollback does not reverse database migrations. Restore the backup if the old application cannot read the new schema."
