@@ -206,28 +206,83 @@ set_image_mode(){ set_env PORTFOLIO_IMAGE_MODE "$1"; }
 source_archive_url(){ printf 'https://github.com/%s/archive/refs/tags/%s.tar.gz' "$REPO" "$1"; }
 
 # Build the application image on this server from the released source tree.
-build_source_image(){
-  local tag="$1" image="$2" archive dir digest
-  archive="$STATE_DIR/source-$tag.tar.gz"
-  dir="$STATE_DIR/source-$tag"
-  install -d -m 700 "$STATE_DIR" 2>/dev/null || true
-  step "Downloading the release source $tag"
-  if [ ! -s "$archive" ]; then
-    curl --retry 3 --connect-timeout 15 -fsSL "$(source_archive_url "$tag")" -o "$archive" \
-      || { rm -f "$archive"; die "Could not download the release source of $tag."; }
-  fi
-  digest="$(sha256sum "$archive" | cut -d' ' -f1)"
-  printf '%s  %s\n' "$digest" "$(basename "$archive")" > "$STATE_DIR/source-$tag.sha256"
-  info "source archive SHA-256: $digest"
-  rm -rf "$dir"
-  install -d -m 700 "$dir"
-  tar -xzf "$archive" -C "$dir" --strip-components=1 || die "The release source archive could not be extracted."
-  [ -f "$dir/Dockerfile" ] || die "The release source of $tag has no Dockerfile."
-  step "Building $image on this server"
-  info "the first build takes a few minutes and pulls only the public base image"
-  docker build -t "$image" "$dir" || die "The application image could not be built on this server."
-  ok "Built $image from the $tag source."
-}
+  # The base image of the Dockerfile. Both are public; the first one the server
+  # can reach is used, so a blocked registry does not stop the build.
+  BASE_IMAGE_PRIMARY="${BASE_IMAGE_PRIMARY:-public.ecr.aws/docker/library/node:22-bookworm}"
+  BASE_IMAGE_FALLBACK="${BASE_IMAGE_FALLBACK:-node:22-bookworm}"
+  
+  # A build needs free disk space and memory. When either is missing the build
+  # dies with an error that says nothing about the real cause.
+  BUILD_MIN_DISK_MB="${BUILD_MIN_DISK_MB:-4096}"
+  BUILD_MIN_MEMORY_MB="${BUILD_MIN_MEMORY_MB:-1536}"
+  
+  free_disk_mb(){
+    local path="$1"
+    df -Pm "$path" 2>/dev/null | awk 'NR==2 {print $4}'
+  }
+  
+  free_memory_mb(){
+    free -m 2>/dev/null | awk '/^Mem:/ {print $7}'
+  }
+  
+  # Pick a base image this server can actually reach.
+  pick_base_image(){
+    local candidate
+    for candidate in "$BASE_IMAGE_PRIMARY" "$BASE_IMAGE_FALLBACK"; do
+      if docker manifest inspect "$candidate" >/dev/null 2>&1; then
+        printf '%s' "$candidate"; return 0
+      fi
+    done
+    return 1
+  }
+  
+  build_source_image(){
+    local tag="$1" image="$2" archive dir digest base log disk memory
+    archive="$STATE_DIR/source-$tag.tar.gz"
+    dir="$STATE_DIR/source-$tag"
+    log="$STATE_DIR/build-$tag.log"
+    install -d -m 700 "$STATE_DIR" 2>/dev/null || true
+    step "Downloading the release source $tag"
+    if [ ! -s "$archive" ]; then
+      curl --retry 3 --connect-timeout 15 -fsSL "$(source_archive_url "$tag")" -o "$archive" \
+        || { rm -f "$archive"; die "Could not download the release source of $tag."; }
+    fi
+    digest="$(sha256sum "$archive" | cut -d' ' -f1)"
+    printf '%s  %s\n' "$digest" "$(basename "$archive")" > "$STATE_DIR/source-$tag.sha256"
+    info "source archive SHA-256: $digest"
+    rm -rf "$dir"
+    install -d -m 700 "$dir"
+    tar -xzf "$archive" -C "$dir" --strip-components=1 || die "The release source archive could not be extracted."
+    [ -f "$dir/Dockerfile" ] || die "The release source of $tag has no Dockerfile."
+    
+    disk="$(free_disk_mb "$STATE_DIR")"
+    memory="$(free_memory_mb)"
+    if [ -n "$disk" ] && [ "$disk" -lt "$BUILD_MIN_DISK_MB" ]; then
+      die "Only ${disk} MB of free disk space; a build needs at least ${BUILD_MIN_DISK_MB} MB. Free some space and run the update again."
+    fi
+    if [ -n "$memory" ] && [ "$memory" -lt "$BUILD_MIN_MEMORY_MB" ]; then
+      warn "Only ${memory} MB of free memory; the build may be killed by the kernel."
+    fi
+    
+    base="$(pick_base_image || true)"
+    if [ -z "$base" ]; then
+      warn "neither $BASE_IMAGE_PRIMARY nor $BASE_IMAGE_FALLBACK is reachable from this server"
+      base="$BASE_IMAGE_PRIMARY"
+    else
+      info "base image: $base"
+    fi
+    
+    step "Building $image on this server"
+    info "the first build takes a few minutes; the full output is kept in $log"
+    if ! docker build --build-arg "NODE_IMAGE=$base" -t "$image" "$dir" > "$log" 2>&1; then
+      fail "The application image could not be built on this server."
+      info "the last lines of the build:"
+      tail -n 25 "$log" 2>/dev/null | sed 's/^/       /'
+      info "the full build log: $log"
+      die "The application image could not be built. Read the lines above and run the update again."
+    fi
+    ok "Built $image from the $tag source."
+  }
 
 # Make sure the application image is available in the chosen mode.
 ensure_application_image(){
@@ -876,6 +931,10 @@ doctor_cmd(){
   printf '  %-12s %s\n' "manager" "$([ -f "$SCRIPT_DIR/install.sh" ] && echo ok || echo MISSING)"
   printf '  %-12s %s\n' "menu" "$([ -f "$SCRIPT_DIR/portfolio-tui.sh" ] && echo ok || echo MISSING)"
   printf '  %-12s %s\n' "launcher" "$(command -v portfolio >/dev/null 2>&1 && command -v portfolio || echo 'not in PATH')"
+  echo ""
+  echo "Host capacity:"
+  { df -h "$STATE_DIR" 2>/dev/null || df -h / 2>/dev/null; } | awk 'NR==2 {print "  disk   : " $4 " free of " $2}' || true
+  free -m 2>/dev/null | awk '/^Mem:/ {print "  memory : " $7 " MB available"}' || true
   echo ""
   echo "Registry access:"
   local image redis; image="$(installed_image)"; redis="$(read_env REDIS_IMAGE)"
