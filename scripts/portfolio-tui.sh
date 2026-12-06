@@ -13,7 +13,7 @@ STATE_DIR="${PORTFOLIO_STATE_DIR:-/var/lib/portfolio}"
 if [ ! -f "$INSTALLER" ]; then
   INSTALLER="${BASH_SOURCE[0]%/*}/install.sh"
 fi
-[ -f "$INSTALLER" ] || { echo "The portfolio manager is not installed. Run the one-line bootstrap first." >&2; exit 1; }
+[ -f "$INSTALLER" ] || { echo "The portfolio manager is not installed at $INSTALLER. Run the one-line installer first." >&2; exit 1; }
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RESET=$'\033[0m'; C_DIM=$'\033[2m'; C_BOLD=$'\033[1m'
@@ -22,7 +22,26 @@ else
   C_RESET=""; C_DIM=""; C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_CYAN=""
 fi
 
-run(){ if [ "$(id -u)" -eq 0 ]; then bash "$INSTALLER" "$@"; else sudo bash "$INSTALLER" "$@"; fi; }
+run(){
+  if [ ! -f "$INSTALLER" ]; then
+    printf '  %sThe portfolio manager is missing at %s.%s\n' "$C_YELLOW" "$INSTALLER" "$C_RESET"
+    printf '  Re-run the one-line installer to install the management scripts again.\n'
+    return 1
+  fi
+  local code
+  if [ "$(id -u)" -eq 0 ]; then bash "$INSTALLER" "$@"; code=$?; else
+    if command -v sudo >/dev/null 2>&1; then sudo bash "$INSTALLER" "$@"; code=$?; else
+      code=127
+    fi
+  fi
+  if [ "$code" -ne 0 ]; then
+    printf '  %s"portfolio %s" failed with exit code %s%s\n' "$C_YELLOW" "$*" "$code" "$C_RESET"
+  fi
+  return $code
+  printf '  %sThis action needs root and sudo is not installed on this server.%s\n' "$C_YELLOW" "$C_RESET"
+  printf '  Run: sudo bash %s %s\n' "$INSTALLER" "$*"
+  return 1
+}
 pause(){ printf '\n'; read -r -p "Press Enter to return to the menu... " _ || true; }
 env_value(){ grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
 
