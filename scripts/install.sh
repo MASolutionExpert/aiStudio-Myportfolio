@@ -27,6 +27,9 @@ COMPOSE_FILE="$INSTALL_DIR/docker-compose.yml"
 LOG_FILE="${LOG_FILE:-/var/log/portfolio-install.log}"
 API="https://api.github.com/repos/$REPO"
 RAW="https://raw.githubusercontent.com/$REPO"
+FEED="https://github.com/$REPO/releases.atom"
+# An optional token lifts the 60 requests per hour limit of the anonymous API.
+GITHUB_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
@@ -188,11 +191,20 @@ resolve_release(){
     fi
     tag="$requested"
   elif [ "$channel" = stable ]; then
-    data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/latest")" || die "Could not retrieve the latest Stable release."
-    tag="$(printf '%s' "$data" | jq -r '.tag_name // empty')"
+    data="$(api_get "$API/releases/latest" || true)"
+    tag="$(printf '%s' "$data" | jq -r '.tag_name // empty' 2>/dev/null || true)"
+    if [ -z "$tag" ]; then
+      tag="$(feed_tags | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+$' | head -n1 || true)"
+      [ -n "$tag" ] || tag="$(latest_stable_tag || true)"
+      [ -n "$tag" ] || die "The GitHub Releases API, the release feed and the release redirect are all unavailable. Check the network or set GITHUB_TOKEN."
+    fi
   else
-    data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "Could not retrieve the test candidates."
-    tag="$(printf '%s' "$data" | jq -r '[.[] | select(.draft == false and .prerelease == true) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty')"
+    data="$(api_get "$API/releases?per_page=100" || true)"
+    tag="$(printf '%s' "$data" | jq -r '[.[] | select(.draft == false and .prerelease == true) | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)"
+    if [ -z "$tag" ]; then
+      tag="$(feed_tags | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][0-9]+$' | head -n1 || true)"
+      [ -n "$tag" ] || die "The GitHub Releases API and the release feed are both unavailable. Check the network or set GITHUB_TOKEN."
+    fi
   fi
   [ -n "$tag" ] || die "No $channel release is available."
   if [ "$channel" = candidate ]; then
@@ -210,9 +222,12 @@ download_bundle(){
   local tag="$1" stage release manifest_url file
   stage="$(mktemp -d "${INSTALL_DIR}/.bundle.XXXXXX")"
   mkdir -p "$stage/scripts" "$stage/deploy/nginx"
-  release="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$tag")" || { rm -rf "$stage"; die "Could not read the release metadata for $tag."; }
-  manifest_url="$(printf '%s' "$release" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n1)"
-  [ -n "$manifest_url" ] || { rm -rf "$stage"; die "Release $tag has no checksum manifest. Refusing unverified files."; }
+  release="$(api_get "$API/releases/tags/$tag" || true)"
+  manifest_url="$(printf '%s' "$release" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' 2>/dev/null | head -n1 || true)"
+  # The asset URL of a published release is deterministic, so the manifest is still
+  # reachable when the API is rate limited.
+  [ -n "$manifest_url" ] || manifest_url="https://github.com/$REPO/releases/download/$tag/portfolio-bundle.sha256"
+  curl --retry 3 --connect-timeout 10 -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Release $tag has no checksum manifest. Refusing an unverified installation."; }
   curl --retry 3 --connect-timeout 10 -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Could not download the checksum manifest."; }
   for file in "${FILES[@]}"; do
     curl --retry 3 --connect-timeout 10 -fsSL "$RAW/$tag/$file" -o "$stage/$file" || { rm -rf "$stage"; die "Could not download $file from $tag."; }
@@ -229,6 +244,32 @@ download_bundle(){
   done
   rm -rf "$stage"
   ok "Installed and verified the deployment bundle $tag."
+}
+
+# ---------------------------------------------------------------------------
+# GitHub API access
+# ---------------------------------------------------------------------------
+# The anonymous GitHub API is limited to 60 requests per hour and IP, so a busy
+# server can be locked out exactly when it tries to update. A token lifts that
+# limit and the release atom feed - which is not rate limited - is the fallback.
+api_get(){
+  local url="$1"
+  if [ -n "$GITHUB_TOKEN" ]; then
+    curl --retry 3 --connect-timeout 10 -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$url"
+  else
+    curl --retry 3 --connect-timeout 10 -fsSL "$url"
+  fi
+}
+
+# The newest release tags, newest first, taken from the atom feed.
+feed_tags(){
+  curl --retry 3 --connect-timeout 10 -fsSL "$FEED" 2>/dev/null | grep -o 'Repository/[0-9]*/v[^<]*' | sed 's|.*/||'
+}
+
+# The newest Stable release without the API: GitHub redirects /releases/latest to
+# the newest non prerelease release.
+latest_stable_tag(){
+  curl --retry 3 --connect-timeout 10 -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's|.*/||'
 }
 
 # ---------------------------------------------------------------------------
@@ -727,8 +768,18 @@ diagnostics_cmd(){
 
 list_cmd(){
   local data
-  data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "The GitHub Releases API is unavailable."
-  printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE   " end, .tag_name, (.published_at // "")] | @tsv' | sort -k2 -V
+  data="$(api_get "$API/releases?per_page=100" || true)"
+  if [ -n "$data" ]; then
+    printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE   " end, .tag_name, (.published_at // "")] | @tsv' | sort -k2 -V
+  else
+    warn "The GitHub Releases API is unavailable - showing the release feed instead."
+    feed_tags | head -n 30 | while read -r tag; do
+      case "$tag" in
+        *-rc.*) printf 'CANDIDATE %s' "$tag" ;;
+        *) printf 'STABLE   %s' "$tag" ;;
+      esac
+    done
+  fi
 }
 
 rollback_cmd(){
