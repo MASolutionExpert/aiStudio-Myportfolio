@@ -7,6 +7,14 @@ updates:
       day: "monday"
     target-branch: "main"
     open-pull-requests-limit: 5
+    # Stay inside the range that is already declared in package.json, and never
+    # propose a major bump on its own: a major release of a runtime dependency
+    # (motion, lucide-react, zod, next) can break the production build.
+    versioning-strategy: increase-if-necessary
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     labels:
       - "dependencies"
       - "chore"
@@ -18,6 +26,11 @@ updates:
       day: "monday"
     target-branch: "main"
     open-pull-requests-limit: 5
+    versioning-strategy: increase-if-necessary
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     labels:
       - "ci"
       - "dependencies"
