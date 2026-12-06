@@ -375,14 +375,19 @@ api_get(){
 }
 
 # The newest release tags, newest first, taken from the atom feed.
+# Every step is guarded: an empty or unreachable feed must never abort the
+# command that asked for it - a missing tag is a normal condition here.
 feed_tags(){
-  curl --retry 3 --connect-timeout 10 -fsSL "$FEED" 2>/dev/null | grep -o 'Repository/[0-9]*/v[^<]*' | sed 's|.*/||'
+  { curl --retry 3 --connect-timeout 10 -fsSL "$FEED" 2>/dev/null || true; } \
+    | { grep -o 'Repository/[0-9]*/v[^<]*' 2>/dev/null || true; } \
+    | { sed 's|.*/||' || true; }
 }
 
 # The newest Stable release without the API: GitHub redirects /releases/latest to
 # the newest non prerelease release.
 latest_stable_tag(){
-  curl --retry 3 --connect-timeout 10 -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's|.*/||'
+  { curl --retry 3 --connect-timeout 10 -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true; } \
+    | { sed 's|.*/||' || true; }
 }
 
 # ---------------------------------------------------------------------------
@@ -844,17 +849,33 @@ logs_cmd(){
   compose logs --tail=150 -f app redis
 }
 
+# A single command that explains the state of the server: which tools are
+# missing, where the management scripts live and whether the images are
+# reachable. It never fails - it only reports.
 doctor_cmd(){
+  local tool
   echo "Manager       : $VERSION"
+  echo "Manager path  : $SCRIPT_DIR/install.sh"
   echo "Install dir   : $INSTALL_DIR"
   echo "Config file   : $([ -f "$ENV_FILE" ] && echo present || echo missing)"
   echo "Release       : $(installed_release)"
-  docker --version 2>/dev/null || echo "docker        : MISSING"
-  docker compose version 2>/dev/null || echo "compose v2    : MISSING"
-  sqlite3 --version 2>/dev/null || echo "sqlite3       : MISSING (required for backups)"
-  nginx -v 2>&1 | head -n1 || echo "nginx         : MISSING (only needed for a domain deployment)"
-  certbot --version 2>/dev/null || echo "certbot       : MISSING (only needed for HTTPS)"
-  jq --version 2>/dev/null || echo "jq            : MISSING"
+  echo "Image mode    : $(image_mode)"
+  echo ""
+  echo "Commands:"
+  for tool in docker jq curl sqlite3 openssl nginx certbot tar sha256sum; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      printf '  %-12s %s\n' "$tool" "$(command -v "$tool")"
+    else
+      printf '  %-12s MISSING\n' "$tool"
+    fi
+  done
+  if command -v sudo >/dev/null 2>&1; then printf '  %-12s %s\n' "sudo" "$(command -v sudo)"
+  else printf '  %-12s MISSING (only the root user can manage this server)\n' "sudo"; fi
+  echo ""
+  echo "Paths:"
+  printf '  %-12s %s\n' "manager" "$([ -f "$SCRIPT_DIR/install.sh" ] && echo ok || echo MISSING)"
+  printf '  %-12s %s\n' "menu" "$([ -f "$SCRIPT_DIR/portfolio-tui.sh" ] && echo ok || echo MISSING)"
+  printf '  %-12s %s\n' "launcher" "$(command -v portfolio >/dev/null 2>&1 && command -v portfolio || echo 'not in PATH')"
   echo ""
   echo "Registry access:"
   local image redis; image="$(installed_image)"; redis="$(read_env REDIS_IMAGE)"
@@ -869,6 +890,11 @@ doctor_cmd(){
   fi
   echo ""
   if [ -f "$ENV_FILE" ]; then compose ps -a 2>/dev/null || true; fi
+  if [ -f "$LOG_FILE" ]; then
+    echo ""
+    echo "Last log lines:"
+    tail -n 10 "$LOG_FILE" 2>/dev/null | sed 's/^/  /'
+  fi
 }
 
 diagnostics_cmd(){
@@ -914,15 +940,19 @@ list_cmd(){
   local data
   data="$(api_get "$API/releases?per_page=100" || true)"
   if [ -n "$data" ]; then
-    printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE   " end, .tag_name, (.published_at // "")] | @tsv' | sort -k2 -V
+    { printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE   " end, .tag_name, (.published_at // "")] | @tsv' 2>/dev/null || true; } | { sort -k2 -V || true; }
   else
     warn "The GitHub Releases API is unavailable - showing the release feed instead."
-    feed_tags | head -n 30 | while read -r tag; do
+    { feed_tags | head -n 30 || true; } | while read -r tag; do
       case "$tag" in
-        *-rc.*) printf 'CANDIDATE %s' "$tag" ;;
-        *) printf 'STABLE   %s' "$tag" ;;
+        *-rc.*) printf 'CANDIDATE %s\n' "$tag" ;;
+        *) printf 'STABLE   %s\n' "$tag" ;;
       esac
     done
+    if ! feed_tags | head -n1 | grep -q .; then
+      info "The release feed is empty as well - the GitHub API and the feed are both unreachable."
+      info "Check the network, or set GITHUB_TOKEN to raise the API rate limit."
+    fi
   fi
 }
 
@@ -1079,7 +1109,9 @@ main(){
   args=("${args[@]}" "${flags[@]}")
 
   case "$cmd" in
-    menu) exec bash "$INSTALL_DIR/scripts/portfolio-tui.sh";;
+    menu)
+      [ -f "$INSTALL_DIR/scripts/portfolio-tui.sh" ] || die "The interactive menu is missing from $INSTALL_DIR. Re-run the one-line installer."
+      exec bash "$INSTALL_DIR/scripts/portfolio-tui.sh";;
     install) install_cmd "${args[@]}";;
     update) update_cmd "${args[@]}";;
     downgrade) downgrade_cmd "${args[@]}";;
