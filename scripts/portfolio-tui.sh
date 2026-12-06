@@ -1,81 +1,131 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
+# Portfolio interactive menu.
+#
+# Every entry maps to a management command; nothing here touches the data
+# volumes directly. The menu only shows what the operator needs to decide.
+set -uo pipefail
 
-ROOT="/opt/portfolio"
+ROOT="${PORTFOLIO_INSTALL_DIR:-/opt/portfolio}"
 INSTALLER="$ROOT/scripts/install.sh"
+ENV_FILE="$ROOT/.env"
+STATE_DIR="${PORTFOLIO_STATE_DIR:-/var/lib/portfolio}"
+
 if [ ! -f "$INSTALLER" ]; then
   INSTALLER="${BASH_SOURCE[0]%/*}/install.sh"
 fi
+[ -f "$INSTALLER" ] || { echo "The portfolio manager is not installed. Run the one-line bootstrap first." >&2; exit 1; }
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_RESET=$'\033[0m'; C_DIM=$'\033[2m'; C_BOLD=$'\033[1m'
+  C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_CYAN=$'\033[36m'
+else
+  C_RESET=""; C_DIM=""; C_BOLD=""; C_GREEN=""; C_YELLOW=""; C_CYAN=""
+fi
+
 run(){ if [ "$(id -u)" -eq 0 ]; then bash "$INSTALLER" "$@"; else sudo bash "$INSTALLER" "$@"; fi; }
-pause(){ printf '\n'; read -r -p "Press Enter to return to the menu..." _; }
-header(){
+pause(){ printf '\n'; read -r -p "Press Enter to return to the menu... " _ || true; }
+env_value(){ grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
+
+banner(){
   clear 2>/dev/null || true
-  printf '\033[1;36m'
-  cat <<'EOF'
-╔══════════════════════════════════════════════════════════════╗
-║                 PORTFOLIO SERVER MANAGER                    ║
-║             Interactive deployment & diagnostics           ║
-╚══════════════════════════════════════════════════════════════╝
-EOF
-  printf '\033[0m'
+  printf '%s' "$C_CYAN"
+  cat <<'BANNER'
+ ╔════════════════════════════════════════════════════════════════╗
+ ║   PORTFOLIO  ·  server manager                                 ║
+ ╚════════════════════════════════════════════════════════════════╝
+BANNER
+  printf '%s' "$C_RESET"
 }
+
+summary(){
+  if [ -f "$ENV_FILE" ]; then
+    local release image state port
+    release="$(env_value PORTFOLIO_RELEASE)"
+    image="$(env_value PORTFOLIO_IMAGE)"
+    state="$(env_value PORTFOLIO_INSTALL_STATE)"
+    port="$(env_value HOST_PORT)"
+    printf '  %-14s%s\n' "Release" "${release:-unknown}"
+    printf '  %-14s%s\n' "Image" "${image:-unknown}"
+    printf '  %-14s%s\n' "State" "${state:-unknown}"
+    printf '  %-14s%s\n' "Port" "${port:-3000}"
+    if curl -fsS --max-time 4 "http://127.0.0.1:${port:-3000}/api/readyz" 2>/dev/null | grep -q '"status":"ready"'; then
+      printf '  %-14s%shealthy%s\n' "Health" "$C_GREEN" "$C_RESET"
+    else
+      printf '  %-14s%snot ready%s\n' "Health" "$C_YELLOW" "$C_RESET"
+    fi
+    local last
+    last="$(ls -1t "$STATE_DIR"/backups/portfolio-backup-*.tar.gz 2>/dev/null | head -n1 || true)"
+    printf '  %-14s%s\n' "Last backup" "${last:-none}"
+  else
+    printf '  %-14s%snot installed yet%s\n' "Status" "$C_YELLOW" "$C_RESET"
+  fi
+  printf '\n'
+}
+
 menu(){
   while true; do
-    header
-    if [ -f "$ROOT/.env" ]; then
-      printf '  Installed release: '
-      grep '^PORTFOLIO_RELEASE=' "$ROOT/.env" | cut -d= -f2- || true
-    else
-      printf '  Status: Not installed\n'
-    fi
-    cat <<'EOF'
-
-  1) Install
-  2) Update to latest tested version
-  3) Downgrade to latest stable version
-  4) Status / health
-  5) Live application logs
-  6) Diagnostics report (safe to share after review)
-  7) Backup now
-  8) List available releases
-  9) Roll back deployment configuration
- 10) Repair / resume incomplete installation
-  0) Exit
-EOF
+    banner
+    summary
+    cat <<'MENU'
+   1) Install
+   2) Update to the newest tested candidate
+   3) Downgrade to the latest Stable release
+   4) Status / health
+   5) Live application logs
+   6) Diagnostics report (review it before sharing)
+   7) Backup now
+   8) Restore the database from a backup
+   9) Release list
+  10) Repair / resume incomplete installation
+  11) Roll back the deployment configuration
+  12) Exit
+MENU
     printf '\n'
-    read -r -p "Select an option [0-10]: " choice || exit 0
+    read -r -p "Select an option [1-12]: " choice || exit 0
     case "$choice" in
       1) run install || true; pause;;
       2) run update || true; pause;;
-      3) printf '\nThis switches the application image to the latest Stable release.\nDatabase schema rollback is not automatic.\n'; read -r -p "Continue? [y/N] " yes; [[ "$yes" =~ ^[Yy]$ ]] && run downgrade || true; pause;;
+      3)
+        printf '\n%sThis switches the application image to the latest Stable release.%s\n' "$C_BOLD" "$C_RESET"
+        printf '%sDatabase schema rollback is not automatic - a verified backup is taken first.%s\n\n' "$C_DIM" "$C_RESET"
+        read -r -p "Continue? [y/N]: " yes || true
+        [[ "$yes" =~ ^[Yy]$ ]] && run downgrade || true
+        pause;;
       4) run status || true; run doctor || true; pause;;
       5) run logs || true; pause;;
       6) run diagnostics || true; pause;;
       7) run backup || true; pause;;
-      8) run list || true; pause;;
-      9) printf '\nRestores previous image/config snapshot only; database restore may be needed.\n'; read -r -p "Continue? [y/N] " yes; [[ "$yes" =~ ^[Yy]$ ]] && run rollback || true; pause;;
-     10) run repair || true; pause;;
-      0) exit 0;;
+      8) run restore || true; pause;;
+      9) run list || true; pause;;
+      10) run repair || true; pause;;
+      11)
+        printf '\n%sThis restores the previous image and configuration.%s\n' "$C_BOLD" "$C_RESET"
+        printf '%sThe database is not rolled back automatically.%s\n\n' "$C_DIM" "$C_RESET"
+        read -r -p "Continue? [y/N]: " yes || true
+        [[ "$yes" =~ ^[Yy]$ ]] && run rollback || true
+        pause;;
+      12|0|q|Q) exit 0;;
       *) printf 'Invalid selection.\n'; sleep 1;;
     esac
   done
 }
-if [ "${PORTFOLIO_TUI_TEST:-0}" = "1" ]; then
-  header
-  cat <<'EOF'
 
-  1) Install
-  2) Update to latest tested version
-  3) Downgrade to latest stable version
-  4) Status / health
-  5) Live application logs
-  6) Diagnostics report (safe to share after review)
-  7) Backup now
-  8) List available releases
-  9) Roll back deployment configuration
- 10) Repair / resume incomplete installation
-  0) Exit
-EOF
+if [ "${PORTFOLIO_TUI_TEST:-0}" = "1" ]; then
+  banner
+  cat <<'MENU'
+   1) Install
+   2) Update to the newest tested candidate
+   3) Downgrade to the latest Stable release
+   4) Status / health
+   5) Live application logs
+   6) Diagnostics report (review it before sharing)
+   7) Backup now
+   8) Restore the database from a backup
+   9) Release list
+  10) Repair / resume incomplete installation
+  11) Roll back the deployment configuration
+  12) Exit
+MENU
   exit 0
 fi
 

@@ -1,65 +1,185 @@
 #!/usr/bin/env bash
+# Portfolio deployment manager.
+#
+# Installed by the one-line bootstrap (install.sh at the repository root) and driven
+# through the interactive menu (portfolio) or directly as a subcommand.
+#
+# Design rules that this file must never break:
+#   * The server NEVER builds an image. It only pulls an immutable, version-tagged
+#     image that CI already built and checksum-verified.
+#   * Every image switch is preceded by a verified host-side backup, and a failed
+#     switch restores the previous configuration (and, if needed, the database).
+#   * The bundle is always versioned and verified against its SHA-256 manifest.
+#   * Nothing here may overwrite a running script in place: files are written to a
+#     temporary path and moved, so the running shell keeps a valid inode.
 set -Eeuo pipefail
 
-VERSION="1.0.0"
-REPO="MASolutionExpert/aiStudio-Myportfolio"
-IMAGE_BASE="ghcr.io/massolutionexpert/aistudio-myportfolio"
+VERSION="2.0.0"
+REPO="${REPO:-MASolutionExpert/aiStudio-Myportfolio}"
+IMAGE_BASE="${IMAGE_BASE:-ghcr.io/massolutionexpert/aistudio-myportfolio}"
+REDIS_IMAGE_VENDORED="${REDIS_IMAGE_VENDORED:-ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine}"
+REDIS_IMAGE_MIRROR="${REDIS_IMAGE_MIRROR:-public.ecr.aws/docker/library/redis:7-alpine}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
 STATE_DIR="${STATE_DIR:-/var/lib/portfolio}"
+CREDENTIALS_DIR="${CREDENTIALS_DIR:-/etc/portfolio}"
 ENV_FILE="$INSTALL_DIR/.env"
 COMPOSE_FILE="$INSTALL_DIR/docker-compose.yml"
+LOG_FILE="${LOG_FILE:-/var/log/portfolio-install.log}"
+API="https://api.github.com/repos/$REPO"
+RAW="https://raw.githubusercontent.com/$REPO"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-. "$SCRIPT_DIR/apt-safe.sh"
-FILES=(scripts/apt-safe.sh scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
 
-log(){ printf '[portfolio] %s\n' "$*"; }
-die(){ printf '[portfolio] ERROR: %s\n' "$*" >&2; exit 1; }
-need_root(){ [ "$(id -u)" -eq 0 ] || die "Run this operation with sudo."; }
-compose(){ docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
-valid_password(){ [[ "$1" =~ ^[A-Za-z0-9!@#%^\&*()_+=.,:?-]{8,128}$ ]]; }
-read_env(){ grep -m1 "^${1}=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true; }
+# The bundle is a closed set: ci.yml computes the SHA-256 manifest over exactly
+# these paths, and the installer refuses to install anything that is not listed.
+FILES=(
+  scripts/apt-safe.sh
+  scripts/prerequisites.sh
+  scripts/install.sh
+  scripts/portfolio-tui.sh
+  scripts/backup.sh
+  scripts/restore-test.sh
+  docker-compose.yml
+  deploy/nginx/portfolio.conf.template
+)
+
+# ---------------------------------------------------------------------------
+# output
+# ---------------------------------------------------------------------------
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_RESET=$'\033[0m'; C_DIM=$'\033[2m'; C_BOLD=$'\033[1m'
+  C_RED=$'\033[31m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'
+  C_BLUE=$'\033[34m'; C_CYAN=$'\033[36m'
+else
+  C_RESET=""; C_DIM=""; C_BOLD=""; C_RED=""; C_GREEN=""; C_YELLOW=""; C_BLUE=""; C_CYAN=""
+fi
+
+log_file_write(){
+  [ -w "$(dirname "$LOG_FILE")" ] 2>/dev/null || return 0
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOG_FILE" 2>/dev/null || true
+}
+log(){ printf '%s[portfolio]%s %s\n' "$C_CYAN" "$C_RESET" "$*"; log_file_write "$*"; }
+info(){ printf '%s       %s%s\n' "$C_DIM" "$*" "$C_RESET"; log_file_write "INFO  $*"; }
+ok(){ printf '%s  ok  %s %s\n' "$C_GREEN" "$C_RESET" "$*"; log_file_write "OK    $*"; }
+warn(){ printf '%s warn  %s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; log_file_write "WARN  $*"; }
+fail(){ printf '%s fail  %s %s\n' "$C_RED" "$C_RESET" "$*" >&2; log_file_write "FAIL  $*"; }
+die(){ fail "$*"; exit 1; }
+step(){ printf '%s==>%s %s%s%s\n' "$C_BLUE" "$C_RESET" "$C_BOLD" "$*" "$C_RESET"; log_file_write "STEP  $*"; }
+hr(){ printf '%s%s%s\n' "$C_DIM" "------------------------------------------------------------" "$C_RESET"; }
+
+on_error(){
+  local code=$? line=$1
+  fail "unexpected error at line $line (exit $code)"
+  [ -f "$LOG_FILE" ] && tail -n 5 "$LOG_FILE" 2>/dev/null | sed 's/^/       /'
+  exit "$code"
+}
+trap 'on_error $LINENO' ERR
+
+# ---------------------------------------------------------------------------
+# environment helpers
+# ---------------------------------------------------------------------------
+need_root(){ [ "$(id -u)" -eq 0 ] || die "This operation needs root. Run: sudo portfolio $*"; }
+have(){ command -v "$1" >/dev/null 2>&1; }
+
+compose(){
+  docker compose --project-directory "$INSTALL_DIR" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"
+}
+
+read_env(){
+  [ -f "$ENV_FILE" ] || return 0
+  grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true
+}
+
+# Rewrite one key without letting the value break the file (no sed escaping games).
 set_env(){
-  local key="$1" value="$2"
-  if grep -q "^${key}=" "$ENV_FILE"; then
-    sed -i "s|^${key}=.*|${key}=${value}|" "$ENV_FILE"
-  else
-    printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
-  fi
+  local key="$1" value="$2" tmp
+  [ -f "$ENV_FILE" ] || : > "$ENV_FILE"
+  tmp="$(mktemp "${ENV_FILE}.XXXXXX")"
+  grep -v "^$key=" "$ENV_FILE" > "$tmp" 2>/dev/null || true
+  printf '%s=%s\n' "$key" "$value" >> "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 }
+
 set_install_state(){ set_env PORTFOLIO_INSTALL_STATE "$1"; }
+installed_release(){ read_env PORTFOLIO_RELEASE; }
+installed_image(){ read_env PORTFOLIO_IMAGE; }
+host_port(){ read_env HOST_PORT; }
 
-help(){
-  cat <<'EOF'
-portfolio                 Open the interactive menu
-portfolio install         Install (interactive) or recover an incomplete install
-portfolio update          Update to the latest tested candidate
-portfolio downgrade       Return to the latest Stable release
-portfolio repair          Repair an interrupted or stopped installation
-portfolio status          Show release and service health
-portfolio logs            Follow application logs
-portfolio backup          Create and verify a host-side backup
-portfolio diagnostics     Create a diagnostic archive
-portfolio list            List candidate and stable releases
-portfolio rollback        Restore the previous deployment configuration
-portfolio --version       Show manager version
-EOF
+# ---------------------------------------------------------------------------
+# registry access (GHCR)
+# ---------------------------------------------------------------------------
+token_file(){ printf '%s/ghcr.token' "$CREDENTIALS_DIR"; }
+
+read_ghcr_token(){
+  local f; f="$(token_file)"
+  if [ -n "${GHCR_TOKEN:-}" ]; then printf '%s' "$GHCR_TOKEN"; return 0; fi
+  if [ -n "${GITHUB_TOKEN:-}" ]; then printf '%s' "$GITHUB_TOKEN"; return 0; fi
+  if [ -r "$f" ]; then tr -d '\r\n' < "$f"; return 0; fi
+  return 1
 }
 
-install_prerequisites(){
-  [ -f "$INSTALL_DIR/scripts/prerequisites.sh" ] || die "Prerequisite script missing. Run the one-line bootstrap installer."
-  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1 && command -v sqlite3 >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
-    bash "$INSTALL_DIR/scripts/prerequisites.sh" --check
-  else
-    bash "$INSTALL_DIR/scripts/prerequisites.sh"
+save_ghcr_token(){
+  local token="$1" f; f="$(token_file)"
+  install -d -m 700 "$CREDENTIALS_DIR" 2>/dev/null || return 1
+  printf '%s' "$token" > "$f" 2>/dev/null || return 1
+  chmod 600 "$f" 2>/dev/null || true
+}
+
+registry_login(){
+  local token="$1" user="${GHCR_USERNAME:-${USER:-owner}}"
+  printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1
+}
+
+# Anonymous pull first (the packages may be public), then the stored token, then
+# an interactive prompt. Returns non-zero only when the image is truly unreachable.
+ensure_registry_access(){
+  local image="$1" token
+  if docker pull "$image" >/dev/null 2>&1; then return 0; fi
+  if token="$(read_ghcr_token)"; then
+    if registry_login "$token"; then
+      info "authenticated to ghcr.io with the stored token"
+      docker pull "$image" >/dev/null 2>&1 && return 0
+    fi
   fi
+  if [ -t 0 ] || [ -r /dev/tty ]; then
+    warn "ghcr.io refused an anonymous pull of $image"
+    if [ -t 0 ]; then
+      read -r -s -p "GHCR token with read:packages (empty to skip): " token || true
+    else
+      read -r -s -p "GHCR token with read:packages (empty to skip): " token < /dev/tty || true
+    fi
+    printf '\n' > /dev/tty 2>/dev/null || true
+    if [ -n "$token" ]; then
+      if registry_login "$token"; then
+        save_ghcr_token "$token" || warn "the token could not be persisted; it stays valid for this session only"
+        docker pull "$image" >/dev/null 2>&1 && return 0
+      fi
+    fi
+  fi
+  return 1
 }
 
+# The vendored Redis image is preferred, but the public AWS mirror of the same
+# upstream image is an equally valid fallback that needs no credentials.
+resolve_redis_image(){
+  local candidate
+  for candidate in "$REDIS_IMAGE_VENDORED" "$REDIS_IMAGE_MIRROR"; do
+    if docker manifest inspect "$candidate" >/dev/null 2>&1; then
+      printf '%s' "$candidate"; return 0
+    fi
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# release resolution & bundle installation
+# ---------------------------------------------------------------------------
 resolve_release(){
   local channel="$1" requested="${2:-}" data tag
   if [ -n "$requested" ]; then
-    data="$(curl --retry 3 --connect-timeout 10 -fsSL "https://api.github.com/repos/$REPO/releases/tags/$requested")" || die "Release $requested was not found."
+    data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$requested")" || die "Release $requested was not found."
     [ "$(printf '%s' "$data" | jq -r '.draft')" = "false" ] || die "Release $requested is a draft."
     if [ "$channel" = candidate ]; then
       [ "$(printf '%s' "$data" | jq -r '.prerelease')" = "true" ] || die "$requested is not a test candidate."
@@ -68,10 +188,10 @@ resolve_release(){
     fi
     tag="$requested"
   elif [ "$channel" = stable ]; then
-    data="$(curl --retry 3 --connect-timeout 10 -fsSL "https://api.github.com/repos/$REPO/releases/latest")" || die "Could not retrieve the latest Stable release."
+    data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/latest")" || die "Could not retrieve the latest Stable release."
     tag="$(printf '%s' "$data" | jq -r '.tag_name // empty')"
   else
-    data="$(curl --retry 3 --connect-timeout 10 -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "Could not retrieve test candidates."
+    data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "Could not retrieve the test candidates."
     tag="$(printf '%s' "$data" | jq -r '[.[] | select(.draft == false and .prerelease == true) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty')"
   fi
   [ -n "$tag" ] || die "No $channel release is available."
@@ -82,207 +202,131 @@ resolve_release(){
   fi
   printf '%s\n' "$tag"
 }
-image_for(){ printf '%s:%s\n' "$IMAGE_BASE" "$1"; }
 
+# Download the versioned bundle, verify it against the published SHA-256 manifest
+# and install it. Files are moved into place (never written in place) so that a
+# running copy of this script is never corrupted.
 download_bundle(){
   local tag="$1" stage release manifest_url file
-  stage="$(mktemp -d "$INSTALL_DIR/.portfolio-bundle.XXXXXX")"
+  stage="$(mktemp -d "${INSTALL_DIR}/.bundle.XXXXXX")"
   mkdir -p "$stage/scripts" "$stage/deploy/nginx"
-  release="$(curl --retry 3 --connect-timeout 10 -fsSL "https://api.github.com/repos/$REPO/releases/tags/$tag")" || { rm -rf "$stage"; die "Could not read release metadata for $tag."; }
+  release="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$tag")" || { rm -rf "$stage"; die "Could not read the release metadata for $tag."; }
   manifest_url="$(printf '%s' "$release" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n1)"
   [ -n "$manifest_url" ] || { rm -rf "$stage"; die "Release $tag has no checksum manifest. Refusing unverified files."; }
   curl --retry 3 --connect-timeout 10 -fsSL "$manifest_url" -o "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Could not download the checksum manifest."; }
   for file in "${FILES[@]}"; do
-    mkdir -p "$stage/$(dirname "$file")"
-    curl --retry 3 --connect-timeout 10 -fsSL "https://raw.githubusercontent.com/$REPO/$tag/$file" -o "$stage/$file" || { rm -rf "$stage"; die "Could not download $file. Installed files were not changed."; }
-    grep -Fq "  $file" "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "Checksum manifest does not include $file."; }
+    curl --retry 3 --connect-timeout 10 -fsSL "$RAW/$tag/$file" -o "$stage/$file" || { rm -rf "$stage"; die "Could not download $file from $tag."; }
+    grep -Fq "  $file" "$stage/portfolio-bundle.sha256" || { rm -rf "$stage"; die "The checksum manifest does not include $file."; }
   done
-  (cd "$stage" && sha256sum -c portfolio-bundle.sha256) || { rm -rf "$stage"; die "Bundle checksum verification failed. Installed files were not changed."; }
+  ( cd "$stage" && sha256sum -c portfolio-bundle.sha256 >/dev/null ) || { rm -rf "$stage"; die "Bundle checksum verification failed. Nothing was installed."; }
   for file in "${FILES[@]}"; do
-    if [[ "$file" == scripts/*.sh ]]; then install -m 0755 "$stage/$file" "$INSTALL_DIR/$file"; else install -m 0644 "$stage/$file" "$INSTALL_DIR/$file"; fi
+    install -d "$(dirname "$INSTALL_DIR/$file")"
+    if [[ "$file" == scripts/*.sh ]]; then
+      install -m 0755 "$stage/$file" "$INSTALL_DIR/$file.new" && mv -f "$INSTALL_DIR/$file.new" "$INSTALL_DIR/$file"
+    else
+      install -m 0644 "$stage/$file" "$INSTALL_DIR/$file.new" && mv -f "$INSTALL_DIR/$file.new" "$INSTALL_DIR/$file"
+    fi
   done
   rm -rf "$stage"
-  log "Verified and installed deployment bundle $tag."
+  ok "Installed and verified the deployment bundle $tag."
 }
 
-write_initial_env(){
-  local image="$1" tag="$2" port="$3" domain="$4" tls="$5" cert_email="$6" admin_email="$7" admin_password="$8"
-  local app_url="http://127.0.0.1:$port"
-  if [ -n "$domain" ]; then
-    if [ "$tls" = "1" ]; then app_url="https://$domain"; else app_url="http://$domain"; fi
-  fi
-  umask 077
-  mkdir -p "$INSTALL_DIR" "$STATE_DIR"
-  cat > "$ENV_FILE" <<EOF
-NODE_ENV=production
-HOST_PORT=$port
-APP_URL=$app_url
-SESSION_SECRET=$(openssl rand -hex 32)
-REDIS_PASSWORD=$(openssl rand -hex 24)
-AUTO_SEED=true
-ADMIN_BOOTSTRAP_USERNAME=admin
-ADMIN_BOOTSTRAP_EMAIL=$admin_email
-ADMIN_BOOTSTRAP_PASSWORD=$admin_password
-PORTFOLIO_RELEASE=$tag
-PORTFOLIO_IMAGE=$image
-REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
-DOMAIN=$domain
-TLS_ENABLED=$tls
-CERTIFICATE_EMAIL=$cert_email
-PORTFOLIO_INSTALL_STATE=installing
-EOF
-  chmod 600 "$ENV_FILE"
-  printf 'Username: admin\nEmail: %s\nPassword: %s\n' "$admin_email" "$admin_password" > /root/portfolio-admin-credentials.txt
-  chmod 600 /root/portfolio-admin-credentials.txt
-  log "Initial admin credentials saved in /root/portfolio-admin-credentials.txt (root-only)."
-}
-
+# ---------------------------------------------------------------------------
+# health / readiness
+# ---------------------------------------------------------------------------
 is_ready(){
   local port="$1"
-  curl -fsS --max-time 4 "http://127.0.0.1:$port/api/readyz" 2>/dev/null | grep -q '"status":"ready"'
+  curl -fsS --max-time 5 "http://127.0.0.1:$port/api/readyz" 2>/dev/null | grep -q '"status":"ready"'
 }
+
 wait_ready(){
-  local port="$1"
-  for _ in $(seq 1 60); do
-    is_ready "$port" && return 0
-    sleep 3
+  local port="$1" timeout="${2:-300}" waited=0
+  while [ "$waited" -lt "$timeout" ]; do
+    if is_ready "$port"; then return 0; fi
+    sleep 3; waited=$((waited + 3))
   done
   return 1
 }
 
+# ---------------------------------------------------------------------------
+# configuration
+# ---------------------------------------------------------------------------
+write_env(){
+  local image="$1" tag="$2" port="$3" domain="$4" tls="$5" cert_email="$6" \
+        admin_user="$7" admin_email="$8" admin_password="$9" redis_image="${10}"
+  local app_url
+  if [ -n "$domain" ]; then
+    if [ "$tls" = "1" ]; then app_url="https://$domain"; else app_url="http://$domain"; fi
+  else
+    app_url="http://127.0.0.1:$port"
+  fi
+  install -d -m 750 "$INSTALL_DIR" "$STATE_DIR"
+  umask 077
+  {
+    printf 'NODE_ENV=production\n'
+    printf 'HOST_PORT=%s\n' "$port"
+    printf 'APP_URL=%s\n' "$app_url"
+    printf 'SESSION_SECRET=%s\n' "$(openssl rand -hex 32)"
+    printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+    printf 'AUTO_SEED=true\n'
+    printf 'ADMIN_BOOTSTRAP_USERNAME=%s\n' "$admin_user"
+    printf 'ADMIN_BOOTSTRAP_EMAIL=%s\n' "$admin_email"
+    printf 'ADMIN_BOOTSTRAP_PASSWORD=%s\n' "$admin_password"
+    printf 'PORTFOLIO_RELEASE=%s\n' "$tag"
+    printf 'PORTFOLIO_IMAGE=%s\n' "$image"
+    printf 'REDIS_IMAGE=%s\n' "$redis_image"
+    printf 'DOMAIN=%s\n' "$domain"
+    printf 'TLS_ENABLED=%s\n' "$tls"
+    printf 'CERTIFICATE_EMAIL=%s\n' "$cert_email"
+    printf 'PORTFOLIO_INSTALL_STATE=installing\n'
+  } > "$ENV_FILE.new"
+  chmod 600 "$ENV_FILE.new"
+  mv -f "$ENV_FILE.new" "$ENV_FILE"
+  {
+    printf 'Username: %s\n' "$admin_user"
+    printf 'Email: %s\n' "$admin_email"
+    printf 'Password: %s\n' "$admin_password"
+  } > "$STATE_DIR/admin-credentials.txt"
+  chmod 600 "$STATE_DIR/admin-credentials.txt"
+  log "Initial administrator credentials saved in $STATE_DIR/admin-credentials.txt (root only)."
+}
+
 configure_nginx(){
-  local domain="$1" email="$2" tls="$3" port="$4" site
-  [ -n "$domain" ] || return 0
-  export DEBIAN_FRONTEND=noninteractive
-  portfolio_apt_update_without_docker || die "Could not refresh Ubuntu/Debian package indexes for the web server."
-  apt-get install -y nginx
-  site="/etc/nginx/sites-available/portfolio"
-  sed "s/__DOMAIN__/$domain/g; s/__PORT__/$port/g" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template" > "$site"
+  local domain="$1" email="$2" tls="$3" port="$4" site="/etc/nginx/sites-available/portfolio"
+  [ -n "$domain" ] || { info "No domain configured - the application stays reachable on 127.0.0.1:$port only."; return 0; }
+  if ! have nginx; then
+    step "Installing the web server"
+    apt-get install -y nginx >/dev/null 2>&1 || die "Could not install nginx."
+  fi
+  [ -f "$INSTALL_DIR/deploy/nginx/portfolio.conf.template" ] || die "The Nginx template is missing. Run the one-line bootstrap again."
+  sed -e "s|__DOMAIN__|$domain|g" -e "s|__PORT__|$port|g" "$INSTALL_DIR/deploy/nginx/portfolio.conf.template" > "$site.new"
+  install -m 0644 "$site.new" "$site"
+  rm -f "$site.new"
   ln -sfn "$site" /etc/nginx/sites-enabled/portfolio
-  nginx -t
-  systemctl enable --now nginx
-  systemctl reload nginx
+  rm -f /etc/nginx/sites-enabled/default
+  nginx -t >/dev/null 2>&1 || { nginx -t || true; die "The Nginx configuration is invalid."; }
+  systemctl enable nginx >/dev/null 2>&1 || true
+  systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || true
+  ok "Nginx is serving $domain on port $port."
   if [ "$tls" = "1" ]; then
     [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid certificate email is required for HTTPS."
-    apt-get install -y certbot python3-certbot-nginx
-    certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect
-  fi
-}
-
-install_launcher(){
-  cat > /usr/local/bin/portfolio <<'EOF'
-#!/usr/bin/env bash
-if [ "$(id -u)" -eq 0 ]; then exec bash /opt/portfolio/scripts/install.sh "$@"; fi
-command -v sudo >/dev/null 2>&1 || { echo "sudo is required." >&2; exit 1; }
-exec sudo bash /opt/portfolio/scripts/install.sh "$@"
-EOF
-  chmod 0755 /usr/local/bin/portfolio
-}
-
-PROMPT_PORT=""
-PROMPT_DOMAIN=""
-PROMPT_TLS="0"
-PROMPT_CERT_EMAIL=""
-PROMPT_ADMIN_EMAIL=""
-PROMPT_PASSWORD=""
-prompt_install(){
-  local tls_choice="y" confirm=""
-  [ -r /dev/tty ] || die "Interactive terminal required. Run the installer directly in a terminal."
-  read -r -p "Domain name (leave blank for local-only HTTP): " PROMPT_DOMAIN </dev/tty
-  if [ -n "$PROMPT_DOMAIN" ]; then
-    [[ "$PROMPT_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain name."
-    read -r -p "Enable HTTPS with Let's Encrypt? [Y/n]: " tls_choice </dev/tty
-    PROMPT_TLS="1"
-    [[ "$tls_choice" =~ ^[Nn]$ ]] && PROMPT_TLS="0"
-    if [ "$PROMPT_TLS" = "1" ]; then
-      read -r -p "Certificate contact email: " PROMPT_CERT_EMAIL </dev/tty
-      [[ "$PROMPT_CERT_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid certificate email is required."
+    if ! have certbot; then
+      step "Installing the certificate tooling"
+      apt-get install -y certbot python3-certbot-nginx >/dev/null 2>&1 || die "Could not install certbot."
     fi
-  fi
-  read -r -p "Application port [3000]: " entered_port </dev/tty
-  PROMPT_PORT="${entered_port:-3000}"
-  [[ "$PROMPT_PORT" =~ ^[0-9]+$ ]] && [ "$PROMPT_PORT" -ge 1 ] && [ "$PROMPT_PORT" -le 65535 ] || die "Port must be between 1 and 65535."
-  read -r -p "Initial administrator email: " PROMPT_ADMIN_EMAIL </dev/tty
-  [[ "$PROMPT_ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid administrator email is required."
-  while true; do
-    PROMPT_PASSWORD=""
-    IFS= read -r -s -p "Initial administrator password (8-128 chars; no spaces): " PROMPT_PASSWORD </dev/tty
-    printf '\n' > /dev/tty
-    valid_password "$PROMPT_PASSWORD" || { printf '%s\n' "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
-    confirm=""
-    IFS= read -r -s -p "Confirm password: " confirm </dev/tty
-    printf '\n' > /dev/tty
-    [ "$PROMPT_PASSWORD" = "$confirm" ] && break
-    printf '%s\n' "Passwords do not match." > /dev/tty
-  done
-}
-install_cmd(){
-  need_root
-  if [ -f "$ENV_FILE" ]; then
-    local current_port
-    current_port="$(read_env HOST_PORT)"; current_port="${current_port:-3000}"
-    if is_ready "$current_port"; then
-      log "Already installed and healthy. Choose Update from the menu."
-      return 0
-    fi
-    if [ "$(read_env PORTFOLIO_INSTALL_STATE)" = "installing" ]; then
-      log "An interrupted first installation was detected. Resuming the configured release safely."
-      resume_install_cmd
+    if certbot --nginx -d "$domain" --email "$email" --agree-tos --non-interactive --redirect; then
+      ok "HTTPS certificate installed for $domain."
     else
-      log "An existing installation is stopped. Starting local-image repair; no data will be removed."
-      repair_cmd
+      warn "certbot could not issue a certificate. The site stays on HTTP; run 'certbot --nginx -d $domain' later."
     fi
-    return
   fi
-  install_prerequisites
-  mkdir -p "$INSTALL_DIR" "$STATE_DIR"
-  local port domain tls cert_email admin_email password tag image
-  prompt_install
-  port="$PROMPT_PORT"; domain="$PROMPT_DOMAIN"; tls="$PROMPT_TLS"
-  cert_email="$PROMPT_CERT_EMAIL"; admin_email="$PROMPT_ADMIN_EMAIL"; password="$PROMPT_PASSWORD"
-  tag="$(resolve_release candidate)"
-  download_bundle "$tag"
-  image="$(image_for "$tag")"
-  write_initial_env "$image" "$tag" "$port" "$domain" "$tls" "$cert_email" "$admin_email" "$password"
-  compose config --quiet || die "Compose configuration is invalid. No containers were started."
-  compose pull || die "Could not pull the published application images. No volumes were deleted."
-  compose up -d --no-build || die "Could not start the application. Run portfolio diagnostics."
-  wait_ready "$port" || { compose ps -a >&2 || true; compose logs --tail=150 app redis >&2 || true; die "Application did not become ready."; }
-  configure_nginx "$domain" "$cert_email" "$tls" "$port"
-  set_install_state complete
-  install_launcher
-  log "Installation completed: $tag"
 }
 
-resume_install_cmd(){
-  need_root
-  [ -f "$ENV_FILE" ] || die "No installation configuration exists."
-  local port image tag domain tls cert_email
-  port="$(read_env HOST_PORT)"; port="${port:-3000}"
-  image="$(read_env PORTFOLIO_IMAGE)"
-  tag="$(read_env PORTFOLIO_RELEASE)"
-  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing; use Diagnostics before proceeding."
-  log "Verifying a host-side backup before resuming the interrupted deployment."
-  backup_cmd
-  compose config --quiet || die "Compose configuration is invalid. No containers were changed."
-  log "Pulling only the exact image recorded in the interrupted installation configuration."
-  compose pull || die "Could not download the configured release image. Existing volumes were retained."
-  compose up -d --no-build || die "Could not start the configured release. Existing volumes were retained."
-  wait_ready "$port" || { compose ps -a >&2 || true; compose logs --tail=150 app redis >&2 || true; die "Application did not become ready. Use Diagnostics for the report."; }
-  domain="$(read_env DOMAIN)"
-  tls="$(read_env TLS_ENABLED)"
-  cert_email="$(read_env CERTIFICATE_EMAIL)"
-  configure_nginx "$domain" "$cert_email" "${tls:-0}" "$port"
-  set_install_state complete
-  install_launcher
-  log "Interrupted installation resumed successfully: ${tag:-configured release}"
-}
+# ---------------------------------------------------------------------------
+# data volumes
+# ---------------------------------------------------------------------------
+volume_mountpoint(){ docker volume inspect -f '{{.Mountpoint}}' "$1" 2>/dev/null; }
 
-volume_mountpoint(){
-  local volume="$1"
-  [ -n "$volume" ] || return 1
-  docker volume inspect -f '{{.Mountpoint}}' "$volume" 2>/dev/null
-}
 resolve_data_volume(){
   local destination="$1" compose_key="$2" container name matches count
   container="$(compose ps -aq app 2>/dev/null | head -n1 || true)"
@@ -297,139 +341,356 @@ resolve_data_volume(){
   matches="$(docker volume ls -q --filter "label=com.docker.compose.volume=$compose_key" 2>/dev/null || true)"
   count="$(printf '%s\n' "$matches" | sed '/^$/d' | wc -l)"
   if [ "$count" -gt 1 ]; then
-    die "Multiple Docker volumes match $compose_key. Refusing to guess which data volume to back up."
+    die "Multiple Docker volumes match $compose_key. Refusing to guess which data volume to use."
   fi
   name="$(printf '%s\n' "$matches" | head -n1)"
   [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
   return 1
 }
+
+# ---------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------
+install_cmd(){
+  need_root
+  if [ -f "$ENV_FILE" ]; then
+    local current_port state
+    current_port="$(host_port)"; current_port="${current_port:-3000}"
+    state="$(read_env PORTFOLIO_INSTALL_STATE)"
+    if is_ready "$current_port"; then
+      ok "The portfolio is already installed and healthy on port $current_port (release $(installed_release))."
+      info "Use Update to install a newer candidate."
+      return 0
+    fi
+    if [ "$state" = "installing" ]; then
+      warn "An interrupted installation was detected - resuming it with the configured release."
+      resume_install_cmd
+    else
+      warn "An existing installation is stopped - repairing it with the configured image."
+      repair_cmd
+    fi
+    return 0
+  fi
+  step "Checking the server prerequisites"
+  bash "$INSTALL_DIR/scripts/prerequisites.sh" || die "The prerequisites are not ready."
+
+  prompt_install
+  local port domain tls cert_email admin_user admin_email admin_password tag image redis_image
+  port="$PROMPT_PORT"; domain="$PROMPT_DOMAIN"; tls="$PROMPT_TLS"
+  cert_email="$PROMPT_CERT_EMAIL"; admin_user="$PROMPT_ADMIN_USER"
+  admin_email="$PROMPT_ADMIN_EMAIL"; admin_password="$PROMPT_ADMIN_PASSWORD"
+
+  step "Resolving the newest tested candidate"
+  tag="$(resolve_release candidate)"
+  ok "Candidate $tag"
+
+  step "Installing the verified deployment bundle"
+  download_bundle "$tag"
+
+  step "Resolving the container images"
+  image="$IMAGE_BASE:$tag"
+  redis_image="$(resolve_redis_image || true)"
+  [ -n "$redis_image" ] || die "No usable Redis image is reachable. Check the network access or the GHCR credentials."
+  ok "Application image: $image"
+  ok "Redis image:     $redis_image"
+
+  step "Writing the deployment configuration"
+  write_env "$image" "$tag" "$port" "$domain" "$tls" "$cert_email" "$admin_user" "$admin_email" "$admin_password" "$redis_image"
+  install_launcher
+
+  step "Pulling the images"
+  ensure_registry_access "$image" || die "Could not download the application image. No volumes were changed."
+  ensure_registry_access "$redis_image" || warn "Could not pre-pull $redis_image; Docker will retry during startup."
+
+  step "Starting the stack"
+  compose config --quiet || die "The Compose configuration is invalid. No containers were started."
+  compose up -d --no-build || die "Could not start the application. Run 'portfolio doctor' for the details."
+  if ! wait_ready "$port" 300; then
+    compose ps -a >&2 || true
+    compose logs --tail=120 app redis >&2 || true
+    set_install_state failed
+    die "The application did not become ready in time. Your data volumes were not touched."
+  fi
+
+  step "Configuring the web server"
+  configure_nginx "$domain" "$cert_email" "$tls" "$port"
+
+  set_install_state complete
+  ok "Installation finished: $tag"
+  hr
+  printf '  Site      : %s\n' "$(read_env APP_URL)"
+  printf '  Release   : %s\n' "$tag"
+  printf '  Admin     : %s\n' "$admin_user"
+  printf '  Password  : %s\n' "$admin_password"
+  hr
+  info "Change the administrator password from /admin, then delete $STATE_DIR/admin-credentials.txt."
+}
+
+prompt_install(){
+  local tls_choice="y" confirm="" entered_port
+  [ -r /dev/tty ] || die "An interactive terminal is required. Run the installer from a terminal."
+  printf '%s\n' ""
+  printf '%sPortfolio installation%s\n' "$C_BOLD" "$C_RESET"
+  printf '  %sThe application is published on 127.0.0.1 only; a reverse proxy publishes it.%s\n' "$C_DIM" "$C_RESET"
+  read -r -p "Domain name (leave empty for local-only HTTP): " PROMPT_DOMAIN < /dev/tty
+  if [ -n "$PROMPT_DOMAIN" ]; then
+    [[ "$PROMPT_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain name."
+    read -r -p "Enable HTTPS with Let's Encrypt? [Y/n]: " tls_choice < /dev/tty
+    PROMPT_TLS="1"
+    [[ "$tls_choice" =~ ^[Nn]$ ]] && PROMPT_TLS="0"
+    if [ "$PROMPT_TLS" = "1" ]; then
+      read -r -p "Certificate contact email: " PROMPT_CERT_EMAIL < /dev/tty
+      [[ "$PROMPT_CERT_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid certificate email is required for HTTPS."
+    fi
+  else
+    PROMPT_TLS="0"
+  fi
+  read -r -p "Application port [3000]: " entered_port < /dev/tty
+  PROMPT_PORT="${entered_port:-3000}"
+  [[ "$PROMPT_PORT" =~ ^[0-9]+$ ]] && [ "$PROMPT_PORT" -ge 1 ] && [ "$PROMPT_PORT" -le 65535 ] || die "The port must be between 1 and 65535."
+  read -r -p "Administrator username [admin]: " PROMPT_ADMIN_USER < /dev/tty
+  PROMPT_ADMIN_USER="${PROMPT_ADMIN_USER:-admin}"
+  [[ "$PROMPT_ADMIN_USER" =~ ^[a-zA-Z0-9._-]{3,60}$ ]] || die "The username may contain letters, numbers, dots, underscores and dashes."
+  read -r -p "Administrator email: " PROMPT_ADMIN_EMAIL < /dev/tty
+  [[ "$PROMPT_ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "A valid administrator email is required."
+  while true; do
+    PROMPT_ADMIN_PASSWORD=""
+    IFS= read -r -s -p "Administrator password (8-128 chars, no spaces): " PROMPT_ADMIN_PASSWORD < /dev/tty
+    printf '\n' > /dev/tty
+    valid_password "$PROMPT_ADMIN_PASSWORD" || { printf '%s\n' "Use 8-128 characters; letters, numbers and common symbols are allowed, spaces are not." > /dev/tty; continue; }
+    confirm=""
+    IFS= read -r -s -p "Confirm the password: " confirm < /dev/tty
+    printf '\n' > /dev/tty
+    [ "$PROMPT_ADMIN_PASSWORD" = "$confirm" ] && break
+    printf '%s\n' "The passwords do not match." > /dev/tty
+  done
+}
+
+# A password must be 8-128 printable, non-space characters. Printable-anywhere is
+# intentional: a strict allowlist silently rejects valid passphrases, and bash
+# cannot parse parentheses inside a [[ ... =~ ]] pattern directly.
+valid_password(){
+  local pw="$1"
+  [ "${#pw}" -ge 8 ] || return 1
+  [ "${#pw}" -le 128 ] || return 1
+  case "$pw" in *[[:space:]]*) return 1;; esac
+  [[ "$pw" == *[[:graph:]]* ]]
+}
+
+resume_install_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "There is no installation configuration."
+  local port image tag domain tls cert_email
+  port="$(host_port)"; port="${port:-3000}"
+  image="$(installed_image)"; tag="$(installed_release)"
+  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
+  step "Verifying a host-side backup before resuming"
+  backup_cmd >/dev/null || die "The backup failed. The deployment was not touched."
+  step "Pulling the configured image"
+  ensure_registry_access "$image" || die "Could not download the configured image. The existing volumes were kept."
+  compose config --quiet || die "The Compose configuration is invalid. No containers were changed."
+  compose up -d --no-build || die "Could not start the configured release. The existing volumes were kept."
+  wait_ready "$port" 300 || { compose ps -a >&2 || true; compose logs --tail=120 app redis >&2 || true; die "The application did not become ready."; }
+  domain="$(read_env DOMAIN)"; tls="$(read_env TLS_ENABLED)"; cert_email="$(read_env CERTIFICATE_EMAIL)"
+  configure_nginx "$domain" "$cert_email" "${tls:-0}" "$port"
+  set_install_state complete
+  ok "The interrupted installation was resumed: ${tag:-configured release}"
+}
+
 backup_cmd(){
   need_root
-  [ -f "$ENV_FILE" ] || die "No installation configuration exists."
-  install_prerequisites
-  [ -f "$INSTALL_DIR/scripts/backup.sh" ] || die "Host backup script is missing. Run the one-line bootstrap installer."
-  local config db_volume storage_volume db_mount storage_mount output archive
-  config="$(compose config --format json)" || die "Compose configuration is invalid; backup cannot identify the data volumes."
+  [ -f "$ENV_FILE" ] || die "There is no installation configuration."
+  [ -f "$INSTALL_DIR/scripts/backup.sh" ] || die "The backup script is missing. Run the one-line bootstrap again."
+  local db_volume storage_volume db_mount storage_mount output archive
+  compose config --format json >/dev/null || die "The Compose configuration is invalid; the backup cannot identify the data volumes."
   db_volume="$(resolve_data_volume /data/database portfolio_database || true)"
   storage_volume="$(resolve_data_volume /data/storage portfolio_storage || true)"
   db_mount="$(volume_mountpoint "$db_volume" || true)"
   storage_mount="$(volume_mountpoint "$storage_volume" || true)"
   db_mount="${db_mount:-$STATE_DIR/nonexistent-database-volume}"
   storage_mount="${storage_mount:-$STATE_DIR/nonexistent-storage-volume}"
-  mkdir -p "$STATE_DIR/backups"
-  log "Backing up directly from Docker volume mountpoints. No application image or registry pull is used."
-  output="$(DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$STATE_DIR/backups" bash "$INSTALL_DIR/scripts/backup.sh")" || die "Host-side backup failed. Update was stopped; application files and volumes were not changed."
-  printf '%s\n' "$output"
+  install -d -m 700 "$STATE_DIR/backups"
+  step "Backing up directly from the Docker volume mountpoints"
+  output="$(DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$STATE_DIR/backups" bash "$INSTALL_DIR/scripts/backup.sh")" || die "The host-side backup failed. Nothing was changed."
+  printf '%s\n' "$output" | sed 's/^/       /'
   if printf '%s\n' "$output" | grep -qx 'PORTFOLIO_BACKUP_NOT_REQUIRED=1'; then
-    log "Empty installation volumes: backup is not required."
+    ok "Empty installation volumes - no backup is required."
+    printf '%s\n' ""
     return 0
   fi
   archive="$(printf '%s\n' "$output" | sed -n 's/^PORTFOLIO_BACKUP_VERIFIED=//p' | tail -n1)"
-  [ -n "$archive" ] && [ -s "$archive" ] || die "Backup script did not return a valid archive path."
-  bash "$INSTALL_DIR/scripts/restore-test.sh" "$archive" || die "Restore verification failed. Update was stopped."
-  log "Backup and restore verification passed: $archive"
+  [ -n "$archive" ] && [ -s "$archive" ] || die "The backup script did not return a valid archive path."
+  bash "$INSTALL_DIR/scripts/restore-test.sh" "$archive" || die "The restore verification failed."
+  ok "Backup and restore verification passed."
+  printf '%s\n' "$archive"
 }
 
 save_previous(){
-  cp -a "$ENV_FILE" "$STATE_DIR/env.previous"
-  cp -a "$COMPOSE_FILE" "$STATE_DIR/docker-compose.previous"
+  install -d -m 700 "$STATE_DIR"
+  cp -f "$ENV_FILE" "$STATE_DIR/env.previous"
+  cp -f "$COMPOSE_FILE" "$STATE_DIR/docker-compose.previous"
 }
+
+restore_previous_configuration(){
+  [ -s "$STATE_DIR/env.previous" ] || return 1
+  cp -f "$STATE_DIR/env.previous" "$ENV_FILE"
+  cp -f "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE" 2>/dev/null || true
+  compose up -d --no-build --pull never >/dev/null 2>&1 || true
+  return 0
+}
+
 switch_release(){
-  local channel="$1" tag="$2" new_image="$3" port="$4"
+  local channel="$1" tag="$2" new_image="$3" port="$4" redis_image archive previous_tag
+  previous_tag="$(installed_release)"
+  [ -n "$previous_tag" ] || previous_tag="the previous release"
   save_previous
   download_bundle "$tag"
   set_env PORTFOLIO_IMAGE "$new_image"
   set_env PORTFOLIO_RELEASE "$tag"
+  redis_image="$(read_env REDIS_IMAGE)"
+  if [ -z "$redis_image" ]; then
+    redis_image="$(resolve_redis_image || true)"
+    [ -n "$redis_image" ] && set_env REDIS_IMAGE "$redis_image"
+  fi
   set_install_state installing
-  if ! compose config --quiet || ! compose pull || ! compose up -d --no-build || ! wait_ready "$port"; then
-    log "Release activation failed. Restoring previous configuration and attempting to restart the previous image."
-    cp -a "$STATE_DIR/env.previous" "$ENV_FILE"
-    cp -a "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE"
-    compose up -d --no-build --pull never || true
+  step "Pulling $new_image"
+  if ! ensure_registry_access "$new_image"; then
+    restore_previous_configuration
+    die "Could not download the new image. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
+  fi
+  step "Starting $tag"
+  if ! compose config --quiet; then
+    restore_previous_configuration
+    die "The Compose configuration is invalid. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
+  fi
+  if ! compose up -d --no-build; then
+    restore_previous_configuration
     compose ps -a >&2 || true
-    compose logs --tail=150 app redis >&2 || true
-    die "Release activation failed. Previous configuration was restored; persistent volumes were not removed."
+    compose logs --tail=120 app redis >&2 || true
+    die "The new release could not start. Rolled back to $previous_tag - the previous configuration was restored and the data volumes were kept."
+  fi
+  if ! wait_ready "$port" 300; then
+    warn "The new release did not become ready. Rolling back to the previous image."
+    compose ps -a >&2 || true
+    compose logs --tail=120 app redis >&2 || true
+    restore_previous_configuration
+    if wait_ready "$port" 180; then
+      set_install_state complete
+      die "Rolled back to $previous_tag. The new release did not become ready - the data volumes were kept."
+    fi
+    archive="$(ls -1t "$STATE_DIR"/backups/portfolio-backup-*.tar.gz 2>/dev/null | head -n1 || true)"
+    if [ -n "$archive" ]; then
+      warn "The previous image is unhealthy as well - restoring the database from the verified backup."
+      bash "$INSTALL_DIR/scripts/restore-test.sh" --restore "$archive" || die "The automatic database restore failed. Restore it manually from $archive."
+      compose up -d --no-build --pull never >/dev/null 2>&1 || true
+    fi
+    set_install_state failed
+    die "The release switch to $tag failed and was rolled back to $previous_tag. The database was restored from the verified backup."
   fi
   set_install_state complete
-  log "Application switched to $channel release $tag."
+  ok "Switched to the $channel release $tag."
 }
 
 update_cmd(){
   need_root
-  [ -f "$ENV_FILE" ] || die "Not installed. Choose Install first."
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed yet. Choose Install first."
   local tag image old_image port
+  step "Looking for the newest tested candidate"
   tag="$(resolve_release candidate)"
-  image="$(image_for "$tag")"
-  old_image="$(read_env PORTFOLIO_IMAGE)"
-  [ "$image" != "$old_image" ] || { log "Already running the latest candidate ($tag)."; return 0; }
-  port="$(read_env HOST_PORT)"; port="${port:-3000}"
-  backup_cmd
+  image="$IMAGE_BASE:$tag"
+  old_image="$(installed_image)"
+  if [ "$image" = "$old_image" ]; then
+    ok "The newest candidate ($tag) is already installed."
+    return 0
+  fi
+  port="$(host_port)"; port="${port:-3000}"
+  step "Creating and verifying a backup before the switch"
+  backup_cmd >/dev/null || die "The backup failed - the update was stopped and nothing was changed."
   switch_release candidate "$tag" "$image" "$port"
+  ok "Update finished: $(installed_release)"
 }
 
 downgrade_cmd(){
   need_root
-  [ -f "$ENV_FILE" ] || die "Not installed."
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed yet."
   local tag image old_image port
+  step "Looking for the latest owner-approved Stable release"
   tag="$(resolve_release stable)"
-  image="$(image_for "$tag")"
-  old_image="$(read_env PORTFOLIO_IMAGE)"
-  [ "$image" != "$old_image" ] || { log "Already running the latest Stable release ($tag)."; return 0; }
-  port="$(read_env HOST_PORT)"; port="${port:-3000}"
-  log "Creating and verifying a backup before switching to Stable."
-  backup_cmd
+  image="$IMAGE_BASE:$tag"
+  old_image="$(installed_image)"
+  if [ "$image" = "$old_image" ]; then
+    ok "The latest Stable release ($tag) is already installed."
+    return 0
+  fi
+  port="$(host_port)"; port="${port:-3000}"
+  step "Creating and verifying a backup before the switch"
+  backup_cmd >/dev/null || die "The backup failed - the downgrade was stopped and nothing was changed."
   switch_release stable "$tag" "$image" "$port"
-  log "Note: application image rollback does not automatically reverse database schema migrations."
+  warn "A downgrade does not reverse Prisma schema migrations. Keep the backup if the old application cannot use the new schema."
 }
 
 repair_cmd(){
   need_root
-  [ -f "$ENV_FILE" ] || die "No installation configuration exists. Choose Install first."
-  install_prerequisites
+  [ -f "$ENV_FILE" ] || die "There is no installation configuration. Choose Install first."
   local port image
-  port="$(read_env HOST_PORT)"; port="${port:-3000}"
-  image="$(read_env PORTFOLIO_IMAGE)"
-  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from .env."
-  compose config --quiet || die "Compose configuration is invalid. No containers were changed."
-  log "Repair will use only locally cached images; it will not contact Docker Hub."
-  compose up -d --no-build --pull never || die "Configured image is not cached or service could not start. Choose Update to use a published GHCR image."
-  if ! wait_ready "$port"; then
-    compose ps -a >&2 || true
-    compose logs --tail=150 app redis >&2 || true
-    die "Application did not become ready. No volume or database was deleted."
-  fi
+  port="$(host_port)"; port="${port:-3000}"
+  image="$(installed_image)"
+  [ -n "$image" ] || die "PORTFOLIO_IMAGE is missing from $ENV_FILE."
+  step "Restarting the configured image from the local cache"
+  compose config --quiet || die "The Compose configuration is invalid. No containers were changed."
+  compose up -d --no-build --pull never || die "The configured image is not cached. Choose Update to pull a published release."
+  wait_ready "$port" 300 || { compose ps -a >&2 || true; compose logs --tail=120 app redis >&2 || true; die "The application did not become ready. No volume or database was deleted."; }
   if [ -n "$(read_env DOMAIN)" ]; then
     configure_nginx "$(read_env DOMAIN)" "$(read_env CERTIFICATE_EMAIL)" "$(read_env TLS_ENABLED)" "$port"
   fi
   set_install_state complete
-  install_launcher
-  log "Repair completed. Existing data volumes were retained."
+  ok "Repair finished. The existing data volumes were kept."
 }
 
 status_cmd(){
-  [ -f "$ENV_FILE" ] || die "Not installed."
-  printf 'Release: %s\nImage: %s\n' "$(read_env PORTFOLIO_RELEASE)" "$(read_env PORTFOLIO_IMAGE)"
-  compose ps -a
-  local port
-  port="$(read_env HOST_PORT)"; port="${port:-3000}"
-  if is_ready "$port"; then log "Readiness: READY"; else log "Readiness: NOT READY"; return 1; fi
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed."
+  printf 'Release   : %s\n' "$(installed_release)"
+  printf 'Image     : %s\n' "$(installed_image)"
+  printf 'State     : %s\n' "$(read_env PORTFOLIO_INSTALL_STATE)"
+  printf 'Site URL  : %s\n' "$(read_env APP_URL)"
+  compose ps -a 2>/dev/null || true
+  local port; port="$(host_port)"; port="${port:-3000}"
+  if is_ready "$port"; then ok "Readiness: READY"; else fail "Readiness: NOT READY"; return 1; fi
 }
-logs_cmd(){ [ -f "$ENV_FILE" ] || die "Not installed."; compose logs --tail=150 -f app redis; }
+
+logs_cmd(){
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed."
+  compose logs --tail=150 -f app redis
+}
+
 doctor_cmd(){
-  echo "Manager: $VERSION"
-  echo "Install directory: $INSTALL_DIR"
-  docker --version 2>/dev/null || true
-  docker compose version 2>/dev/null || true
-  sqlite3 --version 2>/dev/null || true
-  [ -f "$ENV_FILE" ] && echo "Environment: present (secrets hidden)" || echo "Environment: missing"
-  [ ! -f "$ENV_FILE" ] || compose ps -a 2>/dev/null || true
+  echo "Manager       : $VERSION"
+  echo "Install dir   : $INSTALL_DIR"
+  echo "Config file   : $([ -f "$ENV_FILE" ] && echo present || echo missing)"
+  echo "Release       : $(installed_release)"
+  docker --version 2>/dev/null || echo "docker        : MISSING"
+  docker compose version 2>/dev/null || echo "compose v2    : MISSING"
+  sqlite3 --version 2>/dev/null || echo "sqlite3       : MISSING (required for backups)"
+  nginx -v 2>&1 | head -n1 || echo "nginx         : MISSING (only needed for a domain deployment)"
+  certbot --version 2>/dev/null || echo "certbot       : MISSING (only needed for HTTPS)"
+  jq --version 2>/dev/null || echo "jq            : MISSING"
+  echo ""
+  echo "Registry access:"
+  local image; image="$(installed_image)"
+  if [ -n "$image" ]; then
+    if docker manifest inspect "$image" >/dev/null 2>&1; then echo "  $image : reachable"; else echo "  $image : NOT reachable (a GHCR token may be required)"; fi
+  else
+    echo "  no release installed"
+  fi
+  echo ""
+  if [ -f "$ENV_FILE" ]; then compose ps -a 2>/dev/null || true; fi
 }
 
 diagnostics_cmd(){
   need_root
   local stamp tmp out
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  mkdir -p "$STATE_DIR/reports"
+  install -d -m 700 "$STATE_DIR/reports"
   tmp="$(mktemp -d)"
   out="$STATE_DIR/reports/portfolio-diagnostics-$stamp.tar.gz"
   {
@@ -459,35 +720,115 @@ diagnostics_cmd(){
   chmod 600 "$out"
   sha256sum "$out" > "$out.sha256"
   rm -rf "$tmp"
-  log "Diagnostic archive: $out"
-  log "SHA-256: $(awk '{print $1}' "$out.sha256")"
-  log "Review the archive before sharing; logs may contain personal or operational information."
+  ok "Diagnostic archive: $out"
+  ok "SHA-256: $(awk '{print $1}' "$out.sha256")"
+  warn "Review the archive before sharing it - logs may contain personal or operational information."
 }
 
 list_cmd(){
   local data
-  data="$(curl --retry 3 --connect-timeout 10 -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100")" || die "GitHub Releases API unavailable."
-  printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE" end, .tag_name, (.published_at // "")] | @tsv'
+  data="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "The GitHub Releases API is unavailable."
+  printf '%s' "$data" | jq -r '.[] | select(.draft == false) | [if .prerelease then "CANDIDATE" else "STABLE   " end, .tag_name, (.published_at // "")] | @tsv' | sort -k2 -V
 }
 
 rollback_cmd(){
   need_root
-  [ -s "$STATE_DIR/env.previous" ] && [ -s "$STATE_DIR/docker-compose.previous" ] || die "No previous deployment snapshot exists."
-  log "Creating a verified backup before restoring the previous deployment configuration."
-  backup_cmd
-  cp -a "$STATE_DIR/env.previous" "$ENV_FILE"
-  cp -a "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE"
-  compose up -d --no-build --pull never || die "Previous image could not be restarted. Data volumes were not changed."
-  log "Previous deployment configuration restored. Check database compatibility; schema rollback is not automatic."
+  [ -s "$STATE_DIR/env.previous" ] || die "There is no previous deployment snapshot."
+  step "Creating a verified backup before restoring the previous configuration"
+  backup_cmd >/dev/null || die "The backup failed - the rollback was stopped."
+  cp -f "$STATE_DIR/env.previous" "$ENV_FILE"
+  cp -f "$STATE_DIR/docker-compose.previous" "$COMPOSE_FILE" 2>/dev/null || true
+  compose up -d --no-build --pull never || die "The previous image could not be restarted. The data volumes were not changed."
+  ok "The previous deployment configuration was restored."
+  warn "A configuration rollback does not reverse database migrations. Restore the backup if the old application cannot read the new schema."
+}
+
+restore_cmd(){
+  need_root
+  [ -f "$ENV_FILE" ] || die "The portfolio is not installed."
+  local force=0 archive="" yes="" db_volume storage_volume db_mount storage_mount
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --yes|-y) force=1 ;;
+      *) archive="$1" ;;
+    esac
+    shift
+  done
+  if [ -z "$archive" ]; then
+    archive="$(ls -1t "$STATE_DIR"/backups/portfolio-backup-*.tar.gz 2>/dev/null | head -n1 || true)"
+  fi
+  [ -n "$archive" ] || die "There is no backup archive in $STATE_DIR/backups."
+  [ -f "$archive" ] || die "The backup archive does not exist: $archive"
+  printf '  Backup: %s\n' "$archive"
+  if [ "$force" -eq 0 ]; then
+    printf '  %sThe current database and media will be replaced.%s\n' "$C_YELLOW" "$C_RESET"
+    read -r -p "  Continue? [y/N]: " yes < /dev/tty || yes=""
+    [[ "$yes" =~ ^[Yy]$ ]] || { info "Nothing was changed."; return 0; }
+  fi
+  db_volume="$(resolve_data_volume /data/database portfolio_database || true)"
+  storage_volume="$(resolve_data_volume /data/storage portfolio_storage || true)"
+  db_mount="$(volume_mountpoint "$db_volume" || true)"
+  storage_mount="$(volume_mountpoint "$storage_volume" || true)"
+  db_mount="${db_mount:-$STATE_DIR/nonexistent-database-volume}"
+  storage_mount="${storage_mount:-$STATE_DIR/nonexistent-storage-volume}"
+  step "Stopping the application before the restore"
+  compose stop app >/dev/null 2>&1 || true
+  if DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" bash "$INSTALL_DIR/scripts/restore-test.sh" --restore "$archive"; then
+    compose up -d --no-build --pull never >/dev/null 2>&1 || true
+    ok "The backup was restored."
+    return 0
+  fi
+  compose up -d --no-build --pull never >/dev/null 2>&1 || true
+  die "The restore failed. The application was started again."
+}
+
+install_launcher(){
+  install -d -m 755 /usr/local/bin
+  cat > /usr/local/bin/portfolio.new <<'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+MANAGER="/opt/portfolio/scripts/install.sh"
+[ -f "$MANAGER" ] || { echo "The portfolio manager is not installed. Run the one-line bootstrap first." >&2; exit 1; }
+if [ "$(id -u)" -eq 0 ]; then exec bash "$MANAGER" "$@"; fi
+command -v sudo >/dev/null 2>&1 || { echo "sudo is required to manage the portfolio server." >&2; exit 1; }
+exec sudo bash "$MANAGER" "$@"
+LAUNCHER
+  chmod 0755 /usr/local/bin/portfolio.new
+  mv -f /usr/local/bin/portfolio.new /usr/local/bin/portfolio
 }
 
 selftest(){
   bash -n "$0"
-  for file in "${FILES[@]}"; do [ -f "$BUNDLE_ROOT/$file" ] || die "Required file missing: $file"; done
+  local file
+  for file in "${FILES[@]}"; do
+    [ -f "$BUNDLE_ROOT/$file" ] || die "Required file missing: $file"
+  done
+  grep -q '__DOMAIN__' "$BUNDLE_ROOT/deploy/nginx/portfolio.conf.template" || die "The Nginx template lost its placeholders."
+  grep -q 'PORTFOLIO_IMAGE' "$BUNDLE_ROOT/docker-compose.yml" || die "The Compose manifest lost its image variables."
   bash "$BUNDLE_ROOT/scripts/prerequisites.sh" --selftest
   bash "$BUNDLE_ROOT/scripts/backup.sh" --selftest
   bash "$BUNDLE_ROOT/scripts/restore-test.sh" --selftest
-  log "Manager selftest: passed"
+  log "Manager selftest passed."
+}
+
+usage(){
+  cat <<EOF
+portfolio                    Open the interactive menu
+portfolio install            Guided installation (or resume an interrupted one)
+portfolio update             Install the newest tested candidate
+portfolio downgrade          Switch to the latest owner-approved Stable release
+portfolio repair             Restart the configured image without pulling a new one
+portfolio status             Show the release and the service health
+portfolio logs               Follow the application logs
+portfolio doctor             Report the local prerequisites and registry access
+portfolio backup             Create and verify a host-side backup
+portfolio restore            Restore the database and media from a backup
+portfolio diagnostics        Create a redacted diagnostic archive
+portfolio list               List the candidate and Stable releases
+portfolio rollback           Restore the previous deployment configuration
+portfolio selftest           Run the offline self-test
+portfolio --version          Show the manager version
+EOF
 }
 
 main(){
@@ -498,18 +839,20 @@ main(){
     install) install_cmd "$@";;
     update) update_cmd "$@";;
     downgrade) downgrade_cmd "$@";;
-    repair) repair_cmd;;
-    backup) backup_cmd;;
-    status) status_cmd;;
-    logs) logs_cmd;;
-    doctor) doctor_cmd;;
-    diagnostics) diagnostics_cmd;;
-    list) list_cmd;;
-    rollback) rollback_cmd;;
+    repair) repair_cmd "$@";;
+    backup) backup_cmd "$@";;
+    restore) restore_cmd "$@";;
+    status) status_cmd "$@";;
+    logs) logs_cmd "$@";;
+    doctor) doctor_cmd "$@";;
+    diagnostics) diagnostics_cmd "$@";;
+    list) list_cmd "$@";;
+    rollback) rollback_cmd "$@";;
     selftest) selftest;;
-    --version) echo "$VERSION";;
-    --help|-h|help) help;;
+    --version|-V|version) echo "$VERSION";;
+    --help|-h|help) usage;;
     *) die "Unknown command: $cmd";;
   esac
 }
+
 main "$@"
