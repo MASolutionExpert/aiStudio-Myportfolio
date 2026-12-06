@@ -18,7 +18,11 @@ set -Eeuo pipefail
 REPO="MASolutionExpert/aiStudio-Myportfolio"
 API="https://api.github.com/repos/$REPO"
 RAW="https://raw.githubusercontent.com/$REPO"
-INSTALL_DIR="/opt/portfolio"
+FEED="https://github.com/$REPO/releases.atom"
+# An optional token lifts the 60 requests per hour limit of the anonymous API.
+GITHUB_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+INSTALL_DIR="${INSTALL_DIR:-/opt/portfolio}"
+BIN_DIR="${BIN_DIR:-/usr/local/bin}"
 CHANNEL="candidate"
 REQUESTED=""
 COMMAND="menu"
@@ -26,6 +30,28 @@ COMMAND="menu"
 FILES=(scripts/apt-safe.sh scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template)
 
 step(){ printf '\n\033[1;36m[portfolio]\033[0m %s\n' "$*"; }
+
+# The anonymous GitHub API is limited to 60 requests per hour and IP. A token
+# lifts that limit and the release atom feed - which is not rate limited - is
+# the fallback.
+api_get(){
+  local url="$1"
+  if [ -n "$GITHUB_TOKEN" ]; then
+    curl --retry 3 --connect-timeout 10 -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$url"
+  else
+    curl --retry 3 --connect-timeout 10 -fsSL "$url"
+  fi
+}
+feed_tags(){
+  curl --retry 3 --connect-timeout 10 -fsSL "$FEED" 2>/dev/null | grep -o 'Repository/[0-9]*/v[^<]*' | sed 's|.*/||'
+}
+
+# The newest Stable release without the API: GitHub redirects /releases/latest to
+# the newest non prerelease release.
+latest_stable_tag(){
+  curl --retry 3 --connect-timeout 10 -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed 's|.*/||'
+}
+
 info(){ printf '       %s\n' "$*"; }
 die(){ printf '\033[31m[portfolio] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -36,7 +62,7 @@ for arg in "$@"; do
     --command=*) COMMAND="${arg#*=}" ;;
     --no-menu) COMMAND="none" ;;
     --help|-h)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) die "Unknown option: $arg" ;;
   esac
@@ -71,23 +97,30 @@ step "Finding the release to install"
 if [ -n "$REQUESTED" ]; then
   TAG="$REQUESTED"
 else
-  RELEASES="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases?per_page=100")" || die "The GitHub Releases API is unavailable."
+  RELEASES="$(api_get "$API/releases?per_page=100" || true)"
   if [ "$CHANNEL" = "stable" ]; then
-    TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(.published_at) | last | .tag_name // empty')"
+    TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.draft == false and .prerelease == false) | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))] | sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)"
+    [ -n "$TAG" ] || TAG="$(feed_tags | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+$' | head -n1 || true)"
+    [ -n "$TAG" ] || TAG="$(latest_stable_tag || true)"
   else
-    TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.draft == false and .prerelease == true) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty')"
+    TAG="$(printf '%s' "$RELEASES" | jq -r '[.[] | select(.draft == false and .prerelease == true) | select(.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][0-9]+$")) | select(any(.assets[]?; .name == "portfolio-bundle.sha256"))] | sort_by(.published_at) | last | .tag_name // empty' 2>/dev/null || true)"
+    [ -n "$TAG" ] || TAG="$(feed_tags | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][0-9]+$' | head -n1 || true)"
   fi
-  [ -n "$TAG" ] || die "No $CHANNEL release is available yet. Wait for the build pipeline to finish."
+  [ -n "$TAG" ] || die "No $CHANNEL release is available yet. Check the network or set GITHUB_TOKEN."
 fi
+
 info "Release: $TAG"
 
 # ---------------------------------------------------------------------------
 step "Downloading and verifying the release bundle"
 mkdir -p "$STAGE/scripts" "$STAGE/deploy/nginx"
-RELEASE="$(curl --retry 3 --connect-timeout 10 -fsSL "$API/releases/tags/$TAG")" || die "Could not read the metadata of $TAG."
-MANIFEST_URL="$(printf '%s' "$RELEASE" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' | head -n1)"
-[ -n "$MANIFEST_URL" ] || die "Release $TAG has no checksum manifest. Refusing an unverified installation."
-curl --retry 3 --connect-timeout 10 -fsSL "$MANIFEST_URL" -o "$STAGE/portfolio-bundle.sha256" || die "Could not download the checksum manifest."
+RELEASE="$(api_get "$API/releases/tags/$TAG" || true)"
+MANIFEST_URL="$(printf '%s' "$RELEASE" | jq -r '.assets[]? | select(.name == "portfolio-bundle.sha256") | .browser_download_url' 2>/dev/null | head -n1 || true)"
+# The asset URL of a published release is deterministic, so the manifest is still
+# reachable when the API is rate limited.
+[ -n "$MANIFEST_URL" ] || MANIFEST_URL="https://github.com/$REPO/releases/download/$TAG/portfolio-bundle.sha256"
+curl --retry 3 --connect-timeout 10 -fsSL "$MANIFEST_URL" -o "$STAGE/portfolio-bundle.sha256" || die "Could not download the checksum manifest of $TAG."
+
 for file in "${FILES[@]}"; do
   curl --retry 3 --connect-timeout 10 -fsSL "$RAW/$TAG/$file" -o "$STAGE/$file" || die "Could not download $file from $TAG."
   grep -Fq "  $file" "$STAGE/portfolio-bundle.sha256" || die "The checksum manifest does not include $file."
@@ -109,18 +142,18 @@ for file in "${FILES[@]}"; do
     install -m 0644 "$STAGE/$file" "$INSTALL_DIR/$file.new" && mv -f "$INSTALL_DIR/$file.new" "$INSTALL_DIR/$file"
   fi
 done
-install -d -m 0755 /usr/local/bin
-cat > /usr/local/bin/portfolio.new <<'LAUNCHER'
+install -d -m 0755 "$BIN_DIR"
+cat > "$BIN_DIR/portfolio.new" <<LAUNCHER
 #!/usr/bin/env bash
 set -euo pipefail
-MANAGER="/opt/portfolio/scripts/install.sh"
-[ -f "$MANAGER" ] || { echo "The portfolio manager is not installed. Run the one-line bootstrap first." >&2; exit 1; }
-if [ "$(id -u)" -eq 0 ]; then exec bash "$MANAGER" "$@"; fi
+MANAGER="$INSTALL_DIR/scripts/install.sh"
+[ -f "\$MANAGER" ] || { echo "The portfolio manager is not installed. Run the one-line bootstrap first." >&2; exit 1; }
+if [ "\$(id -u)" -eq 0 ]; then exec bash "\$MANAGER" "\$@"; fi
 command -v sudo >/dev/null 2>&1 || { echo "sudo is required to manage the portfolio server." >&2; exit 1; }
-exec sudo bash "$MANAGER" "$@"
+exec sudo bash "\$MANAGER" "\$@"
 LAUNCHER
-chmod 0755 /usr/local/bin/portfolio.new
-mv -f /usr/local/bin/portfolio.new /usr/local/bin/portfolio
+chmod 0755 "$BIN_DIR/portfolio.new"
+mv -f "$BIN_DIR/portfolio.new" "$BIN_DIR/portfolio"
 info "Management scripts installed in $INSTALL_DIR, command: portfolio"
 
 rm -rf "$STAGE"; trap - EXIT
