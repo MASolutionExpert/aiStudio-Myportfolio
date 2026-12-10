@@ -42,7 +42,9 @@ portfolio/
 ```
 
 The pack is self-contained: the server needs no Node installation, no npm and
-no compiler. `node/` is the runtime for the exact target architecture.
+no compiler. Everything that only exists for the build (the webpack cache, the
+SWC binary, the musl variants of the native libraries) is removed again, so the
+download is about 180 MB instead of 340 MB. `node/` is the runtime for the exact target architecture.
 
 ## 3. Server layout
 

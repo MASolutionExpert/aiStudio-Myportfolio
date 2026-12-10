@@ -236,6 +236,19 @@ DATABASE_URL="file:/tmp/portfolio-build-placeholder.sqlite" npm run build
 log "Reducing node_modules to production dependencies only"
 npm ci --omit=dev --no-audit --no-fund
 
+# The pack is downloaded by small servers, so everything that only exists for
+# the build is removed again. All of this was verified by unpacking the pack,
+# running bin/portfolio-start.sh and probing /api/healthz and /api/readyz.
+log "Removing the build-only artifacts from the pack"
+# The webpack cache is a build artefact (hundreds of megabytes).
+rm -rf "$APP_DIR/.next/cache"
+rm -rf "$APP_DIR/node_modules/.cache"
+# The SWC binary compiles the sources; at runtime next start only loads the
+# compiled output, so no compiler is shipped to the server.
+rm -rf "$APP_DIR"/node_modules/@next/swc-*
+# sharp ships a musl build that a glibc server never loads.
+rm -rf "$APP_DIR"/node_modules/@img/sharp-libvips-linuxmusl-*
+
 log "Regenerating the Prisma client for the production tree"
 npx prisma generate
 

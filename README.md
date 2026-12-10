@@ -32,8 +32,9 @@ The repository contains:
 ## 2. Server requirements
 
 * A Linux VPS with **systemd** as PID 1 — Ubuntu 22.04/24.04 or Debian 12/13, on `x86_64` or `arm64`.
-* **512 MB RAM and 1 GB disk minimum**; **2 GB disk recommended** (the runtime pack, the SQLite
-  database and the uploaded media share the same volume).
+* **512 MB RAM and 4 GB disk minimum**; **10 GB disk recommended** (the runtime pack is about
+  180 MB to download and unpacks to about 700 MB, an update keeps two releases side by side, and
+  the SQLite database and the uploaded media share the same volume).
 * A **domain name** with an **A record** pointing at the server IP.
 * **Ports 80 and 443 open** in the firewall (and in the cloud provider security group) —
   port 80 is needed for the HTTP-01 challenge and the redirect, port 443 for the site itself.

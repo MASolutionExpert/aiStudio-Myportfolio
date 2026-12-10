@@ -151,6 +151,11 @@ The pack contains `portfolio/VERSION`, `portfolio/ARCH`, `portfolio/node/` (the
 Node.js runtime), `portfolio/app/` (the built application with its production
 dependencies) and `portfolio/bin/portfolio-start.sh`.
 
+The download is about 180 MB and unpacks to about 700 MB. Everything that is
+only needed while building (the webpack cache, the SWC compiler, the musl
+variants of the native libraries) is removed from the pack - the server never
+compiles anything.
+
 ### 4.7 Write the configuration
 
 `/etc/portfolio/portfolio.env` (mode 640, owned by `root:portfolio`):
