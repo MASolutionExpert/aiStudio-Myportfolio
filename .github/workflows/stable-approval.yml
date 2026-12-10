@@ -1,5 +1,9 @@
 name: Stable approval — promote exact tested candidate
 
+# The owner approves a candidate with a dedicated commit that adds
+# .release-approval.json. The promotion never rebuilds anything: the approved
+# candidate's runtime packs are re-uploaded under the stable tag names.
+
 on:
   push:
     branches: [main]
@@ -8,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 concurrency:
   group: portfolio-stable-promotion
@@ -21,18 +24,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
     steps:
       - name: Checkout approval commit
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Validate owner approval and candidate
         id: candidate
         env:
@@ -53,7 +50,28 @@ jobs:
           echo "candidate=$CANDIDATE" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-      - name: Promote the exact candidate image (no build)
+
+      - name: Download the approved candidate assets
+        env:
+          CANDIDATE: ${{ steps.candidate.outputs.candidate }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          ASSET_DIR="$RUNNER_TEMP/portfolio-stable-assets"
+          rm -rf "$ASSET_DIR"
+          mkdir -p "$ASSET_DIR"
+          gh release download "$CANDIDATE" --dir "$ASSET_DIR" --pattern 'portfolio-server-*.tar.gz*'
+          gh release download "$CANDIDATE" --dir "$ASSET_DIR" --pattern 'install.sh' \
+            || { echo "::error::The approved candidate $CANDIDATE has no installer asset."; exit 1; }
+          for arch in linux-x64 linux-arm64; do
+            pack="portfolio-server-${CANDIDATE}-${arch}.tar.gz"
+            test -s "$ASSET_DIR/$pack" || { echo "::error::Missing asset $pack"; exit 1; }
+            test -s "$ASSET_DIR/$pack.sha256" || { echo "::error::Missing asset $pack.sha256"; exit 1; }
+            ( cd "$ASSET_DIR" && sha256sum -c "$pack.sha256" )
+          done
+          test -s "$ASSET_DIR/install.sh"
+
+      - name: Publish the stable release from the approved candidate assets (no rebuild)
         env:
           CANDIDATE: ${{ steps.candidate.outputs.candidate }}
           VERSION: ${{ steps.candidate.outputs.version }}
@@ -62,30 +80,49 @@ jobs:
         run: |
           set -euo pipefail
           gh auth setup-git
-          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          SOURCE="ghcr.io/${SLUG}:${CANDIDATE}"
-          docker pull "$SOURCE"
-          docker tag "$SOURCE" "ghcr.io/${SLUG}:${VERSION}"
-          docker push "ghcr.io/${SLUG}:${VERSION}"
-          docker tag "$SOURCE" "ghcr.io/${SLUG}:stable"
-          docker push "ghcr.io/${SLUG}:stable"
-          docker tag "$SOURCE" "ghcr.io/${SLUG}:latest"
-          docker push "ghcr.io/${SLUG}:latest"
-          git tag -a "$VERSION" "$SHA" -m "Stable release $VERSION"
-          git push origin "$VERSION"
+          # The runner has no git identity: the release tag needs one.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Tags are immutable: reuse an existing tag only when it already
+          # points at the approved commit.
+          REMOTE_SHA="$(git ls-remote origin "refs/tags/$VERSION^{}" | cut -f1)"
+          if [ -z "$REMOTE_SHA" ]; then
+            REMOTE_SHA="$(git ls-remote origin "refs/tags/$VERSION" | cut -f1)"
+          fi
+          if [ -n "$REMOTE_SHA" ]; then
+            echo "Tag $VERSION already exists at $REMOTE_SHA"
+            [ "$REMOTE_SHA" = "$SHA" ] || { echo "::error::Tag $VERSION points at $REMOTE_SHA, not at the approved commit $SHA"; exit 1; }
+          else
+            git tag -a "$VERSION" "$SHA" -m "Stable release $VERSION"
+            git push origin "$VERSION"
+          fi
           ASSET_DIR="$RUNNER_TEMP/portfolio-stable-assets"
-          mkdir -p "$ASSET_DIR"
-          gh release download "$CANDIDATE" --pattern portfolio-bundle.sha256 --dir "$ASSET_DIR"
-          test -s "$ASSET_DIR/portfolio-bundle.sha256"
-          NOTES="$(mktemp)"
+          STAGE="$RUNNER_TEMP/portfolio-stable-publish"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          # gh needs a git repository in the working directory and it needs the
+          # assets as real paths, so the release is published from the checkout.
+          cd "$GITHUB_WORKSPACE"
+          assets=()
+          for arch in linux-x64 linux-arm64; do
+            # Same bytes, stable name: the approved pack is never rebuilt.
+            cp "$ASSET_DIR/portfolio-server-${CANDIDATE}-${arch}.tar.gz" "$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz"
+            ( cd "$STAGE" && sha256sum "portfolio-server-${VERSION}-${arch}.tar.gz" > "portfolio-server-${VERSION}-${arch}.tar.gz.sha256" )
+            assets+=("$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz" "$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz.sha256")
+          done
+          cp "$ASSET_DIR/install.sh" "$STAGE/install.sh"
+          assets+=("$STAGE/install.sh")
+          notes="$(mktemp)"
           {
             echo "## Stable release $VERSION"
             echo
             echo "- Approved candidate: $CANDIDATE"
             echo "- Exact tested commit: $SHA"
-            echo "- Promoted image: ghcr.io/${SLUG}:${VERSION}"
-            echo "- Promotion reused the candidate image; no rebuild was performed."
-          } > "$NOTES"
-          gh release create "$VERSION" "$ASSET_DIR/portfolio-bundle.sha256" --target "$SHA" --title "$VERSION" --notes-file "$NOTES" --latest
-          rm -f "$NOTES"
-          rm -rf "$ASSET_DIR"
+            echo "- Runtime packs: portfolio-server-${VERSION}-linux-x64.tar.gz, portfolio-server-${VERSION}-linux-arm64.tar.gz"
+            echo "- SHA-256 manifests: portfolio-server-${VERSION}-linux-x64.tar.gz.sha256, portfolio-server-${VERSION}-linux-arm64.tar.gz.sha256"
+            echo "- Installer: install.sh"
+            echo "- Promotion reused the candidate packs byte for byte; no rebuild was performed."
+          } > "$notes"
+          gh release create "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$VERSION" --notes-file "$notes" --latest
+          rm -f "$notes"
+          rm -rf "$ASSET_DIR" "$STAGE"

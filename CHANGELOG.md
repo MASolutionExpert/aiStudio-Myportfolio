@@ -4,6 +4,45 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] — 2026-12-10
+
+The deployment stack was rebuilt from the root. Docker, Compose, the container registry, the
+interactive terminal menu and the eight-file release bundle are gone. The server now runs the
+application as a plain systemd service from a prebuilt runtime pack that CI publishes as a GitHub
+Release. A 512 MB VPS is enough, and the only host dependency is GitHub Releases.
+
+### Added
+- `install.sh` (repository root) — the one command bootstrap. It downloads the deployment CLI and
+  hands over to it. `--version`, `--help` and `selftest` work offline.
+- `scripts/portfolio.sh` — the deployment CLI: `install`, `update`, `status`, `logs`, `backup`,
+  `restore`, `doctor`, `uninstall`, `version`, `selftest`. It writes the systemd unit, the nginx
+  site and `/etc/portfolio/portfolio.env`, waits for `/api/readyz` and rolls an update back when
+  the new release does not become healthy.
+- `scripts/build-pack.sh` — the CI pack builder. It stages the application, its production
+  dependencies, a pinned Node.js 22 runtime and the start script into one tarball per
+  architecture and writes the SHA-256 manifest that travels with the release.
+- `docs/ARCHITECTURE.md`, `docs/INSTALL.md`, `docs/OPERATIONS.md` — the deployment model, the
+  complete step by step installation guide (including the migration from the old Docker
+  deployment) and the day two runbook.
+
+### Changed
+- Every push to `main` publishes a numbered candidate (`vX.Y.Z-rc.N`) that carries one runtime
+  pack per architecture (`portfolio-server-<tag>-linux-x64.tar.gz` and
+  `portfolio-server-<tag>-linux-arm64.tar.gz`) with their SHA-256 manifests. Only an explicit
+  owner approval promotes a candidate to the stable release, and it reuses the same packs.
+- `AGENTS.md` — the deployment contract was rewritten for the runtime pack model: no Docker on
+  the server, no build on the server, data outside the release, the health contract and the
+  release discipline.
+- `src/core/config/index.ts` — `HOST` and `DOMAIN` are validated like every other environment
+  variable.
+
+### Removed
+- `Dockerfile`, `.dockerignore`, `docker-compose.yml` and `deploy/`.
+- `scripts/install.sh`, `scripts/portfolio-tui.sh`, `scripts/apt-safe.sh`,
+  `scripts/prerequisites.sh`, `scripts/backup.sh`, `scripts/restore-test.sh`,
+  `scripts/docker-entrypoint.sh`, `scripts/bootstrap.sh`, `scripts/check-readme.sh` and
+  `scripts/release-notes.sh`.
+
 ## [0.5.3] — 2026-12-06
 
 Rebuilt the deployment package around one verifiable installer bundle and a CI-driven release
