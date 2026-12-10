@@ -132,18 +132,21 @@ jobs:
           TAG: ${{ needs.candidate-version.outputs.tag }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/packs"
+          # The release command needs a git repository in the working directory,
+          # so it runs in the checkout while the assets stay in the temp dir.
+          cd "$GITHUB_WORKSPACE"
           assets=()
           for arch in linux-x64 linux-arm64; do
-            pack="portfolio-server-${TAG}-${arch}.tar.gz"
+            name="portfolio-server-${TAG}-${arch}.tar.gz"
+            pack="$RUNNER_TEMP/packs/$name"
             test -s "$pack"
             test -s "$pack.sha256"
-            sha256sum -c "$pack.sha256"
+            ( cd "$RUNNER_TEMP/packs" && sha256sum -c "$name.sha256" )
             assets+=("$pack" "$pack.sha256")
           done
-          cp "$GITHUB_WORKSPACE/install.sh" ./install.sh
-          test -s ./install.sh
-          assets+=("install.sh")
+          cp "$GITHUB_WORKSPACE/install.sh" "$RUNNER_TEMP/packs/install.sh"
+          test -s "$RUNNER_TEMP/packs/install.sh"
+          assets+=("$RUNNER_TEMP/packs/install.sh")
           notes="$(mktemp)"
           {
             echo "## Test candidate $TAG"
@@ -158,12 +161,12 @@ jobs:
           } > "$notes"
           created=0
           for attempt in 1 2 3 4; do
-            if gh release create "$TAG" "${assets[@]}" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$notes" --prerelease; then
+            if gh release create "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$notes" --prerelease; then
               created=1
               break
             fi
             # A release may have been created even if the CLI lost the response.
-            if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               created=1
               break
             fi
