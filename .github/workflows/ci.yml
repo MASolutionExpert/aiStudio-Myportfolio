@@ -1,5 +1,9 @@
 name: CI — Quality, Candidate Releases & Stable Promotion
 
+# Every push to main produces a numbered candidate release that carries the
+# runtime packs (one per architecture) plus the installer. Nothing is built on
+# the server: the packs are the only artifact a deployment downloads.
+
 on:
   push:
     branches: [main]
@@ -7,7 +11,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 concurrency:
   group: portfolio-${{ github.ref }}
@@ -16,134 +19,156 @@ concurrency:
 
 jobs:
   quality:
-    name: Quality gate
+    name: Quality gate (x64)
     uses: ./.github/workflows/_quality.yml
     with:
       db_label: release
+      runner: ubuntu-latest
 
-  candidate:
-    name: Publish numbered test candidate
-    permissions:
-      contents: write
-      packages: write
+  quality-arm:
+    name: Quality gate (arm64)
+    uses: ./.github/workflows/_quality.yml
+    with:
+      db_label: release-arm
+      runner: ubuntu-24.04-arm
+
+  candidate-version:
+    name: Compute the next candidate tag
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
     runs-on: ubuntu-latest
-    needs: quality
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Calculate next candidate version
         id: version
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
-          BASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || echo v0.5.2)"
-          [[ "$BASE" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::Latest stable tag is invalid: $BASE"; exit 1; }
-          PREFIX="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3]+1))-rc."
+          # The version in package.json is the single source of truth for the
+          # release line: 0.6.0 -> candidates v0.6.0-rc.N and stable v0.6.0.
+          BASE="v$(jq -r '.version' package.json)"
+          [[ "$BASE" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::The version in package.json is invalid: $BASE"; exit 1; }
+          PREFIX="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}-rc."
           RELEASES="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
-          MAX="$(printf '%s' "$RELEASES" | jq -r --arg p "$PREFIX" '[.[] | select(.prerelease == true) | .tag_name | select(startswith($p)) | ltrimstr($p) | tonumber] | max // 0')"
-          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          MAX="$(printf '%s' "$RELEASES" | jq -r --arg p "$PREFIX" '[.[] | select(.prerelease == true) | .tag_name | select(startswith($p)) | ltrimstr($p) | select(test("^[0-9]+$")) | tonumber] | max // 0')"
           NEXT=$((MAX+1))
-          # A previous run may have pushed its immutable image but failed before creating
-          # the GitHub Release. Never reuse that image tag; advance until both are unused.
+          # A previous run may have failed before its release was created. A
+          # number is never reused: skip every tag that already exists as a
+          # release or as a git tag.
           while true; do
             TAG="${PREFIX}${NEXT}"
             if gh release view "$TAG" >/dev/null 2>&1; then NEXT=$((NEXT+1)); continue; fi
-            if docker buildx imagetools inspect "ghcr.io/${SLUG}:${TAG}" >/dev/null 2>&1; then NEXT=$((NEXT+1)); continue; fi
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then NEXT=$((NEXT+1)); continue; fi
             break
           done
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - name: Build and publish immutable candidate image
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          SLUG="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          IMAGE="ghcr.io/${SLUG}:${TAG}"
-          docker buildx build --push --tag "$IMAGE" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
-          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-      - name: Smoke-test host-side backup against real Compose volumes
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y sqlite3
-          docker pull "$IMAGE"
-          mkdir -p "$RUNNER_TEMP/portfolio-backup-host"
-          cat > "$RUNNER_TEMP/portfolio-compose.env" <<EOF
-          PORTFOLIO_IMAGE=$IMAGE
-          REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
-          HOST_PORT=43000
-          APP_URL=http://127.0.0.1:43000
-          SESSION_SECRET=ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD=ci-placeholder-redis-password
-          AUTO_SEED=false
-          EOF
-          dc=(docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" -f "$GITHUB_WORKSPACE/docker-compose.yml")
-          "${dc[@]}" run --rm --no-deps --pull never --entrypoint /bin/bash app -lc './node_modules/.bin/prisma migrate deploy'
-          config="$("${dc[@]}" config --format json)"
-          db_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_database.name')"
-          storage_volume="$(printf '%s' "$config" | jq -r '.volumes.portfolio_storage.name')"
-          db_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$db_volume")"
-          storage_mount="$(docker volume inspect -f '{{.Mountpoint}}' "$storage_volume")"
-          sudo mkdir -p "$storage_mount/images"
-          printf 'compose-volume-fixture\\n' | sudo tee "$storage_mount/images/fixture.txt" >/dev/null
-          sudo env DB_PATH="$db_mount/portfolio.sqlite" STORAGE_PATH="$storage_mount" BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-host" bash scripts/backup.sh
-          ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-host" -maxdepth 1 -type f -name 'portfolio-backup-*.tar.gz' | head -n 1)"
-          test -n "$ARCHIVE"
-          sudo bash scripts/restore-test.sh "$ARCHIVE"
-          sudo bash -c 'cd "$1" && sha256sum -c "$2"' _ "$RUNNER_TEMP/portfolio-backup-host" "$(basename "$ARCHIVE").sha256"
+          echo "Next candidate tag: $TAG"
 
-      - name: Clean up Compose backup smoke-test volumes
-        if: always()
+  build-pack:
+    name: Build runtime pack (${{ matrix.arch }})
+    needs: [quality, quality-arm, candidate-version]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x64
+            runner: ubuntu-latest
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build the runtime pack
+        env:
+          TAG: ${{ needs.candidate-version.outputs.tag }}
         run: |
-          if [ -f "$RUNNER_TEMP/portfolio-compose.env" ]; then
-            docker compose --project-directory "$GITHUB_WORKSPACE" --env-file "$RUNNER_TEMP/portfolio-compose.env" down -v --remove-orphans || true
-          fi
+          set -euo pipefail
+          bash scripts/build-pack.sh --version "$TAG" --arch "${{ matrix.arch }}" --out "$RUNNER_TEMP/packs"
+
+      - name: Upload the runtime pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packs/portfolio-server-${{ needs.candidate-version.outputs.tag }}-${{ matrix.arch }}.tar.gz*
+          if-no-files-found: error
+
+  publish-candidate:
+    name: Publish numbered test candidate
+    needs: [build-pack, candidate-version]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the runtime packs
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/packs
+          merge-multiple: true
 
       - name: Publish retained numbered candidate
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.candidate-version.outputs.tag }}
         run: |
           set -euo pipefail
-          NOTES="$(mktemp)"
-          BUNDLE_MANIFEST="$RUNNER_TEMP/portfolio-bundle.sha256"
-          sha256sum scripts/apt-safe.sh scripts/prerequisites.sh scripts/install.sh scripts/portfolio-tui.sh scripts/backup.sh scripts/restore-test.sh docker-compose.yml deploy/nginx/portfolio.conf.template > "$BUNDLE_MANIFEST"
-          sha256sum -c "$BUNDLE_MANIFEST"
+          cd "$RUNNER_TEMP/packs"
+          assets=()
+          for arch in linux-x64 linux-arm64; do
+            pack="portfolio-server-${TAG}-${arch}.tar.gz"
+            test -s "$pack"
+            test -s "$pack.sha256"
+            sha256sum -c "$pack.sha256"
+            assets+=("$pack" "$pack.sha256")
+          done
+          cp "$GITHUB_WORKSPACE/install.sh" ./install.sh
+          test -s ./install.sh
+          assets+=("install.sh")
+          notes="$(mktemp)"
           {
             echo "## Test candidate $TAG"
             echo
             echo "- Exact commit: $GITHUB_SHA"
-            echo "- Immutable image: $IMAGE"
-            echo "- Quality gate: passed"
-            echo "- Installer bundle: SHA-256 manifest attached"
+            echo "- Runtime packs: portfolio-server-${TAG}-linux-x64.tar.gz, portfolio-server-${TAG}-linux-arm64.tar.gz"
+            echo "- SHA-256 manifests: portfolio-server-${TAG}-linux-x64.tar.gz.sha256, portfolio-server-${TAG}-linux-arm64.tar.gz.sha256"
+            echo "- Installer: install.sh"
+            echo "- Quality gate: passed (typecheck, lint, vitest, production build, shell and installer contract)"
             echo
             echo "This is a test candidate. It is not Stable until explicitly approved."
-          } > "$NOTES"
-          CREATED=0
+          } > "$notes"
+          created=0
           for attempt in 1 2 3 4; do
-            if gh release create "$TAG" "$BUNDLE_MANIFEST" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES" --prerelease; then
-              CREATED=1
+            if gh release create "$TAG" "${assets[@]}" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$notes" --prerelease; then
+              created=1
               break
             fi
             # A release may have been created even if the CLI lost the response.
             if gh release view "$TAG" >/dev/null 2>&1; then
-              CREATED=1
+              created=1
               break
             fi
             echo "::warning::Release creation attempt $attempt failed; retrying after a short delay."
             sleep $((attempt * 15))
           done
-          rm -f "$NOTES" "$BUNDLE_MANIFEST"
-          [ "$CREATED" -eq 1 ] || { echo "::error::Could not publish candidate release $TAG after retries."; exit 1; }
-
+          rm -f "$notes"
+          [ "$created" -eq 1 ] || { echo "::error::Could not publish candidate release $TAG after retries."; exit 1; }
