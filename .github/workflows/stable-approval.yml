@@ -100,15 +100,18 @@ jobs:
           STAGE="$RUNNER_TEMP/portfolio-stable-publish"
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
+          # gh needs a git repository in the working directory and it needs the
+          # assets as real paths, so the release is published from the checkout.
+          cd "$GITHUB_WORKSPACE"
           assets=()
           for arch in linux-x64 linux-arm64; do
             # Same bytes, stable name: the approved pack is never rebuilt.
             cp "$ASSET_DIR/portfolio-server-${CANDIDATE}-${arch}.tar.gz" "$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz"
             ( cd "$STAGE" && sha256sum "portfolio-server-${VERSION}-${arch}.tar.gz" > "portfolio-server-${VERSION}-${arch}.tar.gz.sha256" )
-            assets+=("portfolio-server-${VERSION}-${arch}.tar.gz" "portfolio-server-${VERSION}-${arch}.tar.gz.sha256")
+            assets+=("$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz" "$STAGE/portfolio-server-${VERSION}-${arch}.tar.gz.sha256")
           done
           cp "$ASSET_DIR/install.sh" "$STAGE/install.sh"
-          assets+=("install.sh")
+          assets+=("$STAGE/install.sh")
           notes="$(mktemp)"
           {
             echo "## Stable release $VERSION"
@@ -120,6 +123,6 @@ jobs:
             echo "- Installer: install.sh"
             echo "- Promotion reused the candidate packs byte for byte; no rebuild was performed."
           } > "$notes"
-          gh release create "$VERSION" "${assets[@]}" --target "$SHA" --title "$VERSION" --notes-file "$notes" --latest
+          gh release create "$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$VERSION" --notes-file "$notes" --latest
           rm -f "$notes"
           rm -rf "$ASSET_DIR" "$STAGE"
