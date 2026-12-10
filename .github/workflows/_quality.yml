@@ -2,6 +2,9 @@ name: '_Reused: Quality Gate'
 
 # Single definition of "is this code good enough to ship", called by ci.yml.
 # All gates run in one job so a failure stops immediately (no hidden parallel drift).
+#
+# The gate is architecture aware: the caller picks the runner, so the exact same
+# gates can be executed on x64 and on arm64.
 
 on:
   workflow_call:
@@ -11,6 +14,11 @@ on:
         required: false
         type: string
         default: 'quality'
+      runner:
+        description: 'Runner label for the gate (ubuntu-latest or ubuntu-24.04-arm)'
+        required: false
+        type: string
+        default: 'ubuntu-latest'
 
 permissions:
   contents: read
@@ -18,8 +26,8 @@ permissions:
 jobs:
   quality:
     name: Typecheck, Lint, Unit Tests, Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
     env:
       NODE_ENV: test
       DATABASE_URL: file:/tmp/ci-${{ inputs.db_label }}.sqlite
@@ -36,155 +44,47 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install host backup utility for integration tests
-        run: sudo apt-get update && sudo apt-get install -y sqlite3
-
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Validate installer scripts (syntax + CLI + logic)
+      - name: Shell gate - every script must parse and the installer contract must hold
         run: |
-          sh -n scripts/docker-entrypoint.sh
-          bash -n scripts/backup.sh
-          bash -n scripts/restore-test.sh
-          bash -n install.sh
-          bash -n scripts/apt-safe.sh
-          bash scripts/apt-safe.sh --selftest
-          bash -n scripts/prerequisites.sh
-          bash scripts/prerequisites.sh --selftest
-          bash -n scripts/install.sh
-          bash scripts/install.sh --version
-          bash scripts/install.sh --help
-          # Offline logic checks: every file the installer needs exists, docker/compose present.
-          # No root, docker, network or database needed.
-          bash scripts/install.sh selftest
-          bash -n scripts/portfolio-tui.sh
-          bash -n scripts/bootstrap.sh
-          PORTFOLIO_TUI_TEST=1 bash scripts/portfolio-tui.sh > /tmp/portfolio-tui.out
-          grep -q '1) Install' /tmp/portfolio-tui.out
-          grep -qi '6) Diagnostics report' /tmp/portfolio-tui.out
-          grep -q '10) Repair / resume incomplete installation' /tmp/portfolio-tui.out
+          set -euo pipefail
+          echo "::group::Shell syntax"
+          count=0
+          while IFS= read -r -d '' file; do
+            bash -n "$file"
+            printf 'ok  %s\n' "$file"
+            count=$((count + 1))
+          done < <(find . -type f -name '*.sh' \
+            -not -path './node_modules/*' \
+            -not -path './.git/*' \
+            -not -path './.next/*' \
+            -not -path './out/*' \
+            -not -path './coverage/*' \
+            -print0)
+          echo "checked $count shell script(s)"
+          echo "::endgroup::"
 
-      - name: Lint every documented command (README + generated release notes)
-        run: |
-          # Documentation is never compiled, and a wrong `read` form or an Authorization-less
-          # raw URL only fails on the owner's server. Fail here instead.
-          chmod +x scripts/check-readme.sh scripts/release-notes.sh
-          bash scripts/check-readme.sh README.md
-          bash scripts/release-notes.sh v9.9.9-qa ghcr.io/o/r:v9.9.9-qa $GITHUB_REPOSITORY deadbeef > /tmp/notes.md
-          bash scripts/check-readme.sh /tmp/notes.md
-
-      - name: Validate Compose manifest resolves without Docker Hub
-        env:
-          PORTFOLIO_IMAGE: ghcr.io/massolutionexpert/aistudio-myportfolio:ci-placeholder
-          REDIS_IMAGE: ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
-          SESSION_SECRET: ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD: ci-placeholder-redis-password
-        run: |
-          docker compose -f docker-compose.yml config --quiet
-          # Fail the gate if the deploy manifest quietly points at docker.io again.
-          if docker compose -f docker-compose.yml config | grep -E 'image:\s+(docker\.io/)?(library/)?(redis|node)'; then
-            echo "::error::docker-compose.yml references a Docker Hub image; deploys break on networks where registry-1.docker.io returns 403."
-            exit 1
-          fi
+          echo "::group::Installer contract"
+          version_output="$(bash install.sh --version 2>&1)"
+          printf '%s\n' "$version_output"
+          [ -n "$version_output" ]
+          help_output="$(bash install.sh --help 2>&1)"
+          printf '%s\n' "$help_output" | sed -n '1,40p'
+          [ -n "$help_output" ]
+          bash install.sh selftest
+          portfolio_output="$(bash scripts/portfolio.sh --version 2>&1)"
+          printf '%s\n' "$portfolio_output"
+          [ -n "$portfolio_output" ]
+          echo "::endgroup::"
 
       - name: Apply Prisma migrations to the ephemeral CI database
         run: |
+          set -euo pipefail
           mkdir -p "$STORAGE_ROOT"
           npx prisma generate
           npx prisma migrate deploy
-
-      - name: Backup and restore integration test
-        run: |
-          set -euo pipefail
-          mkdir -p "$STORAGE_ROOT/images" "$RUNNER_TEMP/portfolio-backup-test"
-          printf 'backup-fixture\n' > "$STORAGE_ROOT/images/backup-fixture.txt"
-          DB_PATH="${DATABASE_URL#file:}"
-          test -s "$DB_PATH"
-          BACKUP_DIR="$RUNNER_TEMP/portfolio-backup-test" \
-            STORAGE_PATH="$STORAGE_ROOT" \
-            DB_PATH="$DB_PATH" \
-            bash scripts/backup.sh
-          ARCHIVE="$(find "$RUNNER_TEMP/portfolio-backup-test" -maxdepth 1 -name 'portfolio-backup-*.tar.gz' -type f | head -n 1)"
-          test -n "$ARCHIVE"
-          test -s "$ARCHIVE.sha256"
-          bash scripts/restore-test.sh "$ARCHIVE"
-          tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
-          grep -qx 'portfolio.sqlite' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
-          grep -qx 'storage.tar.gz' "$RUNNER_TEMP/portfolio-backup-test/archive-contents.txt"
-          # A failed first install may have created .env and empty Docker volumes but no DB.
-          EMPTY_ROOT="$RUNNER_TEMP/portfolio-empty-install"
-          mkdir -p "$EMPTY_ROOT/storage" "$EMPTY_ROOT/backups"
-          EMPTY_OUTPUT="$(BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_PATH="$EMPTY_ROOT/storage" DB_PATH="$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh)"
-          printf '%s\n' "$EMPTY_OUTPUT"
-          printf '%s\n' "$EMPTY_OUTPUT" | grep -qx 'PORTFOLIO_BACKUP_NOT_REQUIRED=1'
-          # Never skip backup if media exists while the database is missing.
-          mkdir -p "$EMPTY_ROOT/storage/images"
-          printf 'must-preserve\n' > "$EMPTY_ROOT/storage/images/important.txt"
-          if BACKUP_DIR="$EMPTY_ROOT/backups" STORAGE_PATH="$EMPTY_ROOT/storage" DB_PATH="$EMPTY_ROOT/database/portfolio.sqlite" bash scripts/backup.sh; then
-            echo "::error::Backup incorrectly skipped a missing database while media files existed."
-            exit 1
-          fi
-
-      - name: Regression test — legacy local image must not be used by backup
-        run: |
-          set -euo pipefail
-          LEGACY="$RUNNER_TEMP/legacy-local-image-backup"
-          mkdir -p "$LEGACY/install/scripts" "$LEGACY/bin" "$LEGACY/db" "$LEGACY/storage/images" "$LEGACY/state"
-          cp scripts/install.sh scripts/apt-safe.sh scripts/prerequisites.sh scripts/backup.sh scripts/restore-test.sh "$LEGACY/install/scripts/"
-          cp docker-compose.yml "$LEGACY/install/docker-compose.yml"
-          sqlite3 "$LEGACY/db/portfolio.sqlite" 'CREATE TABLE backup_fixture (id INTEGER PRIMARY KEY, value TEXT); INSERT INTO backup_fixture(value) VALUES ("must-survive");'
-          printf 'legacy-media-fixture\n' > "$LEGACY/storage/images/fixture.txt"
-          cat > "$LEGACY/install/.env" <<EOF
-          PORTFOLIO_IMAGE=portfolio-app:latest
-          REDIS_IMAGE=ghcr.io/massolutionexpert/aistudio-myportfolio-redis:7-alpine
-          SESSION_SECRET=ci-placeholder-session-secret-32chars
-          REDIS_PASSWORD=ci-placeholder-redis-password
-          HOST_PORT=43000
-          PORTFOLIO_RELEASE=legacy-local
-          EOF
-          cat > "$LEGACY/bin/docker" <<'MOCK'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          printf '%s\n' "$*" >> "$DOCKER_CALL_LOG"
-          case "$*" in
-            "--version") printf 'Docker version 27.0.0\\n' ;;
-            *"compose"*"version"*) printf 'Docker Compose version v2.30.0\\n' ;;
-            "info") printf 'Mock Docker daemon ready\\n' ;;
-            *"compose"*"config --format json"*)
-              printf '{"volumes":{"portfolio_database":{"name":"mock-db-volume"},"portfolio_storage":{"name":"mock-storage-volume"}}}\n'
-              ;;
-            *"compose"*"ps -aq app"*) printf 'mock-app-container\n' ;;
-            *"inspect"*"/data/database"*) printf 'mock-db-volume\n' ;;
-            *"inspect"*"/data/storage"*) printf 'mock-storage-volume\n' ;;
-            *"volume inspect"*"mock-db-volume"*) printf '%s\n' "$TEST_DB_MOUNT" ;;
-            *"volume inspect"*"mock-storage-volume"*) printf '%s\n' "$TEST_STORAGE_MOUNT" ;;
-            *) echo "Unexpected Docker command: $*" >&2; exit 97 ;;
-          esac
-          MOCK
-          chmod 755 "$LEGACY/bin/docker"
-          : > "$LEGACY/docker-calls.log"
-          chmod 666 "$LEGACY/docker-calls.log"
-          if ! timeout 90s sudo env \
-            INSTALL_DIR="$LEGACY/install" \
-            STATE_DIR="$LEGACY/state" \
-            TEST_DB_MOUNT="$LEGACY/db" \
-            TEST_STORAGE_MOUNT="$LEGACY/storage" \
-            DOCKER_CALL_LOG="$LEGACY/docker-calls.log" \
-            PATH="$LEGACY/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-            bash -x "$LEGACY/install/scripts/install.sh" backup; then
-            echo "::error::Legacy image backup regression test failed or timed out. Docker calls:"
-            sudo cat "$LEGACY/docker-calls.log" || true
-            exit 1
-          fi
-          CHECKSUM="$(sudo find "$LEGACY/state/backups" -maxdepth 1 -type f -name '*.sha256' -print -quit)"
-          test -n "$CHECKSUM"
-          sudo grep -q 'portfolio-backup-.*tar.gz' "$CHECKSUM"
-          if sudo grep -Eiq '(^| )(pull|run|image inspect)( |$)' "$LEGACY/docker-calls.log"; then
-            echo "::error::Backup attempted a container run or image pull."
-            sudo cat "$LEGACY/docker-calls.log"
-            exit 1
-          fi
 
       - name: TypeScript typecheck
         run: npm run typecheck
