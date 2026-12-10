@@ -80,6 +80,9 @@ jobs:
         run: |
           set -euo pipefail
           gh auth setup-git
+          # The runner has no git identity: the release tag needs one.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Tags are immutable: reuse an existing tag only when it already
           # points at the approved commit.
           REMOTE_SHA="$(git ls-remote origin "refs/tags/$VERSION^{}" | cut -f1)"
