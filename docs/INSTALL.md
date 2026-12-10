@@ -358,7 +358,11 @@ The data lives outside the release, so a move is a copy plus a fresh install.
    ```
 5. Copy the media directory into `/var/lib/portfolio/data/storage`.
 6. Run the new installer.
-7. Apply the migrations and start the service:
+7. Remove the leftovers of the old deployment (the old manager and its compose file):
+   ```bash
+   sudo rm -rf /opt/portfolio/scripts /opt/portfolio/docker-compose.yml /opt/portfolio/.env
+   ```
+8. Apply the migrations and start the service:
    ```bash
    sudo systemctl start portfolio
    sudo portfolio doctor
