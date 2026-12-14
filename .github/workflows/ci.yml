@@ -103,7 +103,7 @@ jobs:
           bash scripts/build-pack.sh --version "$TAG" --arch "${{ matrix.arch }}" --out "$RUNNER_TEMP/packs"
 
       - name: Upload the runtime pack
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pack-${{ matrix.arch }}
           path: ${{ runner.temp }}/packs/portfolio-server-${{ needs.candidate-version.outputs.tag }}-${{ matrix.arch }}.tar.gz*
