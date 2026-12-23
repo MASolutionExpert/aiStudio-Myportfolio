@@ -85,6 +85,7 @@ Install and update flags:
   --domain=NAME            public domain name (enables TLS)
   --email=ADDRESS          certificate contact address
   --admin-user=NAME        first administrator user name (default admin)
+  --admin-email=ADDRESS    first administrator email address
   --admin-password=SECRET  first administrator password
   --port=PORT              local application port (default 3000)
   --channel=candidate|stable    release line to install (default candidate)
@@ -101,6 +102,7 @@ parse_args(){
       --domain=*) DOMAIN="${1#*=}" ;;
       --email=*) CERT_EMAIL="${1#*=}" ;;
       --admin-user=*) ADMIN_USER="${1#*=}" ;;
+      --admin-email=*) ADMIN_EMAIL="${1#*=}" ;;
       --admin-password=*) ADMIN_PASSWORD="${1#*=}" ;;
       --port=*) PORT="${1#*=}" ;;
       --channel=*) CHANNEL="${1#*=}" ;;
@@ -669,6 +671,7 @@ cmd_install(){
   fi
   if [ -z "$ADMIN_USER" ]; then ADMIN_USER="$(ask 'Administrator user name [admin]: ' 'admin')"; fi
   if [ -z "$ADMIN_EMAIL" ]; then ADMIN_EMAIL="$(ask 'Administrator email: ' '')"; fi
+  [ -n "$ADMIN_EMAIL" ] || die "an administrator email is required (--admin-email=ADDRESS)"
   if [ -z "$ADMIN_PASSWORD" ]; then
     ADMIN_PASSWORD="$(ask_secret 'Administrator password (empty = generated): ')"
     if [ -z "$ADMIN_PASSWORD" ]; then ADMIN_PASSWORD="$(random_password)"; generated="yes"; fi
