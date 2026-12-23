@@ -70,6 +70,8 @@ jobs:
           cache: 'npm'
       - name: Regenerate lockfile with safe transitive overrides
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply non-breaking npm security fixes to the lockfile
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: Audit dependency tree (fail on high or critical)
