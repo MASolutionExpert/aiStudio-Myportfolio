@@ -68,10 +68,20 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - name: Regenerate lockfile with safe transitive overrides
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: Audit dependency tree (fail on high or critical)
         run: npm audit --audit-level=high
+      - name: Upload regenerated dependency lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audited-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
 
   quality:
     name: Quality gate (x64)
