@@ -226,9 +226,12 @@ latest_stable_tag(){
   return 1
 }
 
+is_valid_release_tag(){
+  [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
 validate_release_tag(){
-  local tag="$1"
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid release tag: $tag"
+  is_valid_release_tag "$1" || die "invalid release tag: $1"
 }
 
 resolve_release_tag(){
@@ -553,6 +556,12 @@ restore_backup(){
     die "the checksum of the backup does not match"
   command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is required to validate a restore"
   tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || die "could not create restore staging directory"
+  local entry
+  while IFS= read -r entry; do
+    case "$entry" in
+      /*|../*|*/../*|*/..) rm -rf "$tmp"; die "unsafe path in backup archive: $entry" ;;
+    esac
+  done < <(tar -tzf "$archive")
   if ! tar -xzf "$archive" -C "$tmp" ||
      [ ! -f "$tmp/payload/database/portfolio.sqlite" ] ||
      [ ! -f "$tmp/payload/config/portfolio.env" ] ||
@@ -866,10 +875,10 @@ cmd_doctor(){
   printf '\n'
   if [ "$failed" -eq 0 ]; then
     ok "everything looks healthy"
-  else
-    warn "$failed checks failed"
+    return 0
   fi
-  return 0
+  warn "$failed checks failed"
+  return 1
 }
 
 cmd_uninstall(){
@@ -941,6 +950,9 @@ cmd_selftest(){
   check "the feed parser finds a candidate" "printf '<entry><link href=\"/releases/tag/v1.2.3-rc.4\"/></entry>' | parse_candidate_tag_from_feed | grep -q '^v1.2.3-rc.4$'"
   check "the json parser finds a stable tag" "printf '{\"tag_name\": \"v1.2.3\"}' | parse_stable_tag_from_json | grep -q '^v1.2.3$'"
   check "the archive name is correct" "[ \"\$(pack_asset_name v1.2.3-rc.4 linux-x64)\" = 'portfolio-server-v1.2.3-rc.4-linux-x64.tar.gz' ]"
+  check "the release tag validator accepts stable tags" "is_valid_release_tag v1.2.3"
+  check "the release tag validator accepts candidate tags" "is_valid_release_tag v1.2.3-rc.4"
+  check "the release tag validator rejects path traversal" "! is_valid_release_tag ../v1.2.3"
   if [ "$failed" -eq 0 ]; then
     ok "the self test passed"
     return 0
