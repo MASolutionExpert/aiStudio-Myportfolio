@@ -13,7 +13,7 @@ until its acceptance checks pass in GitHub Actions and the relevant runtime envi
 - [x] Fail installation when requested TLS issuance fails.
 - [x] Reject unsafe release tags and archive paths.
 - [x] Fail fast on invalid production environment and require an explicit session secret.
-- [ ] Verify changes with CI and runtime restore/uninstall drills.
+- [x] Verify the phase-1 branch commit with CI on x64 and arm64 (run 51422761827 passed all listed steps).\n- [ ] Run clean-host install, backup/restore, TLS and uninstall drills.
 
 ## Phase 2 — CI/CD and release governance
 - [ ] Align repository guidance with feature-branch development.
