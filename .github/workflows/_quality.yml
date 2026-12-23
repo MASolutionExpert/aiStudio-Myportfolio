@@ -86,6 +86,9 @@ jobs:
           npx prisma generate
           npx prisma migrate deploy
 
+      - name: Seed deterministic public content and media fixtures
+        run: npm run seed
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
