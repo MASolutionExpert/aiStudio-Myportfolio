@@ -936,10 +936,10 @@ cmd_rollback(){
   local -a releases=()
   current="$(installed_version)"
   [ -n "$current" ] || die "there is no installed release to roll back"
-  target="\${REQUESTED_TAG:-\${EXTRA_ARGS[0]:-}}"
+  target="${REQUESTED_TAG:-${EXTRA_ARGS[0]:-}}"
   if [ -z "$target" ]; then
     while IFS= read -r d; do
-      d="\${d##* }"
+      d="${d##* }"
       d="$(basename "$d")"
       [ "$d" = "$current" ] && continue
       target="$d"
