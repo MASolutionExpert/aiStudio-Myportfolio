@@ -95,6 +95,16 @@ jobs:
       - name: Seed deterministic public content and media fixtures
         run: npm run seed
 
+      - name: Install SQLite CLI for deployment-operation drills
+        run: |
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+
+      - name: Backup, restore, rollback and uninstall drills in isolated temporary roots
+        run: sudo -E bash tests/installer-ops.sh
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
