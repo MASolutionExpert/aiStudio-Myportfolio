@@ -668,8 +668,8 @@ restore_backup(){
   fi
   staged_db="$tmp/staged-database.sqlite"; staged_storage="$tmp/staged-storage"; staged_env="$CONF_DIR/.portfolio.env.restore.$$"
   old_db="$tmp/previous-database.sqlite"; old_storage="$tmp/previous-storage"; old_env="$tmp/previous-portfolio.env"
-  cp -a "$tmp/extracted/payload/database/portfolio.sqlite" "$staged_db" || { rm -rf "$tmp"; return 1; }
-  cp -a "$tmp/extracted/payload/storage" "$staged_storage" || { rm -rf "$tmp"; return 1; }
+  mv "$tmp/extracted/payload/database/portfolio.sqlite" "$staged_db" || { rm -rf "$tmp"; return 1; }
+  mv "$tmp/extracted/payload/storage" "$staged_storage" || { rm -rf "$tmp"; return 1; }
   cp -a "$tmp/extracted/payload/config/portfolio.env" "$staged_env" || { rm -rf "$tmp"; return 1; }
   chown "$SERVICE_USER:$SERVICE_USER" "$staged_db"
   chown -R "$SERVICE_USER:$SERVICE_USER" "$staged_storage"
