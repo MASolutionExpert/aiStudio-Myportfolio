@@ -78,7 +78,8 @@ Usage:
   portfolio backup                database + media + configuration backup
   portfolio restore <file>        restore a backup and restart
   portfolio doctor                diagnose a broken installation
-  portfolio uninstall [--purge]   remove the deployment
+  portfolio uninstall [--purge]   remove the deployment (confirmation required)
+  portfolio rollback [--release=TAG] restore an earlier installed code release
   portfolio version               the installed version
   portfolio selftest              self test, without touching the system
 
@@ -92,6 +93,7 @@ Install and update flags:
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
   --unattended             never ask a question
+  --yes                    confirm destructive operations in automation
   --help                   this text
 HELP
 }
@@ -110,7 +112,7 @@ parse_args(){
       --unattended) UNATTENDED=1 ;;
       --yes|-y) CONFIRM_YES=1 ;;
       --help|-h) usage; exit 0 ;;
-      --version) printf 'portfolio 2.0.0\n'; exit 0 ;;
+      --version) printf 'portfolio 2.1.0\n'; exit 0 ;;
       *)
         if [ "$EXTRA_ALLOWED" -eq 1 ]; then
           EXTRA_ARGS+=("$1")
@@ -970,7 +972,7 @@ cmd_rollback(){
 }
 
 cmd_version(){
-  printf 'portfolio CLI 2.0.0\n'
+  printf 'portfolio CLI 2.1.0\n'
   local version
   version="$(installed_version)"
   if [ -n "$version" ]; then
