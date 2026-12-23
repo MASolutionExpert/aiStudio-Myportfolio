@@ -181,7 +181,8 @@ ensure_service_user(){
 
 ensure_dirs(){
   install -d -m 0755 "$RELEASES_DIR" "$CLI_HOME"
-  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$CONF_DIR" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
+  install -d -m 0750 -o root -g "$SERVICE_USER" "$CONF_DIR"
+  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
   install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BACKUP_DIR"
 }
 
@@ -653,14 +654,17 @@ cmd_install(){
   if [ -e "$CURRENT_LINK" ] || [ -f "$ENV_FILE" ]; then
     die "this server already has an installation (version $(installed_version)). Use 'portfolio update' or 'portfolio uninstall'."
   fi
+  [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "invalid application port: $PORT"
   ensure_packages
-  if ! command -v nginx >/dev/null 2>&1; then
-    warn "nginx is not available; the application will listen on 0.0.0.0:$PORT without TLS"
-    HOST_BIND="0.0.0.0"
-  fi
+  command -v nginx >/dev/null 2>&1 || die "nginx is required; refusing to expose the application directly on a public interface"
+  command -v certbot >/dev/null 2>&1 || { [ "$TLS_MODE" = "no" ] || [ -z "$DOMAIN" ]; } || die "certbot is required for a TLS installation"
   ensure_service_user
   ensure_dirs
   if [ -z "$DOMAIN" ]; then DOMAIN="$(ask 'Public domain name (empty = local only): ' '')"; fi
+  if [ -n "$DOMAIN" ]; then
+    [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]] || die "invalid domain name: $DOMAIN"
+    getent ahosts "$DOMAIN" >/dev/null 2>&1 || die "DNS for $DOMAIN does not resolve; configure its A/AAAA record before installing"
+  fi
   if [ -n "$DOMAIN" ] && [ "$TLS_MODE" != "no" ]; then
     if [ -z "$CERT_EMAIL" ]; then CERT_EMAIL="$(ask 'Certificate contact email: ' '')"; fi
     [ -n "$CERT_EMAIL" ] || die "a certificate contact email is required (--email=ADDRESS)"
@@ -691,7 +695,7 @@ cmd_install(){
   render_systemd_unit > "$SERVICE_UNIT"
   chmod 0644 "$SERVICE_UNIT"
   systemctl daemon-reload
-  systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+  systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || die "could not enable the portfolio systemd service"
   ln -sfnT "$target" "$CURRENT_LINK"
   step "starting the service"
   if ! systemctl restart "$SERVICE_NAME"; then
@@ -715,8 +719,8 @@ cmd_install(){
         systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
         ok "the TLS certificate is installed for $DOMAIN"
       else
-        warn "certbot could not issue a certificate - the site stays on HTTP"
-        warn "retry with: certbot --nginx -d $DOMAIN -m $CERT_EMAIL"
+        service_journal 40
+        die "TLS certificate issuance failed. Installation is not complete and the site must not be treated as secure; fix DNS/firewall and retry certbot."
       fi
     fi
   elif [ -n "$DOMAIN" ]; then
