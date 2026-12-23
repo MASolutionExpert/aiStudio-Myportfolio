@@ -34,3 +34,11 @@ has been exercised on a disposable test host. Preserve all user data and secrets
 - Added Playwright production contract tests to the required quality gate.
 - Added Gitleaks secret scanning and GitHub dependency review (high-severity threshold).
 - Candidate publication remains limited to successful pushes to main after PR merge; stable promotion remains owner-gated.
+
+
+## CI failure analysis (2026-12-23)
+- The initial Playwright gate started a second production server and invoked the `test:e2e` npm script, whose `pretest` hook re-ran Prisma migrations against SQLite while the first server was already using the same database. Both architecture jobs consequently failed with `database is locked`.
+- The production server is already started and probed in the preceding step. The E2E step now runs `npx playwright test` directly, avoiding a concurrent migration and duplicate server.
+- GitHub Dependency Review was unsupported because the repository does not have the required dependency-graph / Advanced Security support. It has been replaced with `npm audit --audit-level=high`.
+- Gitleaks completed successfully in the subsequent run.
+- The corrected workflow still requires a fresh complete CI run before this phase can be marked passed.
