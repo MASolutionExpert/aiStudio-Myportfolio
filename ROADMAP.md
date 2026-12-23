@@ -18,7 +18,7 @@ until its acceptance checks pass in GitHub Actions and the relevant runtime envi
 ## Phase 2 — CI/CD and release governance
 - [ ] Align repository guidance with feature-branch development.
 - [ ] Add end-to-end browser tests to the required quality gate.
-- [ ] Add dependency review and secret scanning.
+- [ ] Add dependency audit and secret scanning.
 - [ ] Make candidate releases reproducible from the exact tested commit.
 - [ ] Keep stable promotion behind explicit approval.
 
