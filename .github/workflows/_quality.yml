@@ -130,4 +130,25 @@ jobs:
           # Security headers must survive the production server.
           curl -fsSI http://127.0.0.1:3000/ | grep -qi 'content-security-policy'
           curl -fsSI http://127.0.0.1:3000/ | grep -qi 'x-content-type-options: nosniff'
-          pkill -f 'next start' || true
+
+      - name: Install Playwright Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end production contract tests
+        env:
+          NODE_ENV: production
+          DATABASE_URL: file:/tmp/ci-${{ inputs.db_label }}.sqlite
+          STORAGE_ROOT: /tmp/ci-${{ inputs.db_label }}-storage
+          PORT: '3000'
+          APP_URL: http://127.0.0.1:3000
+          SESSION_SECRET: ci-placeholder-session-secret-32chars
+        run: |
+          set -euo pipefail
+          (npm run start >/tmp/next-e2e.log 2>&1 &)
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null
+          npm run test:e2e
+
