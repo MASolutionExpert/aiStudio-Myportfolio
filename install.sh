@@ -74,6 +74,8 @@ selftest(){
     check "the CLI is in the repository" "true"
     check "the CLI parses" "bash -n \"$SELF_DIR/scripts/portfolio.sh\""
     check "the CLI answers --version" "bash \"$SELF_DIR/scripts/portfolio.sh\" --version | grep -q 'portfolio'"
+  check "the bootstrap dispatches fresh installs" "grep -Fq 'install \"\$@\"' \"\$SELF_DIR/install.sh\""
+  check "the bootstrap refreshes the CLI before updates" "grep -Fq 'update \"\$@\"' \"\$SELF_DIR/install.sh\""
     check "the CLI answers --help" "bash \"$SELF_DIR/scripts/portfolio.sh\" --help | grep -q 'portfolio install'"
     check "the CLI self test passes" "bash \"$SELF_DIR/scripts/portfolio.sh\" selftest"
   else
