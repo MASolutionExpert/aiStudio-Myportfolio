@@ -544,8 +544,8 @@ create_backup(){
 }
 
 restore_backup(){
-  # restore_backup <archive>; all validation happens before the service is stopped.
-  local archive="$1" tmp base db_stage env_stage storage_stage old_storage=""
+  # restore_backup <archive>; validate and stage before stopping the service.
+  local archive="$1" tmp base db_stage env_stage storage_stage old_db old_env old_storage
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
   [ -f "$archive.sha256" ] || die "the backup checksum file is missing"
   base="$(basename "$archive")"
@@ -563,27 +563,66 @@ restore_backup(){
   db_stage="$tmp/portfolio.sqlite"
   env_stage="$tmp/portfolio.env"
   storage_stage="$tmp/storage"
-  cp -a "$tmp/payload/database/portfolio.sqlite" "$db_stage" &&
-    cp -a "$tmp/payload/config/portfolio.env" "$env_stage" &&
-    cp -a "$tmp/payload/storage" "$storage_stage" || { rm -rf "$tmp"; die "could not stage restore data"; }
+  old_db="$tmp/database-before-restore"
+  old_env="$tmp/config-before-restore"
+  old_storage="$tmp/storage-before-restore"
+  if ! cp -a "$tmp/payload/database/portfolio.sqlite" "$db_stage" ||
+     ! cp -a "$tmp/payload/config/portfolio.env" "$env_stage" ||
+     ! cp -a "$tmp/payload/storage" "$storage_stage"; then
+    rm -rf "$tmp"; die "could not stage restore data"
+  fi
+  # Snapshot the current state so a failed restart can be reverted.
+  if [ -f "$DB_FILE" ] && ! sqlite3 "$DB_FILE" ".backup '$old_db'" >/dev/null 2>&1; then
+    rm -rf "$tmp"; die "could not protect the current database; restore cancelled"
+  fi
+  if [ -f "$ENV_FILE" ] && ! cp -a "$ENV_FILE" "$old_env"; then
+    rm -rf "$tmp"; die "could not protect the current configuration; restore cancelled"
+  fi
+  if [ -d "$STORAGE_DIR" ] && ! cp -a "$STORAGE_DIR" "$old_storage"; then
+    rm -rf "$tmp"; die "could not protect the current storage; restore cancelled"
+  fi
   chown "$SERVICE_USER:$SERVICE_USER" "$db_stage"
   chmod 0640 "$env_stage"
   chown "root:$SERVICE_USER" "$env_stage"
   systemctl stop "$SERVICE_NAME" || { rm -rf "$tmp"; die "could not stop the service safely"; }
   mkdir -p "$DB_DIR" "$CONF_DIR"
-  if [ -d "$STORAGE_DIR" ]; then
-    old_storage="$tmp/storage-before-restore"
-    mv "$STORAGE_DIR" "$old_storage" || { systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; rm -rf "$tmp"; die "could not stage current storage"; }
+  if ! mv "$db_stage" "$DB_FILE" ||
+     ! mv "$env_stage" "$ENV_FILE"; then
+    warn "restore file replacement failed; restoring the previous state"
+    [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+    [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"
+    return 1
   fi
-  if ! mv "$db_stage" "$DB_FILE" || ! mv "$env_stage" "$ENV_FILE" || ! mv "$storage_stage" "$STORAGE_DIR"; then
-    warn "restore failed while replacing files; the previous storage is retained in $old_storage"
+  rm -rf "$STORAGE_DIR"
+  if ! mv "$storage_stage" "$STORAGE_DIR"; then
+    warn "storage replacement failed; restoring the previous state"
+    [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+    [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+    rm -rf "$STORAGE_DIR"
+    [ -d "$old_storage" ] && cp -a "$old_storage" "$STORAGE_DIR"
     systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
     rm -rf "$tmp"
     return 1
   fi
   chown -R "$SERVICE_USER:$SERVICE_USER" "$STORAGE_DIR"
-  rm -rf "$old_storage" "$tmp"
-  systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"
+  chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE"
+  if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  warn "restored data did not pass readiness; reverting to the pre-restore state"
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+  [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+  rm -rf "$STORAGE_DIR"
+  [ -d "$old_storage" ] && cp -a "$old_storage" "$STORAGE_DIR"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$STORAGE_DIR" 2>/dev/null || true
+  chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE" 2>/dev/null || true
+  systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+  return 1
 }
 
 prune_releases(){
