@@ -104,7 +104,9 @@ jobs:
       - name: Production build with zero live services
         env:
           NODE_ENV: production
-          DATABASE_URL: file:/tmp/build-placeholder.sqlite
+          # Next.js may inline environment values during the production build.
+          # Build and runtime must therefore target the same migrated CI database.
+          DATABASE_URL: file:/tmp/ci-${{ inputs.db_label }}.sqlite
           SESSION_SECRET: ci-build-only-session-secret-32-characters
         run: npm run build
 
