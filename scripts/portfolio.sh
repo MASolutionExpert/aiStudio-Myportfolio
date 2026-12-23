@@ -497,64 +497,124 @@ service_journal(){
   journalctl -u "$SERVICE_NAME" -n "${1:-40}" --no-pager >&2 || true
 }
 
+validate_release_tag(){
+  local tag="\${1:-}"
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid release tag '$tag' (expected vX.Y.Z or vX.Y.Z-rc.N)"
+}
+
+validate_archive_entries(){
+  local archive="$1" listing="$2" entry
+  tar -tzf "$archive" > "$listing" 2>/dev/null || return 1
+  [ -s "$listing" ] || return 1
+  while IFS= read -r entry; do
+    case "$entry" in payload|payload/|payload/*) ;; *) return 1 ;; esac
+    case "/$entry/" in */../*|*/./*) return 1 ;; esac
+    [[ "$entry" != /* ]] || return 1
+  done < "$listing"
+  grep -Eq '^payload/database/portfolio\.sqlite$' "$listing" || return 1
+  grep -Eq '^payload/config/portfolio\.env$' "$listing" || return 1
+  grep -Eq '^payload/storage(/|$)' "$listing" || return 1
+}
+
+verify_backup(){
+  local archive="$1" sidecar="$1.sha256" listing="$2" expected
+  [ -f "$archive" ] || die "the backup '$archive' does not exist"
+  [ -f "$sidecar" ] || die "the backup checksum manifest is missing: $sidecar"
+  expected="$(basename "$archive")"
+  awk -v expected="$expected" 'NR == 1 && $1 ~ /^[0-9a-fA-F]{64}$/ && $2 == expected { ok=1; next } { bad=1 } END { exit !(ok && !bad) }' "$sidecar" \
+    || die "the backup checksum manifest is invalid"
+  ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$sidecar")" >/dev/null 2>&1 ) \
+    || die "the checksum of the backup does not match"
+  validate_archive_entries "$archive" "$listing" \
+    || die "the backup archive is incomplete, unsafe or has an unsupported structure"
+}
+
 create_backup(){
-  # prints the path of the new backup archive
-  local stamp tmp archive
-  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  tmp="$(mktemp -d)"
+  local stamp tmp archive sidecar listing
+  [ -f "$DB_FILE" ] || { warn "database file is missing; refusing an incomplete backup"; return 1; }
+  [ -f "$ENV_FILE" ] || { warn "configuration file is missing; refusing an incomplete backup"; return 1; }
+  [ -d "$STORAGE_DIR" ] || { warn "storage directory is missing; refusing an incomplete backup"; return 1; }
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  tmp="$(mktemp -d "$BACKUP_DIR/.backup.XXXXXX")" || return 1
   mkdir -p "$tmp/payload/database" "$tmp/payload/storage" "$tmp/payload/config"
-  if [ -f "$DB_FILE" ]; then
-    if command -v sqlite3 >/dev/null 2>&1; then
-      if ! sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1; then
-        rm -rf "$tmp"; return 1
-      fi
-      if ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -q '^ok$'; then
-        rm -rf "$tmp"; return 1
-      fi
-    else
-      cp -a "$DB_FILE" "$tmp/payload/database/portfolio.sqlite" || { rm -rf "$tmp"; return 1; }
-    fi
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
+  else
+    cp -a "$DB_FILE" "$tmp/payload/database/portfolio.sqlite" || { rm -rf "$tmp"; return 1; }
   fi
-  if [ -d "$STORAGE_DIR" ]; then
-    cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" 2>/dev/null || true
-  fi
-  if [ -f "$ENV_FILE" ]; then
-    cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" 2>/dev/null || true
-  fi
+  sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -q '^ok$' || { rm -rf "$tmp"; return 1; }
+  cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" || { rm -rf "$tmp"; return 1; }
+  cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" || { rm -rf "$tmp"; return 1; }
   archive="$BACKUP_DIR/portfolio-backup-$stamp.tar.gz"
-  if ! tar -czf "$archive" -C "$tmp" payload 2>/dev/null; then
-    rm -rf "$tmp"; return 1
-  fi
+  sidecar="$archive.sha256"
+  listing="$tmp/archive.list"
+  tar -czf "$tmp/archive.tar.gz" -C "$tmp" payload || { rm -rf "$tmp"; return 1; }
+  validate_archive_entries "$tmp/archive.tar.gz" "$listing" || { rm -rf "$tmp"; return 1; }
+  mv "$tmp/archive.tar.gz" "$archive" || { rm -rf "$tmp"; return 1; }
+  ( cd "$BACKUP_DIR" && sha256sum "$(basename "$archive")" > "$tmp/checksum" ) || { rm -f "$archive"; rm -rf "$tmp"; return 1; }
+  mv "$tmp/checksum" "$sidecar" || { rm -f "$archive"; rm -rf "$tmp"; return 1; }
+  chmod 0600 "$archive" "$sidecar"
   rm -rf "$tmp"
-  chmod 0600 "$archive"
-  ( cd "$BACKUP_DIR" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256" ) || return 1
-  chmod 0600 "$archive.sha256"
   printf '%s' "$archive"
 }
 
 restore_backup(){
-  # restore_backup <archive>
-  local archive="$1" tmp
-  [ -f "$archive" ] || die "the backup '$archive' does not exist"
-  if [ -f "$archive.sha256" ]; then
-    ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive.sha256")" >/dev/null 2>&1 ) \
-      || die "the checksum of the backup does not match"
+  local archive="$1" tmp listing prebackup restored_port old_port
+  local staged_db staged_storage staged_env old_db old_storage old_env
+  tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || return 1
+  listing="$tmp/archive.list"
+  verify_backup "$archive" "$listing"
+  mkdir -p "$tmp/extracted"
+  tar -xzf "$archive" -C "$tmp/extracted" || { rm -rf "$tmp"; die "the backup could not be extracted"; }
+  [ -s "$tmp/extracted/payload/database/portfolio.sqlite" ] && [ -f "$tmp/extracted/payload/config/portfolio.env" ] && [ -d "$tmp/extracted/payload/storage" ] \
+    || { rm -rf "$tmp"; die "backup is missing database, storage or configuration"; }
+  sqlite3 "$tmp/extracted/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -q '^ok$' \
+    || { rm -rf "$tmp"; die "database inside backup failed SQLite integrity_check"; }
+  restored_port="$(sed -n 's/^PORT=//p' "$tmp/extracted/payload/config/portfolio.env" | head -n 1)"
+  [[ "$restored_port" =~ ^[0-9]{1,5}$ ]] && [ "$restored_port" -ge 1 ] && [ "$restored_port" -le 65535 ] \
+    || { rm -rf "$tmp"; die "backup configuration contains an invalid application port"; }
+  prebackup="$(create_backup)" || { rm -rf "$tmp"; die "could not create pre-restore backup; restore cancelled"; }
+  ok "pre-restore backup created: $prebackup"
+  staged_db="$tmp/staged-database.sqlite"; staged_storage="$tmp/staged-storage"; staged_env="$CONF_DIR/.portfolio.env.restore.$$"
+  old_db="$tmp/previous-database.sqlite"; old_storage="$tmp/previous-storage"; old_env="$tmp/previous-portfolio.env"
+  cp -a "$tmp/extracted/payload/database/portfolio.sqlite" "$staged_db" || { rm -rf "$tmp"; return 1; }
+  cp -a "$tmp/extracted/payload/storage" "$staged_storage" || { rm -rf "$tmp"; return 1; }
+  cp -a "$tmp/extracted/payload/config/portfolio.env" "$staged_env" || { rm -rf "$tmp"; return 1; }
+  chown "$SERVICE_USER:$SERVICE_USER" "$staged_db"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$staged_storage"
+  chmod 0640 "$staged_env"; chown "root:$SERVICE_USER" "$staged_env"
+  old_port="$PORT"
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || { rm -f "$staged_env"; rm -rf "$tmp"; die "could not stop service safely"; }
+  [ ! -f "$DB_FILE" ] || mv "$DB_FILE" "$old_db"
+  [ ! -d "$STORAGE_DIR" ] || mv "$STORAGE_DIR" "$old_storage"
+  [ ! -f "$ENV_FILE" ] || cp -a "$ENV_FILE" "$old_env"
+  if ! mv "$staged_db" "$DB_FILE" || ! mv "$staged_storage" "$STORAGE_DIR" || ! mv "$staged_env" "$ENV_FILE"; then
+    warn "restore swap failed; reverting previous files"
+    rm -f "$DB_FILE" "$ENV_FILE"; rm -rf "$STORAGE_DIR"
+    [ ! -f "$old_db" ] || mv "$old_db" "$DB_FILE"
+    [ ! -d "$old_storage" ] || mv "$old_storage" "$STORAGE_DIR"
+    [ ! -f "$old_env" ] || cp -a "$old_env" "$ENV_FILE"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"; return 1
   fi
-  tmp="$(mktemp -d)"
-  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the backup could not be extracted"; }
+  PORT="$restored_port"
+  if systemctl start "$SERVICE_NAME" >/dev/null 2>&1 && wait_for_health "$HEALTH_TIMEOUT"; then
+    rm -rf "$tmp"; ok "database, media and configuration restored; service is healthy"; return 0
+  fi
+  warn "restored service is unhealthy; rolling back to pre-restore files"
+  service_journal 40
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
-  if [ -f "$tmp/payload/database/portfolio.sqlite" ]; then
-    mkdir -p "$DB_DIR"
-    cp -f "$tmp/payload/database/portfolio.sqlite" "$DB_FILE"
-    chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE"
-  fi
-  if [ -d "$tmp/payload/storage" ]; then
-    mkdir -p "$STORAGE_DIR"
-    cp -a "$tmp/payload/storage/." "$STORAGE_DIR/"
-  fi
-  rm -rf "$tmp"
+  rm -f "$DB_FILE" "$ENV_FILE"; rm -rf "$STORAGE_DIR"
+  [ ! -f "$old_db" ] || mv "$old_db" "$DB_FILE"
+  [ ! -d "$old_storage" ] || mv "$old_storage" "$STORAGE_DIR"
+  [ ! -f "$old_env" ] || cp -a "$old_env" "$ENV_FILE"
+  chown "root:$SERVICE_USER" "$ENV_FILE" 2>/dev/null || true
+  chmod 0640 "$ENV_FILE" 2>/dev/null || true
+  PORT="$old_port"
   systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
-  wait_for_health "$HEALTH_TIMEOUT"
+  wait_for_health "$HEALTH_TIMEOUT" || warn "pre-restore service did not recover; pre-restore backup: $prebackup"
+  rm -rf "$tmp"
+  return 1
 }
 
 prune_releases(){
