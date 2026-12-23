@@ -617,9 +617,21 @@ restore_backup(){
   chmod 0640 "$staged_env"; chown "root:$SERVICE_USER" "$staged_env"
   old_port="$PORT"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || { rm -f "$staged_env"; rm -rf "$tmp"; die "could not stop service safely"; }
-  [ ! -f "$DB_FILE" ] || mv "$DB_FILE" "$old_db"
-  [ ! -d "$STORAGE_DIR" ] || mv "$STORAGE_DIR" "$old_storage"
-  [ ! -f "$ENV_FILE" ] || cp -a "$ENV_FILE" "$old_env"
+  if [ -f "$DB_FILE" ] && ! mv "$DB_FILE" "$old_db"; then
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"; die "could not stage the current database; restore cancelled"
+  fi
+  if [ -d "$STORAGE_DIR" ] && ! mv "$STORAGE_DIR" "$old_storage"; then
+    [ ! -f "$old_db" ] || mv "$old_db" "$DB_FILE"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"; die "could not stage the current media; restore cancelled"
+  fi
+  if [ -f "$ENV_FILE" ] && ! cp -a "$ENV_FILE" "$old_env"; then
+    [ ! -f "$old_db" ] || mv "$old_db" "$DB_FILE"
+    [ ! -d "$old_storage" ] || mv "$old_storage" "$STORAGE_DIR"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"; die "could not stage the current configuration; restore cancelled"
+  fi
   if ! mv "$staged_db" "$DB_FILE" || ! mv "$staged_storage" "$STORAGE_DIR" || ! mv "$staged_env" "$ENV_FILE"; then
     warn "restore swap failed; reverting previous files"
     rm -f "$DB_FILE" "$ENV_FILE"; rm -rf "$STORAGE_DIR"
