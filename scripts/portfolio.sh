@@ -580,7 +580,7 @@ create_backup(){
 }
 
 restore_backup(){
-  local archive="$1" skip_prebackup="\${2:-no}" tmp listing prebackup restored_port old_port
+  local archive="$1" skip_prebackup="${2:-no}" tmp listing prebackup restored_port old_port
   local staged_db staged_storage staged_env old_db old_storage old_env
   tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || return 1
   listing="$tmp/archive.list"
