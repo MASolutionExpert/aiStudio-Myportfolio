@@ -76,7 +76,7 @@ Usage:
   portfolio backup                database + media + configuration backup
   portfolio restore <file>        restore a backup and restart
   portfolio doctor                diagnose a broken installation
-  portfolio uninstall [--purge]   remove the deployment
+  portfolio uninstall [--purge] [--yes]   remove the deployment
   portfolio version               the installed version
   portfolio selftest              self test, without touching the system
 
@@ -89,7 +89,7 @@ Install and update flags:
   --channel=candidate|stable    release line to install (default candidate)
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
-  --unattended             never ask a question
+  --unattended             never ask a question (uninstall also requires --yes)
   --help                   this text
 HELP
 }
@@ -226,13 +226,24 @@ latest_stable_tag(){
   return 1
 }
 
+validate_release_tag(){
+  local tag="$1"
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid release tag: $tag"
+}
+
 resolve_release_tag(){
-  if [ -n "$REQUESTED_TAG" ]; then printf '%s' "$REQUESTED_TAG"; return 0; fi
-  case "$CHANNEL" in
-    stable) latest_stable_tag ;;
-    candidate) latest_candidate_tag ;;
-    *) return 1 ;;
-  esac
+  local tag=""
+  if [ -n "$REQUESTED_TAG" ]; then tag="$REQUESTED_TAG"
+  else
+    case "$CHANNEL" in
+      stable) tag="$(latest_stable_tag)" ;;
+      candidate) tag="$(latest_candidate_tag)" ;;
+      *) return 1 ;;
+    esac
+  fi
+  [ -n "$tag" ] || return 1
+  validate_release_tag "$tag"
+  printf '%s' "$tag"
 }
 
 pack_asset_name(){
@@ -260,10 +271,16 @@ download_pack(){
 
 extract_pack(){
   # extract_pack <archive> <tag> -> prints the release directory
-  local archive="$1" tag="$2" tmp target
+  local archive="$1" tag="$2" tmp target entry
+  validate_release_tag "$tag"
   tmp="$(mktemp -d)"
   target="$RELEASES_DIR/$tag"
-  tar -xzf "$archive" -C "$tmp" || die "the runtime pack could not be extracted"
+  while IFS= read -r entry; do
+    case "$entry" in
+      /*|../*|*/../*|*/..) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;;
+    esac
+  done < <(tar -tzf "$archive")
+  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the runtime pack could not be extracted"; }
   if [ ! -f "$tmp/portfolio/VERSION" ]; then
     rm -rf "$tmp"
     die "the runtime pack is incomplete (no VERSION file inside)"
@@ -498,63 +515,75 @@ service_journal(){
 }
 
 create_backup(){
-  # prints the path of the new backup archive
-  local stamp tmp archive
+  # Creates a complete, verified archive. Any source-copy error aborts the backup.
+  local stamp tmp archive base
+  [ -f "$DB_FILE" ] && [ -f "$ENV_FILE" ] && [ -d "$STORAGE_DIR" ] || return 1
+  command -v sqlite3 >/dev/null 2>&1 || return 1
+  install -d -m 0700 "$BACKUP_DIR"
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  tmp="$(mktemp -d)"
-  mkdir -p "$tmp/payload/database" "$tmp/payload/storage" "$tmp/payload/config"
-  if [ -f "$DB_FILE" ]; then
-    if command -v sqlite3 >/dev/null 2>&1; then
-      if ! sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1; then
-        rm -rf "$tmp"; return 1
-      fi
-      if ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -q '^ok$'; then
-        rm -rf "$tmp"; return 1
-      fi
-    else
-      cp -a "$DB_FILE" "$tmp/payload/database/portfolio.sqlite" || { rm -rf "$tmp"; return 1; }
-    fi
-  fi
-  if [ -d "$STORAGE_DIR" ]; then
-    cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" 2>/dev/null || true
-  fi
-  if [ -f "$ENV_FILE" ]; then
-    cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" 2>/dev/null || true
-  fi
+  tmp="$(mktemp -d "$BACKUP_DIR/.backup.XXXXXX")" || return 1
   archive="$BACKUP_DIR/portfolio-backup-$stamp.tar.gz"
-  if ! tar -czf "$archive" -C "$tmp" payload 2>/dev/null; then
+  base="$(basename "$archive")"
+  if ! mkdir -p "$tmp/payload/database" "$tmp/payload/storage" "$tmp/payload/config" ||
+     ! sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1 ||
+     ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -qx 'ok' ||
+     ! cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" ||
+     ! cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" ||
+     ! tar -czf "$tmp/$base" -C "$tmp" payload ||
+     ! tar -tzf "$tmp/$base" >/dev/null; then
     rm -rf "$tmp"; return 1
   fi
+  if ! (cd "$tmp" && sha256sum "$base" > "$base.sha256") ||
+     ! mv "$tmp/$base" "$archive" ||
+     ! mv "$tmp/$base.sha256" "$archive.sha256"; then
+    rm -f "$archive" "$archive.sha256"; rm -rf "$tmp"; return 1
+  fi
+  chmod 0600 "$archive" "$archive.sha256"
   rm -rf "$tmp"
-  chmod 0600 "$archive"
-  ( cd "$BACKUP_DIR" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256" ) || return 1
-  chmod 0600 "$archive.sha256"
   printf '%s' "$archive"
 }
 
 restore_backup(){
-  # restore_backup <archive>
-  local archive="$1" tmp
+  # restore_backup <archive>; all validation happens before the service is stopped.
+  local archive="$1" tmp base db_stage env_stage storage_stage old_storage=""
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
-  if [ -f "$archive.sha256" ]; then
-    ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive.sha256")" >/dev/null 2>&1 ) \
-      || die "the checksum of the backup does not match"
+  [ -f "$archive.sha256" ] || die "the backup checksum file is missing"
+  base="$(basename "$archive")"
+  (cd "$(dirname "$archive")" && sha256sum -c "$base.sha256" >/dev/null 2>&1) ||
+    die "the checksum of the backup does not match"
+  command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is required to validate a restore"
+  tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || die "could not create restore staging directory"
+  if ! tar -xzf "$archive" -C "$tmp" ||
+     [ ! -f "$tmp/payload/database/portfolio.sqlite" ] ||
+     [ ! -f "$tmp/payload/config/portfolio.env" ] ||
+     [ ! -d "$tmp/payload/storage" ] ||
+     ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -qx 'ok'; then
+    rm -rf "$tmp"; die "the backup is incomplete, invalid, or contains a corrupt database"
   fi
-  tmp="$(mktemp -d)"
-  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the backup could not be extracted"; }
-  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
-  if [ -f "$tmp/payload/database/portfolio.sqlite" ]; then
-    mkdir -p "$DB_DIR"
-    cp -f "$tmp/payload/database/portfolio.sqlite" "$DB_FILE"
-    chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE"
+  db_stage="$tmp/portfolio.sqlite"
+  env_stage="$tmp/portfolio.env"
+  storage_stage="$tmp/storage"
+  cp -a "$tmp/payload/database/portfolio.sqlite" "$db_stage" &&
+    cp -a "$tmp/payload/config/portfolio.env" "$env_stage" &&
+    cp -a "$tmp/payload/storage" "$storage_stage" || { rm -rf "$tmp"; die "could not stage restore data"; }
+  chown "$SERVICE_USER:$SERVICE_USER" "$db_stage"
+  chmod 0640 "$env_stage"
+  chown "root:$SERVICE_USER" "$env_stage"
+  systemctl stop "$SERVICE_NAME" || { rm -rf "$tmp"; die "could not stop the service safely"; }
+  mkdir -p "$DB_DIR" "$CONF_DIR"
+  if [ -d "$STORAGE_DIR" ]; then
+    old_storage="$tmp/storage-before-restore"
+    mv "$STORAGE_DIR" "$old_storage" || { systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true; rm -rf "$tmp"; die "could not stage current storage"; }
   fi
-  if [ -d "$tmp/payload/storage" ]; then
-    mkdir -p "$STORAGE_DIR"
-    cp -a "$tmp/payload/storage/." "$STORAGE_DIR/"
+  if ! mv "$db_stage" "$DB_FILE" || ! mv "$env_stage" "$ENV_FILE" || ! mv "$storage_stage" "$STORAGE_DIR"; then
+    warn "restore failed while replacing files; the previous storage is retained in $old_storage"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"
+    return 1
   fi
-  rm -rf "$tmp"
-  systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
-  wait_for_health "$HEALTH_TIMEOUT"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$STORAGE_DIR"
+  rm -rf "$old_storage" "$tmp"
+  systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"
 }
 
 prune_releases(){
@@ -639,8 +668,7 @@ cmd_install(){
         systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
         ok "the TLS certificate is installed for $DOMAIN"
       else
-        warn "certbot could not issue a certificate - the site stays on HTTP"
-        warn "retry with: certbot --nginx -d $DOMAIN -m $CERT_EMAIL"
+        die "TLS certificate issuance failed. The installation is incomplete; the site must not be treated as HTTPS-ready. Check DNS and ports 80/443, then retry certbot."
       fi
     fi
   elif [ -n "$DOMAIN" ]; then
@@ -752,12 +780,16 @@ cmd_backup(){
 
 cmd_restore(){
   require_root
-  local archive="${EXTRA_ARGS[0]:-}"
+  local archive="${EXTRA_ARGS[0]:-}" pre_backup
   [ -n "$archive" ] || die "usage: portfolio restore <backup-file>"
   [ -f "$archive" ] || archive="$BACKUP_DIR/$archive"
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
+  step "validating restore and protecting the current installation"
+  pre_backup="$(create_backup || true)"
+  [ -n "$pre_backup" ] || die "could not create a pre-restore backup; restore was cancelled"
+  ok "pre-restore backup: $pre_backup"
   step "restoring $archive"
-  restore_backup "$archive" || die "the service did not become healthy after the restore"
+  restore_backup "$archive" || die "the service did not become healthy after the restore; inspect the retained backup and service journal"
   ok "the backup was restored and the service is healthy"
 }
 
@@ -808,9 +840,18 @@ cmd_uninstall(){
     [ -n "$a" ] || continue
     case "$a" in
       --purge) purge=1 ;;
+      --yes) ;;
       *) die "unknown option for uninstall: $a" ;;
     esac
   done
+  if [ "$UNATTENDED" -eq 1 ] && [ "${EXTRA_ARGS[*]:-}" != *"--yes"* ]; then
+    die "unattended uninstall requires --yes"
+  fi
+  if [[ " ${EXTRA_ARGS[*]:-} " != *" --yes "* ]]; then
+    local answer=""
+    read -r -p "Remove the Portfolio deployment? Data and secrets will be preserved unless --purge is used. [y/N] " answer < /dev/tty || answer=""
+    [ "$answer" = "y" ] || [ "$answer" = "Y" ] || die "uninstall cancelled"
+  fi
   step "removing the portfolio deployment"
   systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
   rm -f "$SERVICE_UNIT"
@@ -820,14 +861,12 @@ cmd_uninstall(){
     nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
   fi
   rm -rf "$APP_ROOT"
-  rm -f "$ENV_FILE"
-  rmdir "$CONF_DIR" 2>/dev/null || true
   rm -f /usr/local/bin/portfolio
   if [ "$purge" -eq 1 ]; then
-    rm -rf "$DATA_ROOT"
-    ok "the data directory was removed as well"
+    rm -rf "$DATA_ROOT" "$CONF_DIR"
+    ok "the data, backups, configuration and secrets were removed"
   else
-    ok "the data was kept in $DATA_ROOT"
+    ok "the data, backups and configuration were preserved"
   fi
   ok "the deployment was removed"
 }
