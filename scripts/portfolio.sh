@@ -891,7 +891,7 @@ cmd_doctor(){
   check "the service is running" "systemctl is-active $SERVICE_NAME"
   check "the current release is complete" "[ -f $CURRENT_LINK/VERSION ] && [ -x $CURRENT_LINK/bin/portfolio-start.sh ]"
   check "the configuration file exists" "[ -f $ENV_FILE ]"
-  check "the configuration is owned by root:portfolio with mode 640" "[ \"\$(stat -c '%a:%U:%G' $ENV_FILE 2>/dev/null)\" = '640:root:$SERVICE_USER' ]
+  check "the configuration is owned by root:portfolio with mode 640" "[ \"\$(stat -c '%a:%U:%G' $ENV_FILE 2>/dev/null)\" = \"640:root:$SERVICE_USER\" ]"
   check "the database file exists" "[ -f $DB_FILE ]"
   check "the database passes the integrity check" "command -v sqlite3 >/dev/null 2>&1 && sqlite3 $DB_FILE 'PRAGMA integrity_check;' | grep -q '^ok$'"
   check "the storage directory is writable" "[ -d $STORAGE_DIR ] && [ -w $STORAGE_DIR ]"
