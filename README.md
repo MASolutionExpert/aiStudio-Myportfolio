@@ -118,6 +118,7 @@ The `portfolio` command is installed at `/usr/local/bin/portfolio`.
 |---|---|
 | `portfolio status` | Service state, installed version, `/api/healthz` and `/api/readyz` results, disk usage. |
 | `portfolio update [--release=<tag>]` | Downloads a new runtime pack, takes a verified backup, migrates, health-checks and rolls back automatically on failure. |
+| `portfolio rollback [--release=<tag>]` | Switches to a previously installed code release after a pre-rollback backup and readiness check; it does not reverse database migrations. |
 | `portfolio logs [--follow]` | The systemd journal of the application. |
 | `portfolio backup` | Consistent SQLite snapshot + media + configuration into one checksummed archive. |
 | `portfolio restore <file>` | Verifies an archive, restores it, restarts the service and health-checks the result. |
