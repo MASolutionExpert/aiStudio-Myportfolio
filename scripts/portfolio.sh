@@ -832,6 +832,7 @@ cmd_restore(){
   [ -n "$archive" ] || die "usage: portfolio restore <backup-file>"
   [ -f "$archive" ] || archive="$BACKUP_DIR/$archive"
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
+  confirm_destructive "Restore $archive? Current data will first be backed up."
   step "restoring $archive"
   restore_backup "$archive" || die "the service did not become healthy after the restore"
   ok "the backup was restored and the service is healthy"
@@ -877,6 +878,19 @@ cmd_doctor(){
   return 1
 }
 
+confirm_destructive(){
+  local prompt="$1" expected="\${2:-yes}" answer=""
+  if [ "$CONFIRM_YES" -eq 1 ]; then return 0; fi
+  if [ ! -r /dev/tty ]; then die "confirmation is required; rerun interactively or pass --yes after reviewing the operation"; fi
+  if [ "$expected" = "PURGE" ]; then
+    read -r -p "$prompt Type PURGE to continue: " answer < /dev/tty || answer=""
+    [ "$answer" = "PURGE" ] || die "operation cancelled"
+  else
+    read -r -p "$prompt [y/N] " answer < /dev/tty || answer=""
+    [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]] || die "operation cancelled"
+  fi
+}
+
 cmd_uninstall(){
   require_root
   local purge=0 a
@@ -887,6 +901,11 @@ cmd_uninstall(){
       *) die "unknown option for uninstall: $a" ;;
     esac
   done
+  if [ "$purge" -eq 1 ]; then
+    confirm_destructive "This permanently deletes the database, media, backups and secrets." "PURGE"
+  else
+    confirm_destructive "Remove the application while keeping database, media, backups and secrets?"
+  fi
   step "removing the portfolio deployment"
   systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
   rm -f "$SERVICE_UNIT"
@@ -896,14 +915,12 @@ cmd_uninstall(){
     nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
   fi
   rm -rf "$APP_ROOT"
-  rm -f "$ENV_FILE"
-  rmdir "$CONF_DIR" 2>/dev/null || true
   rm -f /usr/local/bin/portfolio
   if [ "$purge" -eq 1 ]; then
-    rm -rf "$DATA_ROOT"
-    ok "the data directory was removed as well"
+    rm -rf "$DATA_ROOT" "$CONF_DIR"
+    ok "the database, media, backups and secrets were removed"
   else
-    ok "the data was kept in $DATA_ROOT"
+    ok "database, media, backups and secrets were kept in $DATA_ROOT and $CONF_DIR"
   fi
   ok "the deployment was removed"
 }
