@@ -706,7 +706,10 @@ restore_backup(){
   fi
   warn "restored service is unhealthy; rolling back to pre-restore files"
   service_journal 40
-  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  if ! systemctl stop "$SERVICE_NAME" >/dev/null 2>&1; then
+    warn "could not stop the restored service; previous files are retained in $tmp and the pre-restore backup is $prebackup"
+    return 1
+  fi
   rm -f "$DB_FILE" "$ENV_FILE"; rm -rf "$STORAGE_DIR"
   [ ! -f "$old_db" ] || mv "$old_db" "$DB_FILE"
   [ ! -d "$old_storage" ] || mv "$old_storage" "$STORAGE_DIR"
@@ -859,7 +862,7 @@ cmd_update(){
     prune_releases 2
   else
     warn "the new release did not become healthy - rolling back to $current"
-    systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+    systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "the failed release is still running; stop it manually before restoring backup $backup"
     ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
     sync_cli_from_release "$RELEASES_DIR/$current" || warn "could not restore the previous management CLI"
     restore_backup "$backup" --no-prebackup || warn "the automatic restore failed - use: portfolio restore $backup"
@@ -1060,7 +1063,7 @@ cmd_rollback(){
   fi
   warn "rollback target did not become healthy; restoring code release $current"
   service_journal 40
-  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "the rollback target is still running; stop it manually before switching back"
   ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
   sync_cli_from_release "$RELEASES_DIR/$current" || warn "could not restore the previous management CLI"
   systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
