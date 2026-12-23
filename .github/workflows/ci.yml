@@ -32,8 +32,27 @@ jobs:
           set -euo pipefail
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
       - name: Scan full Git history and working tree for secrets
+        id: gitleaks
         run: |
-          "$RUNNER_TEMP/gitleaks" detect --source . --redact --exit-code 1
+          set -uo pipefail
+          report="$RUNNER_TEMP/gitleaks-report.json"
+          scan_status=0
+          "$RUNNER_TEMP/gitleaks" detect --source . --report-format json --report-path "$report" --redact --exit-code 1 || scan_status=$?
+          if [ -f "$report" ]; then
+            node -e 'const fs=require("node:fs"); const rows=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const safe=rows.map(({RuleID,File,Commit,StartLine,EndLine,Entropy,Fingerprint})=>({rule:RuleID,file:File,commit:Commit,startLine:StartLine,endLine:EndLine,entropy:Entropy,fingerprint:Fingerprint})); fs.writeFileSync(process.argv[2],JSON.stringify(safe,null,2)+"\\n",{mode:0o600}); console.log(JSON.stringify(safe,null,2));' "$report" "$GITHUB_WORKSPACE/gitleaks-findings.json"
+          else
+            echo "::error::Gitleaks did not produce its report."
+            exit 2
+          fi
+          exit "$scan_status"
+      - name: Upload redacted Gitleaks finding metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-redacted-findings
+          path: gitleaks-findings.json
+          if-no-files-found: warn
+          retention-days: 7
 
   dependency-audit:
     name: Dependency vulnerability audit
