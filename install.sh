@@ -50,6 +50,7 @@ Options:
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
   --unattended             never ask a question
+  --yes                    confirm destructive operations in automation
   --help                   this text
   --version                the installer version
 
