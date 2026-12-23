@@ -202,6 +202,16 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # PR merge refs are immutable snapshots. The lockfile-sync job may have
+      # committed the audited lockfile after this run's merge ref was created,
+      # so regenerate and audit the lockfile in this build workspace as well.
+      - name: Regenerate and audit the lockfile used by runtime packs
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          npm audit --audit-level=high
+
       - name: Build the runtime pack
         env:
           TAG: ${{ needs.candidate-version.outputs.tag }}
