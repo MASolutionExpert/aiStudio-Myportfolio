@@ -303,7 +303,30 @@ extract_pack(){
   target="$RELEASES_DIR/$tag"
   listing="$tmp/archive.list"
   tar -tzf "$archive" > "$listing" 2>/dev/null || { rm -rf "$tmp"; die "the runtime pack is not a valid gzip tar archive"; }
-  tar -tvzf "$archive" 2>/dev/null | awk 'substr($1,1,1) == "l" || substr($1,1,1) == "h" { bad=1 } END { exit bad }' || { rm -rf "$tmp"; die "symbolic or hard links are not allowed in runtime packs"; }
+  tar -tvzf "$archive" 2>/dev/null | awk '
+    {
+      kind=substr($1,1,1)
+      if (kind == "h") { bad=1; next }
+      if (kind == "l") {
+        arrow=index($0," -> ")
+        if (!arrow) { bad=1; next }
+        path=substr($0,1,arrow-1)
+        sub(/^.* /,"",path)
+        target=substr($0,arrow+4)
+        if (target ~ /^\//) { bad=1; next }
+        n=split(path,p,"/"); depth=0
+        for (i=1;i<n;i++) if (p[i]!="" && p[i]!=".") depth++
+        n=split(target,t,"/")
+        for (i=1;i<=n;i++) {
+          if (t[i]=="" || t[i]==".") continue
+          if (t[i]=="..") depth--
+          else depth++
+        }
+        if (depth < 1) bad=1
+      }
+    }
+    END { exit bad }
+  ' || { rm -rf "$tmp"; die "runtime pack contains a hard link or an unsafe symbolic link"; }
   while IFS= read -r entry; do
     case "$entry" in portfolio|portfolio/|portfolio/*) ;; *) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
     case "/$entry/" in */../*|*/./*) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
