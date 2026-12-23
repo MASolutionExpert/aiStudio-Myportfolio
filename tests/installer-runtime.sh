@@ -34,7 +34,7 @@ curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
 echo "==> Creating and restoring a real on-host backup"
 sudo portfolio backup
 backup="$(sudo find /var/lib/portfolio/backups -maxdepth 1 -type f \
-  -name 'portfolio-backup-*.tar.gz' -printf '%T@ %p\\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+  -name 'portfolio-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
 [ -n "${backup}" ] && [ -s "${backup}" ] && [ -s "${backup}.sha256" ]
 sudo portfolio restore "${backup}"
 sudo portfolio doctor
