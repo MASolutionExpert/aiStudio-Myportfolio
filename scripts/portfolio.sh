@@ -849,8 +849,11 @@ cmd_update(){
   archive="$(download_pack "$tag" "$arch" "$work")"
   target="$(extract_pack "$archive" "$tag")"
   rm -rf "$work"
-  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
-  ln -sfnT "$target" "$CURRENT_LINK"
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "could not stop the service safely; update cancelled"
+  if ! ln -sfnT "$target" "$CURRENT_LINK"; then
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    die "could not switch the active release symlink; update cancelled"
+  fi
   if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT" && sync_cli_from_release "$target"; then
     ok "the service now runs $tag"
     prune_releases 2
@@ -1046,7 +1049,10 @@ cmd_rollback(){
   backup="$(create_backup)" || die "could not create a pre-rollback backup; rollback cancelled"
   ok "pre-rollback backup created: $backup"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "could not stop the service"
-  ln -sfnT "$RELEASES_DIR/$target" "$CURRENT_LINK"
+  if ! ln -sfnT "$RELEASES_DIR/$target" "$CURRENT_LINK"; then
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    die "could not switch the active release symlink; rollback cancelled"
+  fi
   if systemctl start "$SERVICE_NAME" >/dev/null 2>&1 && wait_for_health "$HEALTH_TIMEOUT" && sync_cli_from_release "$RELEASES_DIR/$target"; then
     ok "application code rolled back to $target"
     info "database schema was not reversed; review migration compatibility before relying on this rollback"
