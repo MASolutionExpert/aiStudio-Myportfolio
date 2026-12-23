@@ -22,7 +22,7 @@ Passed jobs:
 - Quality gate x64 — success, including shell contract, Prisma migration, deterministic seed, TypeScript, ESLint, Vitest, production build, live HTTP probes, and Playwright E2E.
 - Quality gate arm64 — success, including the same checks.
 
-The dependency audit job generated and audited a refreshed `package-lock.json` artifact. The generated lockfile still needs to be committed to the repair branch so the repository's checked-in dependency graph matches the one tested by the audit.
+The dependency audit job generated, installed, and audited a refreshed `package-lock.json`. The workflow then committed that exact artifact to the repair branch as `dfa950584c350f2b91059602b8c6f20cfeb705db`; the checked-in lockfile now contains Tailwind/PostCSS 4.3.5 and no longer contains the vulnerable transitive `tar` package.
 
 ## Implemented repair work
 - Backup now fails closed on missing source data, database validation, archive, or checksum errors.
@@ -34,10 +34,11 @@ The dependency audit job generated and audited a refreshed `package-lock.json` a
 - Production configuration requires an explicit session secret of sufficient length.
 - CI includes full-history Gitleaks scanning, npm audit, x64/arm64 quality gates, production HTTP probes, and Playwright E2E.
 - The Tailwind/PostCSS toolchain was updated to 4.3.5 to eliminate the vulnerable transitive tar dependency from the audited lockfile.
+- Added isolated temporary-root integration drills for backup creation, checksum and archive traversal rejection, exact storage restore, rollback after failed readiness, and safe uninstall/purge. These drills are now part of the x64/arm64 quality workflow and await their first CI result.
 
 ## Remaining acceptance work
 - Commit the audited lockfile from the successful CI artifact.
-- Produce a numbered prerelease and inspect both architecture-specific runtime packs and SHA-256 manifests.
+- Produce a numbered prerelease from the exact latest tested commit and inspect both architecture-specific runtime packs and SHA-256 manifests.
 - Run install, TLS, backup, restore, update/rollback, and uninstall drills on a disposable clean host.
 - Do not use an existing host assigned to another project for destructive deployment tests.
 - No performance claims have been made; performance baselines are still pending.
