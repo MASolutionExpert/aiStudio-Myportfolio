@@ -138,8 +138,8 @@ if [ -e /opt/portfolio/current ] || [ -f /etc/portfolio/portfolio.env ]; then
   install -d -m 0755 /opt/portfolio/bin
   install -m 0755 "$tmp/portfolio.sh" /opt/portfolio/bin/portfolio
   ln -sfn /opt/portfolio/bin/portfolio /usr/local/bin/portfolio
-  bash "$tmp/portfolio.sh" update "$@"
+  bash "$tmp/portfolio.sh" update "--release=$CLI_REF" "$@"
 else
   printf '==> starting a fresh installation\n'
-  bash "$tmp/portfolio.sh" install "$@"
+  bash "$tmp/portfolio.sh" install "--release=$CLI_REF" "$@"
 fi
