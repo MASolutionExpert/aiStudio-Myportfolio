@@ -22,21 +22,7 @@ for arg in "$@"; do
     --channel=*) CLI_CHANNEL="${arg#*=}" ;;
   esac
 done
-if [ -z "$CLI_REF" ]; then
-  case "$CLI_CHANNEL" in
-    stable)
-      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "$API/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-      ;;
-    candidate)
-      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "https://github.com/$REPO/releases.atom" 2>/dev/null | grep -o 'releases/tag/v[0-9][0-9.]*-rc\.[0-9][0-9]*' | head -n 1 | sed 's|.*/||')"
-      ;;
-    *) printf 'unknown release channel: %s\n' "$CLI_CHANNEL" >&2; exit 1 ;;
-  esac
-fi
-[[ "$CLI_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
-  printf 'could not resolve a valid release tag for the deployment CLI\n' >&2
-  exit 1
-}
+
 CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/$CLI_REF/scripts/portfolio.sh}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
 
@@ -113,6 +99,22 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 command -v curl >/dev/null 2>&1 || { printf 'curl is required to download the deployment CLI\n' >&2; exit 1; }
+
+if [ -z "$CLI_REF" ]; then
+  case "$CLI_CHANNEL" in
+    stable)
+      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "$API/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+      ;;
+    candidate)
+      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "https://github.com/$REPO/releases.atom" 2>/dev/null | grep -o 'releases/tag/v[0-9][0-9.]*-rc\.[0-9][0-9]*' | head -n 1 | sed 's|.*/||')"
+      ;;
+    *) printf 'unknown release channel: %s\n' "$CLI_CHANNEL" >&2; exit 1 ;;
+  esac
+fi
+[[ "$CLI_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+  printf 'could not resolve a valid release tag for the deployment CLI\n' >&2
+  exit 1
+}
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
