@@ -83,6 +83,14 @@ function loadConfig(): Config {
     UPLOAD_MAX_SIZE: process.env.UPLOAD_MAX_SIZE,
   });
 
+  if (!parsed.success && process.env.NODE_ENV === 'production') {
+    const details = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    throw new Error(`[config] Invalid production environment: ${details}`);
+  }
+  if (process.env.NODE_ENV === 'production' && (!rawSecret || rawSecret.length < 32)) {
+    throw new Error('[config] SESSION_SECRET must be explicitly configured with at least 32 characters in production.');
+  }
+
   const data = parsed.success ? parsed.data : envSchema.parse({});
 
   const sessionSecretMode: Config['sessionSecretMode'] = data.SESSION_SECRET ? 'env' : 'ephemeral';
