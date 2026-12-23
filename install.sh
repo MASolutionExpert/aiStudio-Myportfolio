@@ -111,6 +111,14 @@ if [ -z "$CLI_REF" ]; then
     *) printf 'unknown release channel: %s\n' "$CLI_CHANNEL" >&2; exit 1 ;;
   esac
 fi
+if [ -z "$CLI_REF" ] && [ "$CLI_CHANNEL" = "stable" ]; then
+  latest_url="$(curl -fsSL --retry 2 --connect-timeout 15 -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null || true)"
+  CLI_REF="${latest_url##*/tag/}"
+  [ "$CLI_REF" != "$latest_url" ] || CLI_REF=""
+fi
+if [ -z "$CLI_REF" ] && [ "$CLI_CHANNEL" = "candidate" ]; then
+  CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "$API/releases?per_page=100" 2>/dev/null | grep -o '"tag_name": *"v[0-9][0-9.]*-rc\.[0-9][0-9]*"' | head -n 1 | sed 's/.*"\([^"]*\)".*/\1/' || true)"
+fi
 [[ "$CLI_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
   printf 'could not resolve a valid release tag for the deployment CLI\n' >&2
   exit 1
