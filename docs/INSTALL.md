@@ -33,9 +33,7 @@ adds is `nginx` plus `certbot` for TLS.
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash
 ```
 
-The bootstrap downloads the deployment CLI (`scripts/portfolio.sh`) and hands
-over to it. The CLI asks three questions - the domain, the certificate contact
-address and the first administrator - and then performs the steps in section 4.
+The bootstrap resolves the selected Candidate or Stable release and downloads `scripts/portfolio.sh` from that exact release tag. It does not fetch the moving `main` branch. The CLI asks for the domain, certificate contact address, application port and first administrator credentials, then performs the steps in section 4.
 
 ### Unattended
 
@@ -54,12 +52,13 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 | `--domain=NAME` | Public domain name. Enables nginx and TLS. |
 | `--email=ADDRESS` | Certificate contact address (Let's Encrypt requires it). |
 | `--admin-user=NAME` | First administrator user name. Default `admin`. |
-| `--admin-password=SECRET` | First administrator password. Generated when omitted. |
+| `--admin-password=SECRET` | First administrator password. Prefer the hidden interactive prompt; command-line values may be visible in process listings. Generated when omitted. |
 | `--port=PORT` | Local port the application binds to. Default `3000`. |
 | `--channel=candidate\|stable` | Which release line to install. Default `candidate`. |
 | `--release=TAG` | Install one exact release, e.g. `v0.5.3-rc.37`. |
 | `--no-tls` | Serve plain HTTP only (no certificate is requested). |
 | `--unattended` | Never ask a question; missing values fall back to their defaults. |
+| `--yes` | Explicitly confirms Restore/Uninstall in automation; use only after reviewing the target. |
 
 ---
 
@@ -107,7 +106,8 @@ renews the certificate. `sqlite3` is used for consistent, online-safe backups.
 ```bash
 sudo useradd --system --home-dir /var/lib/portfolio --shell /usr/sbin/nologin portfolio
 sudo install -d -m 0755 /opt/portfolio/releases
-sudo install -d -m 0750 -o portfolio -g portfolio /etc/portfolio /var/lib/portfolio \
+sudo install -d -m 0750 -o root -g portfolio /etc/portfolio
+sudo install -d -m 0750 -o portfolio -g portfolio /var/lib/portfolio \
   /var/lib/portfolio/data/database /var/lib/portfolio/data/storage
 sudo install -d -m 0700 -o portfolio -g portfolio /var/lib/portfolio/backups
 ```
@@ -286,9 +286,7 @@ sudo certbot --nginx -d example.com -m you@example.com --non-interactive --agree
 ```
 
 Afterwards the site is rewritten with the TLS block and the HTTP to HTTPS
-redirect. If certbot cannot reach the server (DNS not propagated yet, port 80
-closed) the installation still succeeds on HTTP and prints the exact command
-to retry later.
+redirect. If DNS does not resolve or Certbot cannot issue the certificate, the installer stops and reports failure. It does not report an HTTP-only deployment as a successful TLS installation. Fix DNS/firewall access and rerun the certificate command before treating the site as production-ready.
 
 ### 4.13 Install the command
 
@@ -377,10 +375,8 @@ want the existing administrator sessions to survive the migration.
 ## 8. Uninstall
 
 ```bash
-sudo portfolio uninstall          # keeps the data in /var/lib/portfolio
-sudo portfolio uninstall --purge  # removes the data as well
+sudo portfolio uninstall          # asks for confirmation; keeps data and secrets
+sudo portfolio uninstall --purge  # asks you to type PURGE; removes data and secrets
 ```
 
-The uninstall removes the systemd unit, the nginx site, `/opt/portfolio` and
-`/etc/portfolio/portfolio.env`. The database and the media are only deleted
-with `--purge`.
+The uninstall removes the systemd unit, nginx site, `/opt/portfolio` and the CLI. A normal uninstall keeps the database, media, backups and `/etc/portfolio/portfolio.env`. Only `--purge` removes the data and secrets. For unattended operations, `--yes` bypasses confirmation and must be used cautiously.
