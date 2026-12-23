@@ -23,7 +23,6 @@ for arg in "$@"; do
   esac
 done
 
-CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/$CLI_REF/scripts/portfolio.sh}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
 
 usage(){
@@ -115,6 +114,7 @@ fi
   printf 'could not resolve a valid release tag for the deployment CLI\n' >&2
   exit 1
 }
+CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/$CLI_REF/scripts/portfolio.sh}"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
