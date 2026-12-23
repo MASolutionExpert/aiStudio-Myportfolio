@@ -323,6 +323,17 @@ extract_pack(){
   printf '%s' "$target"
 }
 
+sync_cli_from_release(){
+  local release_dir="$1" source="$1/app/scripts/portfolio.sh" staged="$CLI_FILE.new"
+  if [ ! -f "$source" ]; then
+    warn "release $(basename "$release_dir") does not contain a bundled management CLI; keeping the current CLI"
+    return 0
+  fi
+  install -m 0755 "$source" "$staged" || return 1
+  mv -f "$staged" "$CLI_FILE" || return 1
+  ln -sfn "$CLI_FILE" /usr/local/bin/portfolio || return 1
+}
+
 installed_version(){
   if [ -f "$CURRENT_LINK/VERSION" ]; then
     head -n 1 "$CURRENT_LINK/VERSION" | tr -d '\r\n'
@@ -817,13 +828,14 @@ cmd_update(){
   rm -rf "$work"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
   ln -sfnT "$target" "$CURRENT_LINK"
-  if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"; then
+  if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT" && sync_cli_from_release "$target"; then
     ok "the service now runs $tag"
     prune_releases 2
   else
     warn "the new release did not become healthy - rolling back to $current"
     systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
     ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
+    sync_cli_from_release "$RELEASES_DIR/$current" || warn "could not restore the previous management CLI"
     restore_backup "$backup" --no-prebackup || warn "the automatic restore failed - use: portfolio restore $backup"
     systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
     die "the update failed and was rolled back to $current"
@@ -1012,7 +1024,7 @@ cmd_rollback(){
   ok "pre-rollback backup created: $backup"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "could not stop the service"
   ln -sfnT "$RELEASES_DIR/$target" "$CURRENT_LINK"
-  if systemctl start "$SERVICE_NAME" >/dev/null 2>&1 && wait_for_health "$HEALTH_TIMEOUT"; then
+  if systemctl start "$SERVICE_NAME" >/dev/null 2>&1 && wait_for_health "$HEALTH_TIMEOUT" && sync_cli_from_release "$RELEASES_DIR/$target"; then
     ok "application code rolled back to $target"
     info "database schema was not reversed; review migration compatibility before relying on this rollback"
     return 0
@@ -1021,6 +1033,7 @@ cmd_rollback(){
   service_journal 40
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
   ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
+  sync_cli_from_release "$RELEASES_DIR/$current" || warn "could not restore the previous management CLI"
   systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
   wait_for_health "$HEALTH_TIMEOUT" || warn "the previous release did not recover; pre-rollback backup: $backup"
   die "rollback to $target failed; code pointer returned to $current"
