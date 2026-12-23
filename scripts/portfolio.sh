@@ -737,7 +737,7 @@ cmd_install(){
   if [ -n "$DOMAIN" ] && command -v nginx >/dev/null 2>&1; then
     step "configuring nginx for $DOMAIN"
     write_nginx_site http
-    systemctl enable nginx >/dev/null 2>&1 || true
+    systemctl enable nginx >/dev/null 2>&1 || die "could not enable nginx"
     systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
     if [ "$TLS_MODE" != "no" ]; then
       info "requesting a certificate for $DOMAIN"
@@ -753,8 +753,9 @@ cmd_install(){
   elif [ -n "$DOMAIN" ]; then
     warn "nginx is not available; the application is reachable on port $PORT only"
   fi
-  if [ -f "$0" ]; then install -m 0755 "$0" "$CLI_FILE" 2>/dev/null || true; fi
-  ln -sfn "$CLI_FILE" /usr/local/bin/portfolio 2>/dev/null || true
+  [ -f "$0" ] || die "the deployment CLI source file is missing"
+  install -m 0755 "$0" "$CLI_FILE" || die "could not install the portfolio CLI"
+  ln -sfn "$CLI_FILE" /usr/local/bin/portfolio || die "could not create /usr/local/bin/portfolio"
   step "the installation is complete"
   if [ -n "$DOMAIN" ]; then
     if [ "$TLS_MODE" = "no" ]; then printf '  URL        : http://%s\n' "$DOMAIN"; else printf '  URL        : https://%s\n' "$DOMAIN"; fi
@@ -890,7 +891,7 @@ cmd_doctor(){
   check "the service is running" "systemctl is-active $SERVICE_NAME"
   check "the current release is complete" "[ -f $CURRENT_LINK/VERSION ] && [ -x $CURRENT_LINK/bin/portfolio-start.sh ]"
   check "the configuration file exists" "[ -f $ENV_FILE ]"
-  check "the configuration file is not world readable" "[ \$(stat -c %a $ENV_FILE 2>/dev/null || echo 999) != 644 ]"
+  check "the configuration is owned by root:portfolio with mode 640" "[ \"\$(stat -c '%a:%U:%G' $ENV_FILE 2>/dev/null)\" = '640:root:$SERVICE_USER' ]
   check "the database file exists" "[ -f $DB_FILE ]"
   check "the database passes the integrity check" "command -v sqlite3 >/dev/null 2>&1 && sqlite3 $DB_FILE 'PRAGMA integrity_check;' | grep -q '^ok$'"
   check "the storage directory is writable" "[ -d $STORAGE_DIR ] && [ -w $STORAGE_DIR ]"
