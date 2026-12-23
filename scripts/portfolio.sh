@@ -135,6 +135,31 @@ require_root(){
   fi
 }
 
+check_network_preflight(){
+  local port
+  for port in "$PORT"; do
+    if ss -H -ltn 2>/dev/null | awk -v suffix=":$port" '$4 ~ (suffix "$") { found=1 } END { exit !found }'; then
+      die "application port $port is already in use"
+    fi
+  done
+  if [ -n "$DOMAIN" ]; then
+    for port in 80; do
+      if ss -H -ltn 2>/dev/null | awk -v suffix=":$port" '$4 ~ (suffix "$") { found=1 } END { exit !found }'; then
+        die "port $port is already in use; stop the conflicting service before configuring nginx"
+      fi
+    done
+    if [ "$TLS_MODE" != "no" ]; then
+      port=443
+      if ss -H -ltn 2>/dev/null | awk -v suffix=":$port" '$4 ~ (suffix "$") { found=1 } END { exit !found }'; then
+        die "port 443 is already in use; stop the conflicting service before configuring TLS"
+      fi
+    fi
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+      warn "UFW is active. Verify inbound TCP 80 and 443 are allowed; the installer will not change firewall or SSH rules."
+    fi
+  fi
+}
+
 need_cmd(){
   command -v "$1" >/dev/null 2>&1 || die "the command '$1' is missing on this server"
 }
@@ -692,6 +717,7 @@ cmd_install(){
     [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]] || die "invalid domain name: $DOMAIN"
     getent ahosts "$DOMAIN" >/dev/null 2>&1 || die "DNS for $DOMAIN does not resolve; configure its A/AAAA record before installing"
   fi
+  check_network_preflight
   if [ -n "$DOMAIN" ] && [ "$TLS_MODE" != "no" ]; then
     if [ -z "$CERT_EMAIL" ]; then CERT_EMAIL="$(ask 'Certificate contact email: ' '')"; fi
     [ -n "$CERT_EMAIL" ] || die "a certificate contact email is required (--email=ADDRESS)"
