@@ -57,8 +57,7 @@ One command, on a freshly prepared server:
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash
 ```
 
-The installer asks for the domain, the certificate contact email, the application port and the
-first administrator credentials, then performs the whole installation.
+The bootstrap resolves the selected Candidate or Stable release and downloads that release's own deployment CLI (not the moving main branch). The CLI asks for the domain, certificate contact email, application port and first administrator credentials, then performs the installation.
 
 ### Non-interactive installation
 
@@ -83,12 +82,13 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 | `--domain=<name>` | Public domain name. Required for a TLS installation; it becomes `DOMAIN` and `APP_URL`. |
 | `--email=<address>` | Contact address for the Let's Encrypt certificate (and the administrator e-mail). |
 | `--admin-user=<name>` | Username of the first administrator. Default `admin`. |
-| `--admin-password=<secret>` | Password of the first administrator. Generated and printed when omitted. |
+| `--admin-password=<secret>` | Password of the first administrator. Prefer the interactive hidden prompt; command-line values may be visible in process listings. Generated and printed when omitted. |
 | `--port=<port>` | Local port the application listens on. Default `3000`; it is bound to `127.0.0.1` only. |
 | `--channel=candidate|stable` | Which release line to install. `candidate` = newest `vX.Y.Z-rc.N`, `stable` = newest approved `vX.Y.Z`. Default `candidate`. |
 | `--release=<tag>` | Install one exact release tag (for example `v0.5.3` or `v0.5.3-rc.37`). Wins over `--channel`. |
 | `--no-tls` | Do not request a certificate and do not enable the HTTPS redirect. The site is then served over plain HTTP. |
 | `--unattended` | Never ask a question; every value comes from the flags. |
+| `--yes` | Explicitly confirms destructive Restore/Uninstall operations in automation. Use only after reviewing the target. |
 | `--help` | Print the usage and exit. |
 | `--version` | Print the installer version and exit. |
 
@@ -154,9 +154,7 @@ A backup is a single `tar.gz` written to `/var/lib/portfolio/backups/`, next to 
 * the complete media directory,
 * the configuration file `portfolio.env` (secrets included — treat the archive as sensitive).
 
-`portfolio restore` verifies the checksum first, refuses a damaged archive, restores the
-database, the media and the configuration, restarts the service and health-checks the result.
-Both operations are documented as a drill in [docs/OPERATIONS.md](docs/OPERATIONS.md).
+portfolio restore requires the checksum manifest, rejects unsafe archive paths and links, validates the SQLite database, and creates a separate pre-restore backup before touching the live data. It replaces the database, media and configuration as one controlled operation, then runs a readiness check. If the restored service fails, it attempts to put the previous files back. A successful restore leaves the pre-restore backup available for recovery. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## 8. Uninstall
 
@@ -165,13 +163,9 @@ sudo portfolio uninstall          # removes the installation, keeps the data
 sudo portfolio uninstall --purge  # also removes the data and the secrets
 ```
 
-`portfolio uninstall` stops and disables the service, removes the systemd unit, removes the
-nginx site and the certificate renewal configuration, deletes `/opt/portfolio` and the
-`/usr/local/bin/portfolio` command. The database, the media, the backups and
-`/etc/portfolio/portfolio.env` are **kept**.
+portfolio uninstall asks for confirmation, stops and disables the service, removes the systemd unit and nginx site, and deletes /opt/portfolio and /usr/local/bin/portfolio. The database, media, backups and /etc/portfolio/portfolio.env are **kept**.
 
-`--purge` additionally deletes `/var/lib/portfolio` (database, media, backups) and
-`/etc/portfolio`. This is irreversible — take a backup and copy it off the server first.
+--purge additionally deletes /var/lib/portfolio (database, media, backups) and /etc/portfolio. It requires typing PURGE interactively. --yes can bypass the prompt for automation, so use it only after reviewing the exact target. This is irreversible — take a backup and copy it off the server first.
 
 ## 9. Troubleshooting
 
