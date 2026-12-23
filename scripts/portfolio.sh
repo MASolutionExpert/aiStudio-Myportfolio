@@ -304,6 +304,13 @@ installed_version(){
   fi
 }
 
+load_installed_port(){
+  [ -f "$ENV_FILE" ] || return 0
+  local configured
+  configured="$(sed -n 's/^PORT=//p' "$ENV_FILE" | head -n 1)"
+  [[ "$configured" =~ ^[0-9]{1,5}$ ]] && [ "$configured" -ge 1 ] && [ "$configured" -le 65535 ] || die "the installed configuration contains an invalid PORT"
+  PORT="$configured"
+}
 # --------------------------------------------------------------------------
 # the files the installer writes
 # --------------------------------------------------------------------------
@@ -756,6 +763,7 @@ cmd_update(){
   local arch tag current work archive target backup
   current="$(installed_version)"
   [ -n "$current" ] || die "there is no installation on this server"
+  load_installed_port
   arch="$(detect_arch)"
   tag="$(resolve_release_tag || true)"
   [ -n "$tag" ] || die "no release could be resolved - check that this server can reach github.com"
@@ -788,6 +796,7 @@ cmd_update(){
 # --------------------------------------------------------------------------
 
 cmd_status(){
+  load_installed_port
   local version state health
   version="$(installed_version)"
   step "status"
@@ -844,6 +853,7 @@ cmd_restore(){
   [ -n "$archive" ] || die "usage: portfolio restore <backup-file>"
   [ -f "$archive" ] || archive="$BACKUP_DIR/$archive"
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
+  load_installed_port
   confirm_destructive "Restore $archive? Current data will first be backed up."
   step "restoring $archive"
   restore_backup "$archive" || die "the service did not become healthy after the restore"
@@ -851,6 +861,7 @@ cmd_restore(){
 }
 
 cmd_doctor(){
+  load_installed_port
   local failed=0 domain=""
   check(){
     if eval "$2" >/dev/null 2>&1; then printf '  ok   %s\n' "$1";
@@ -940,9 +951,9 @@ cmd_uninstall(){
 cmd_rollback(){
   require_root
   local current target backup d
-  local -a releases=()
   current="$(installed_version)"
   [ -n "$current" ] || die "there is no installed release to roll back"
+  load_installed_port
   target="${REQUESTED_TAG:-${EXTRA_ARGS[0]:-}}"
   if [ -z "$target" ]; then
     while IFS= read -r d; do
