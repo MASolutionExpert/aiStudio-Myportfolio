@@ -219,5 +219,7 @@ service listens on the configured port, bound to `127.0.0.1`, behind nginx.
 * [docs/OPERATIONS.md](docs/OPERATIONS.md) — the runbook: updates, backups, certificates, monitoring, scaling and incidents.
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the application architecture.
 * [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) — the candidate → approval → stable release model.
+* [ROADMAP.md](ROADMAP.md) — the ordered repair and performance roadmap.
+* [STATUS.md](STATUS.md) — current implementation and verification status.
 
 Releases: https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases
