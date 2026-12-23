@@ -240,7 +240,7 @@ resolve_release_tag(){
     esac
   fi
   [ -n "$tag" ] || return 1
-  validate_release_tag "$tag"
+  validate_release_tag "$tag" || return 1
   printf '%s' "$tag"
 }
 
@@ -270,7 +270,7 @@ download_pack(){
 extract_pack(){
   # extract_pack <archive> <tag> -> prints the release directory
   local archive="$1" tag="$2" tmp target listing entry
-  validate_release_tag "$tag"
+  validate_release_tag "$tag" || die "invalid release tag: $tag"
   tmp="$(mktemp -d)"
   target="$RELEASES_DIR/$tag"
   listing="$tmp/archive.list"
@@ -516,9 +516,8 @@ service_journal(){
 
 validate_release_tag(){
   local tag="${1:-}"
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid release tag '$tag' (expected vX.Y.Z or vX.Y.Z-rc.N)"
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
 }
-
 validate_archive_entries(){
   local archive="$1" listing="$2" entry
   tar -tzf "$archive" > "$listing" 2>/dev/null || return 1
