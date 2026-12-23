@@ -7,7 +7,7 @@ set -Eeuo pipefail
 BASE_TAG="${BASE_TAG:-v0.6.0-rc.3}"
 DOMAIN="portfolio.test"
 PORT="43127"
-CLI_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/scripts/portfolio.sh"
+CLI_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${COMMIT_SHA}/scripts/portfolio.sh"
 
 echo "==> Mapping ${DOMAIN} to the disposable runner"
 echo "127.0.0.1 ${DOMAIN}" | sudo tee -a /etc/hosts >/dev/null
