@@ -49,6 +49,7 @@ APP_PATHS=(
   "prisma"
   "public"
   "scripts/seed.ts"
+  "scripts/portfolio.sh"
   "package.json"
   "package-lock.json"
   "next.config.mjs"
@@ -206,7 +207,7 @@ else
   info "source: fallback copy (git not available)"
 fi
 
-for required in package.json package-lock.json next.config.mjs prisma/schema.prisma app src scripts/seed.ts; do
+for required in package.json package-lock.json next.config.mjs prisma/schema.prisma app src scripts/seed.ts scripts/portfolio.sh; do
   [ -e "$APP_DIR/$required" ] || die "the application tree is incomplete: $required is missing"
 done
 
