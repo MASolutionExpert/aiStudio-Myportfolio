@@ -580,7 +580,7 @@ create_backup(){
 }
 
 restore_backup(){
-  local archive="$1" tmp listing prebackup restored_port old_port
+  local archive="$1" skip_prebackup="\${2:-no}" tmp listing prebackup restored_port old_port
   local staged_db staged_storage staged_env old_db old_storage old_env
   tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || return 1
   listing="$tmp/archive.list"
@@ -594,8 +594,12 @@ restore_backup(){
   restored_port="$(sed -n 's/^PORT=//p' "$tmp/extracted/payload/config/portfolio.env" | head -n 1)"
   [[ "$restored_port" =~ ^[0-9]{1,5}$ ]] && [ "$restored_port" -ge 1 ] && [ "$restored_port" -le 65535 ] \
     || { rm -rf "$tmp"; die "backup configuration contains an invalid application port"; }
-  prebackup="$(create_backup)" || { rm -rf "$tmp"; die "could not create pre-restore backup; restore cancelled"; }
-  ok "pre-restore backup created: $prebackup"
+  if [ "$skip_prebackup" = "no" ]; then
+    prebackup="$(create_backup)" || { rm -rf "$tmp"; die "could not create pre-restore backup; restore cancelled"; }
+    ok "pre-restore backup created: $prebackup"
+  else
+    prebackup="$archive (the update's pre-change backup)"
+  fi
   staged_db="$tmp/staged-database.sqlite"; staged_storage="$tmp/staged-storage"; staged_env="$CONF_DIR/.portfolio.env.restore.$$"
   old_db="$tmp/previous-database.sqlite"; old_storage="$tmp/previous-storage"; old_env="$tmp/previous-portfolio.env"
   cp -a "$tmp/extracted/payload/database/portfolio.sqlite" "$staged_db" || { rm -rf "$tmp"; return 1; }
@@ -773,7 +777,7 @@ cmd_update(){
     warn "the new release did not become healthy - rolling back to $current"
     systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
     ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
-    restore_backup "$backup" || warn "the automatic restore failed - use: portfolio restore $backup"
+    restore_backup "$backup" --no-prebackup || warn "the automatic restore failed - use: portfolio restore $backup"
     systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
     die "the update failed and was rolled back to $current"
   fi
