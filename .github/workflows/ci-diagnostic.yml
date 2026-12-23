@@ -1,0 +1,19 @@
+name: CI runner diagnostic
+
+on:
+  push:
+    branches:
+      - repair/phase-2-ci-validation
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm workflow execution
+        run: |
+          echo "GitHub Actions runner started"
+          echo "SHA=$GITHUB_SHA"
