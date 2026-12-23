@@ -72,6 +72,7 @@ portfolio - deployment CLI for the Portfolio & Lightweight CMS
 Usage:
   portfolio install [flags]       install the service on this server
   portfolio update [flags]        install a newer release (backup, rollback on failure)
+  portfolio rollback [--release=TAG] restore the previous code release
   portfolio status                service, version, health and disk usage
   portfolio logs [--follow]       the service journal
   portfolio backup                database + media + configuration backup
@@ -929,6 +930,45 @@ cmd_uninstall(){
   ok "the deployment was removed"
 }
 
+cmd_rollback(){
+  require_root
+  local current target backup d
+  local -a releases=()
+  current="$(installed_version)"
+  [ -n "$current" ] || die "there is no installed release to roll back"
+  target="\${REQUESTED_TAG:-\${EXTRA_ARGS[0]:-}}"
+  if [ -z "$target" ]; then
+    while IFS= read -r d; do
+      d="\${d##* }"
+      d="$(basename "$d")"
+      [ "$d" = "$current" ] && continue
+      target="$d"
+      break
+    done < <(find "$RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null | sort -rn)
+  fi
+  [ -n "$target" ] || die "no previous release is available"
+  validate_release_tag "$target" || die "invalid rollback release tag: $target"
+  [ "$target" != "$current" ] || die "the requested rollback target is already active"
+  [ -f "$RELEASES_DIR/$target/VERSION" ] || die "release $target is not installed locally"
+  confirm_destructive "Rollback application code from $current to $target? A database backup will be created first."
+  backup="$(create_backup)" || die "could not create a pre-rollback backup; rollback cancelled"
+  ok "pre-rollback backup created: $backup"
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || die "could not stop the service"
+  ln -sfnT "$RELEASES_DIR/$target" "$CURRENT_LINK"
+  if systemctl start "$SERVICE_NAME" >/dev/null 2>&1 && wait_for_health "$HEALTH_TIMEOUT"; then
+    ok "application code rolled back to $target"
+    info "database schema was not reversed; review migration compatibility before relying on this rollback"
+    return 0
+  fi
+  warn "rollback target did not become healthy; restoring code release $current"
+  service_journal 40
+  systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  ln -sfnT "$RELEASES_DIR/$current" "$CURRENT_LINK"
+  systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+  wait_for_health "$HEALTH_TIMEOUT" || warn "the previous release did not recover; pre-rollback backup: $backup"
+  die "rollback to $target failed; code pointer returned to $current"
+}
+
 cmd_version(){
   printf 'portfolio CLI 2.0.0\n'
   local version
@@ -985,12 +1025,13 @@ main(){
   if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then command="$1"; shift; fi
   [ -n "$command" ] || command="status"
   case "$command" in
-    logs|restore|uninstall) EXTRA_ALLOWED=1 ;;
+    logs|restore|uninstall|rollback) EXTRA_ALLOWED=1 ;;
   esac
   parse_args "$@"
   case "$command" in
     install) cmd_install ;;
     update) cmd_update ;;
+    rollback) cmd_rollback ;;
     status) cmd_status ;;
     logs) cmd_logs ;;
     backup) cmd_backup ;;
