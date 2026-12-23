@@ -14,8 +14,7 @@ permissions:
 
 concurrency:
   group: portfolio-${{ github.ref }}
-  queue: max
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   quality:
