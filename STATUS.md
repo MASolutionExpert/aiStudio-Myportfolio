@@ -23,10 +23,10 @@ Last updated: 2026-12-23
 - [x] Add explicit code-release rollback command with pre-rollback backup.
 - [x] Make doctor return a failing exit status when checks fail.
 - [x] Fail closed when TLS issuance fails; validate domain, port and config directory permissions.
-- [ ] Run CI shell, typecheck, lint, Vitest and production build on the repair branch.
-- [ ] Review CI logs and fix any regression.
-- [ ] Open/verify a Candidate artifact for operator testing (depends on release workflow support).
-- [ ] Final Phase 1 report and approval to proceed.
+- [x] Run CI shell contract, Prisma migration, TypeScript, ESLint, Vitest and production build on x64 and ARM64.
+- [x] Review both CI job results and production health-probe logs; both architectures passed.
+- [ ] Publish a versioned Candidate runtime pack for operator testing; current workflow skips pack builds on pull_request and only publishes from main. Phase 2 will correct this.
+- [x] Final Phase 1 code and CI report prepared; PR #39 remains open and unmerged for owner review.
 
 ## Performance requirement
 
@@ -39,6 +39,6 @@ This is a public portfolio and showcase. Performance is a release requirement, n
 
 Do not add heavyweight dependencies or introduce unnecessary client-side rendering. Performance changes must be backed by before/after measurements.
 
-## Verification caveat
+## GitHub verification\n\n- PR: https://github.com/MASolutionExpert/aiStudio-Myportfolio/pull/39\n- CI run: https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/runs/51417926359\n- x64: success — shell gate, Prisma migration, typecheck, lint, Vitest, production build and live probes.\n- ARM64: success — same checks.\n- Candidate publication: skipped by the existing workflow because the event is pull_request.\n\n## Verification caveat
 
 No production server has been accessed. Local container network access to GitHub is unavailable in this session; branch-level GitHub Actions is the required execution environment for repository tests. No change is considered verified until its CI result and logs have been inspected.
