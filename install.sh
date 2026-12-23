@@ -131,5 +131,13 @@ printf '==> downloading the deployment CLI\n'
 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$tmp/portfolio.sh" "$CLI_URL" \
   || { printf 'could not download %s\n' "$CLI_URL" >&2; exit 1; }
 chmod 0755 "$tmp/portfolio.sh"
-printf '==> starting the installation\n'
-bash "$tmp/portfolio.sh" "$@"
+if [ -e /opt/portfolio/current ] || [ -f /etc/portfolio/portfolio.env ]; then
+  printf '==> refreshing the deployment CLI and updating the existing installation\n'
+  install -d -m 0755 /opt/portfolio/bin
+  install -m 0755 "$tmp/portfolio.sh" /opt/portfolio/bin/portfolio
+  ln -sfn /opt/portfolio/bin/portfolio /usr/local/bin/portfolio
+  bash "$tmp/portfolio.sh" update "$@"
+else
+  printf '==> starting a fresh installation\n'
+  bash "$tmp/portfolio.sh" install "$@"
+fi
