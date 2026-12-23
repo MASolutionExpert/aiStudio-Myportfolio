@@ -212,7 +212,7 @@ latest_candidate_tag(){
   fi
   json="$(curl -fsS --max-time 30 "$API/releases?per_page=20" 2>/dev/null || true)"
   if [ -n "$json" ]; then
-    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | grep -E '^-rc\.' -m1 || true)"
+    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"v[0-9][0-9.]*-rc\.[0-9][0-9]*"' | sed 's/.*"\([^"]*\)"$/\1/' | head -n 1 || true)"
     if [ -z "$tag" ]; then
       tag="$(printf '%s' "$json" | parse_stable_tag_from_json || true)"
     fi
@@ -278,15 +278,16 @@ extract_pack(){
   target="$RELEASES_DIR/$tag"
   listing="$tmp/archive.list"
   tar -tzf "$archive" > "$listing" 2>/dev/null || { rm -rf "$tmp"; die "the runtime pack is not a valid gzip tar archive"; }
+  tar -tvzf "$archive" 2>/dev/null | awk 'substr($1,1,1) == "l" || substr($1,1,1) == "h" { bad=1 } END { exit bad }' || { rm -rf "$tmp"; die "symbolic or hard links are not allowed in runtime packs"; }
   while IFS= read -r entry; do
     case "$entry" in portfolio|portfolio/|portfolio/*) ;; *) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
     case "/$entry/" in */../*|*/./*) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
     [[ "$entry" != /* ]] || { rm -rf "$tmp"; die "absolute path in runtime pack"; }
   done < "$listing"
   tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the runtime pack could not be extracted"; }
-  if [ ! -f "$tmp/portfolio/VERSION" ]; then
+  if [ ! -f "$tmp/portfolio/VERSION" ] || [ "$(head -n 1 "$tmp/portfolio/VERSION" | tr -d '\r\n')" != "$tag" ]; then
     rm -rf "$tmp"
-    die "the runtime pack is incomplete (no VERSION file inside)"
+    die "the runtime pack is incomplete or its VERSION does not match the requested tag"
   fi
   rm -rf "$target"
   install -d -m 0755 "$target"
