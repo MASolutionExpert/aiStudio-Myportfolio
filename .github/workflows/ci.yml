@@ -28,23 +28,32 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Scan repository history for secrets
-        uses: gitleaks/gitleaks-action@v2.3.9
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Gitleaks
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz |
+            tar -xz -C "$RUNNER_TEMP" gitleaks
+      - name: Scan full Git history and working tree for secrets
+        run: "$RUNNER_TEMP/gitleaks" detect --source . --redact --exit-code 1
 
-  dependency-review:
-    name: Dependency vulnerability review
+  dependency-audit:
+    name: Dependency vulnerability audit
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@v4.6.0
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
         with:
-          fail-on-severity: high
-          comment-summary-in-pr: always
+          node-version: '22'
+          cache: 'npm'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Audit dependency tree (fail on high or critical)
+        run: npm audit --audit-level=high
 
   quality:
     name: Quality gate (x64)
