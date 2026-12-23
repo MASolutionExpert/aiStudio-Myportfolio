@@ -515,7 +515,7 @@ service_journal(){
 }
 
 validate_release_tag(){
-  local tag="\${1:-}"
+  local tag="${1:-}"
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "invalid release tag '$tag' (expected vX.Y.Z or vX.Y.Z-rc.N)"
 }
 
@@ -883,7 +883,7 @@ cmd_doctor(){
 }
 
 confirm_destructive(){
-  local prompt="$1" expected="\${2:-yes}" answer=""
+  local prompt="$1" expected="${2:-yes}" answer=""
   if [ "$CONFIRM_YES" -eq 1 ]; then return 0; fi
   if [ ! -r /dev/tty ]; then die "confirmation is required; rerun interactively or pass --yes after reviewing the operation"; fi
   if [ "$expected" = "PURGE" ]; then
