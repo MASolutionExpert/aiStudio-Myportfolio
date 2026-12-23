@@ -14,7 +14,7 @@ behind nginx. Every command in this document is meant to be copy-pasteable on th
 | Backups | `/var/lib/portfolio/backups/` |
 | Releases | `/opt/portfolio/releases/<version>/`, active one via `/opt/portfolio/current` |
 | Logs | `journalctl -u portfolio` |
-| Command | `/usr/local/bin/portfolio` (`install`, `update`, `status`, `logs`, `backup`, `restore`, `doctor`, `uninstall`, `version`) |
+| Command | `/usr/local/bin/portfolio` (`install`, `update`, `rollback`, `status`, `logs`, `backup`, `restore`, `doctor`, `uninstall`, `version`) |
 
 ---
 
@@ -92,17 +92,14 @@ The update is transactional and never leaves the server in a half-updated state.
   service that does not come up, a readiness probe that never turns green — the updater restores
   the previous symlink, restarts the service and verifies readiness again. The failed release
   directory is removed.
-* **Manual.** A previous release directory is kept, so a rollback is a symlink move:
+* **Manual.** Use the managed rollback command. It creates a pre-rollback backup, switches the release symlink and checks readiness; if the target fails, it switches back:
 
   ```bash
-  ls -1 /opt/portfolio/releases/
-  sudo ln -sfn /opt/portfolio/releases/v0.5.2 /opt/portfolio/current
-  sudo systemctl restart portfolio
-  curl -fsS http://127.0.0.1:3000/api/readyz
+  sudo portfolio rollback
+  sudo portfolio rollback --release=v0.5.2
   ```
 
-  Update `APP_URL`, `DOMAIN` or anything else that changed in `/etc/portfolio/portfolio.env`
-  by hand if the two releases differ in configuration.
+  The command changes application code only. It does not reverse database migrations.
 * **Schema caveat.** A rollback does **not** reverse Prisma migrations. If the old application
   cannot use the migrated schema, restore the database from the backup taken before the update
   (section 4) — that is the only safe way back.
@@ -134,10 +131,11 @@ The update is transactional and never leaves the server in a half-updated state.
 
 The archive contains:
 
-* a **consistent SQLite snapshot** (taken with the SQLite backup API while the service runs, so
-  it is safe against a live database),
+* a **consistent SQLite snapshot** (taken with the SQLite backup API while the service runs, then checked with `PRAGMA integrity_check`),
 * the complete **media tree** (`/var/lib/portfolio/data/storage`),
 * the **configuration** `/etc/portfolio/portfolio.env` — secrets included.
+
+A backup is considered successful only if database, media and configuration copies all succeed, the archive structure is valid, and its SHA-256 manifest is written. Symbolic and hard links are rejected from restore archives.
 
 Because it contains the secrets and the session key, a backup archive is sensitive: keep it
 encrypted wherever it is stored off the server, and restrict the permissions on the copy
@@ -186,10 +184,7 @@ the previous one). Backups can only be deleted after an off-site copy exists.
 sudo portfolio restore /var/lib/portfolio/backups/portfolio-backup-v0.5.3-20261210T083600Z.tar.gz
 ```
 
-The command verifies the SHA-256 manifest first and **refuses a damaged archive**. On success it
-stops the service, restores the database, the media and the configuration, restarts the service
-and waits for `/api/readyz`. The restored database is the one from the backup, so any change
-made after that backup is lost — that is the point.
+The command requires the matching SHA-256 manifest and **refuses a missing or damaged checksum**, unsafe paths, links, incomplete payloads and an SQLite integrity failure. Before stopping the service it creates a separate pre-restore backup. It then replaces the database, media tree and configuration (rather than merging old and new media), starts the service and waits for `/api/readyz`. If the restored service fails its readiness check, it attempts to restore the previous files and restart the previous configuration. The restored database is the one from the selected backup, so changes made after that backup are lost.
 
 ### 4.2 The monthly drill
 
