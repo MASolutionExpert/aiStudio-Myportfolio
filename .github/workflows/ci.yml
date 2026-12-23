@@ -1,8 +1,9 @@
 name: CI — Quality, Candidate Releases & Stable Promotion
 
-# Every push to main produces a numbered candidate release that carries the
-# runtime packs (one per architecture) plus the installer. Nothing is built on
-# the server: the packs are the only artifact a deployment downloads.
+# A successful same-repository PR also produces a numbered test candidate so
+# it can be installed and exercised before merge. Successful pushes to main
+# continue the candidate line. Nothing is built on the server: runtime packs
+# are the only application artifacts a deployment downloads.
 
 on:
   push:
@@ -101,7 +102,7 @@ jobs:
 
   candidate-version:
     name: Compute the next candidate tag
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -140,7 +141,7 @@ jobs:
   build-pack:
     name: Build runtime pack (${{ matrix.arch }})
     needs: [quality, quality-arm, candidate-version]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
@@ -179,7 +180,7 @@ jobs:
   publish-candidate:
     name: Publish numbered test candidate
     needs: [build-pack, candidate-version]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: write
