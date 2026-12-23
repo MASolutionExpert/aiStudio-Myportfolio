@@ -522,6 +522,7 @@ validate_release_tag(){
 validate_archive_entries(){
   local archive="$1" listing="$2" entry
   tar -tzf "$archive" > "$listing" 2>/dev/null || return 1
+  tar -tvzf "$archive" 2>/dev/null | awk 'substr($1,1,1) == "l" || substr($1,1,1) == "h" { bad=1 } END { exit bad }' || return 1
   [ -s "$listing" ] || return 1
   while IFS= read -r entry; do
     case "$entry" in payload|payload/|payload/*) ;; *) return 1 ;; esac
