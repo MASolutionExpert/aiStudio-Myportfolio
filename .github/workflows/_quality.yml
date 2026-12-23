@@ -144,11 +144,8 @@ jobs:
           SESSION_SECRET: ci-placeholder-session-secret-32chars
         run: |
           set -euo pipefail
-          (npm run start >/tmp/next-e2e.log 2>&1 &)
-          for i in $(seq 1 40); do
-            curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 && break
-            sleep 2
-          done
-          curl -fsS http://127.0.0.1:3000/api/healthz >/dev/null
-          npm run test:e2e
+          # The production server was started and health-checked in the previous
+          # step. Do not run the npm test:e2e pretest hook here: it reapplies
+          # SQLite migrations while the live server has the database open.
+          npx playwright test
 
