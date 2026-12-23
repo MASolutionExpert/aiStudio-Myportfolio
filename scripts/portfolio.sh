@@ -49,6 +49,7 @@ ADMIN_EMAIL=""
 ADMIN_PASSWORD=""
 TLS_MODE="auto"
 UNATTENDED=0
+CONFIRM_YES=0
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -100,12 +101,13 @@ parse_args(){
       --domain=*) DOMAIN="${1#*=}" ;;
       --email=*) CERT_EMAIL="${1#*=}" ;;
       --admin-user=*) ADMIN_USER="${1#*=}" ;;
-      --admin-password=*) ADMIN_PASSWORD="${1#*=}" ;;
+      --admin-password=*) ADMIN_PASSWORD="${1#*=}"; warn "passing --admin-password on the command line may expose it in process listings; prefer the interactive prompt" ;;
       --port=*) PORT="${1#*=}" ;;
       --channel=*) CHANNEL="${1#*=}" ;;
       --release=*) REQUESTED_TAG="${1#*=}" ;;
       --no-tls) TLS_MODE="no" ;;
       --unattended) UNATTENDED=1 ;;
+      --yes|-y) CONFIRM_YES=1 ;;
       --help|-h) usage; exit 0 ;;
       --version) printf 'portfolio 2.0.0\n'; exit 0 ;;
       *)
@@ -227,12 +229,18 @@ latest_stable_tag(){
 }
 
 resolve_release_tag(){
-  if [ -n "$REQUESTED_TAG" ]; then printf '%s' "$REQUESTED_TAG"; return 0; fi
-  case "$CHANNEL" in
-    stable) latest_stable_tag ;;
-    candidate) latest_candidate_tag ;;
-    *) return 1 ;;
-  esac
+  local tag=""
+  if [ -n "$REQUESTED_TAG" ]; then tag="$REQUESTED_TAG"
+  else
+    case "$CHANNEL" in
+      stable) tag="$(latest_stable_tag || true)" ;;
+      candidate) tag="$(latest_candidate_tag || true)" ;;
+      *) return 1 ;;
+    esac
+  fi
+  [ -n "$tag" ] || return 1
+  validate_release_tag "$tag"
+  printf '%s' "$tag"
 }
 
 pack_asset_name(){
@@ -260,10 +268,18 @@ download_pack(){
 
 extract_pack(){
   # extract_pack <archive> <tag> -> prints the release directory
-  local archive="$1" tag="$2" tmp target
+  local archive="$1" tag="$2" tmp target listing entry
+  validate_release_tag "$tag"
   tmp="$(mktemp -d)"
   target="$RELEASES_DIR/$tag"
-  tar -xzf "$archive" -C "$tmp" || die "the runtime pack could not be extracted"
+  listing="$tmp/archive.list"
+  tar -tzf "$archive" > "$listing" 2>/dev/null || { rm -rf "$tmp"; die "the runtime pack is not a valid gzip tar archive"; }
+  while IFS= read -r entry; do
+    case "$entry" in portfolio|portfolio/|portfolio/*) ;; *) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
+    case "/$entry/" in */../*|*/./*) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;; esac
+    [[ "$entry" != /* ]] || { rm -rf "$tmp"; die "absolute path in runtime pack"; }
+  done < "$listing"
+  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the runtime pack could not be extracted"; }
   if [ ! -f "$tmp/portfolio/VERSION" ]; then
     rm -rf "$tmp"
     die "the runtime pack is incomplete (no VERSION file inside)"
@@ -855,10 +871,10 @@ cmd_doctor(){
   printf '\n'
   if [ "$failed" -eq 0 ]; then
     ok "everything looks healthy"
-  else
-    warn "$failed checks failed"
+    return 0
   fi
-  return 0
+  warn "$failed checks failed"
+  return 1
 }
 
 cmd_uninstall(){
