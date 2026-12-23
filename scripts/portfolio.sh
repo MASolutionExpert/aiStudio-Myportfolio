@@ -20,6 +20,7 @@ RELEASES_DIR="$APP_ROOT/releases"
 CURRENT_LINK="$APP_ROOT/current"
 CLI_HOME="$APP_ROOT/bin"
 CLI_FILE="$CLI_HOME/portfolio"
+PORTFOLIO_BIN_LINK="${PORTFOLIO_BIN_LINK:-/usr/local/bin/portfolio}"
 
 CONF_DIR="${CONF_DIR:-/etc/portfolio}"
 ENV_FILE="$CONF_DIR/portfolio.env"
@@ -723,7 +724,7 @@ cmd_install(){
     warn "nginx is not available; the application is reachable on port $PORT only"
   fi
   if [ -f "$0" ]; then install -m 0755 "$0" "$CLI_FILE" 2>/dev/null || true; fi
-  ln -sfn "$CLI_FILE" /usr/local/bin/portfolio 2>/dev/null || true
+  ln -sfn "$CLI_FILE" "$PORTFOLIO_BIN_LINK" 2>/dev/null || true
   step "the installation is complete"
   if [ -n "$DOMAIN" ]; then
     if [ "$TLS_MODE" = "no" ]; then printf '  URL        : http://%s\n' "$DOMAIN"; else printf '  URL        : https://%s\n' "$DOMAIN"; fi
@@ -909,7 +910,7 @@ cmd_uninstall(){
     nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
   fi
   rm -rf "$APP_ROOT"
-  rm -f /usr/local/bin/portfolio
+  rm -f "$PORTFOLIO_BIN_LINK"
   if [ "$purge" -eq 1 ]; then
     rm -rf "$DATA_ROOT" "$CONF_DIR"
     ok "the data, backups, configuration and secrets were removed"
@@ -984,4 +985,6 @@ main(){
   esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
