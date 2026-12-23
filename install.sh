@@ -12,8 +12,32 @@ set -Eeuo pipefail
 
 REPO="${PORTFOLIO_REPO:-MASolutionExpert/aiStudio-Myportfolio}"
 RAW="https://raw.githubusercontent.com/$REPO"
-CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/main/scripts/portfolio.sh}"
-VERSION="2.0.0"
+API="https://api.github.com/repos/$REPO"
+VERSION="2.1.0"
+CLI_REF=""
+CLI_CHANNEL="candidate"
+for arg in "$@"; do
+  case "$arg" in
+    --release=*) CLI_REF="${arg#*=}" ;;
+    --channel=*) CLI_CHANNEL="${arg#*=}" ;;
+  esac
+done
+if [ -z "$CLI_REF" ]; then
+  case "$CLI_CHANNEL" in
+    stable)
+      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "$API/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+      ;;
+    candidate)
+      CLI_REF="$(curl -fsSL --retry 2 --connect-timeout 15 "https://github.com/$REPO/releases.atom" 2>/dev/null | grep -o 'releases/tag/v[0-9][0-9.]*-rc\.[0-9][0-9]*' | head -n 1 | sed 's|.*/||')"
+      ;;
+    *) printf 'unknown release channel: %s\n' "$CLI_CHANNEL" >&2; exit 1 ;;
+  esac
+fi
+[[ "$CLI_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || {
+  printf 'could not resolve a valid release tag for the deployment CLI\n' >&2
+  exit 1
+}
+CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/$CLI_REF/scripts/portfolio.sh}"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
 
 usage(){
@@ -79,7 +103,7 @@ selftest(){
 
 case "${1:-}" in
   --help|-h) usage; exit 0 ;;
-  --version) printf 'portfolio installer %s (runtime pack deployment)\n' "$VERSION"; exit 0 ;;
+  --version) printf 'portfolio installer %s (release-pinned deployment CLI)\n' "$VERSION"; exit 0 ;;
   selftest) selftest; exit $? ;;
 esac
 
