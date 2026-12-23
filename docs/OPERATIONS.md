@@ -186,10 +186,18 @@ the previous one). Backups can only be deleted after an off-site copy exists.
 sudo portfolio restore /var/lib/portfolio/backups/portfolio-backup-v0.5.3-20261210T083600Z.tar.gz
 ```
 
-The command verifies the SHA-256 manifest first and **refuses a damaged archive**. On success it
-stops the service, restores the database, the media and the configuration, restarts the service
-and waits for `/api/readyz`. The restored database is the one from the backup, so any change
-made after that backup is lost — that is the point.
+The command requires the adjacent SHA-256 sidecar and refuses an archive with a missing or
+mismatched checksum. Before stopping the service it validates the archive structure, requires
+the database, media tree and configuration payload, and runs SQLite `PRAGMA integrity_check`.
+It also creates a fresh pre-restore backup of the current installation.
+
+After validation, the command stages the restore payload, replaces the database, media and
+configuration, restarts the service and waits for `/api/readyz`. Media is replaced exactly;
+it is not merged with files left from the newer installation. If the restored service does not
+become ready, the command attempts to return to the state captured immediately before restore.
+The restored database is the one from the selected backup, so changes made after that backup
+are intentionally lost. Keep both the selected archive and the pre-restore backup until the
+result has been checked.
 
 ### 4.2 The monthly drill
 
