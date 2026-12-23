@@ -959,6 +959,19 @@ cmd_selftest(){
   check "the nginx site proxies to the port" "PORT=4321 render_nginx_site tls | sed 's|__PORT__|4321|g' | grep -q 'proxy_pass http://127.0.0.1:4321'"
   check "the feed parser finds a candidate" "printf '<entry><link href=\"/releases/tag/v1.2.3-rc.4\"/></entry>' | parse_candidate_tag_from_feed | grep -q '^v1.2.3-rc.4$'"
   check "the json parser finds a stable tag" "printf '{\"tag_name\": \"v1.2.3\"}' | parse_stable_tag_from_json | grep -q '^v1.2.3$'"
+  check "release tag validator accepts a candidate" "validate_release_tag v1.2.3-rc.4"
+  check "release tag validator rejects path traversal" "! validate_release_tag ../v1.2.3"
+  local test_tmp
+  test_tmp="$(mktemp -d)"
+  mkdir -p "$test_tmp/payload/database" "$test_tmp/payload/config" "$test_tmp/payload/storage"
+  : > "$test_tmp/payload/database/portfolio.sqlite"
+  : > "$test_tmp/payload/config/portfolio.env"
+  : > "$test_tmp/payload/storage/asset.bin"
+  tar -czf "$test_tmp/safe.tar.gz" -C "$test_tmp" payload
+  check "backup archive validator accepts a valid archive" "validate_archive_entries '$test_tmp/safe.tar.gz' '$test_tmp/safe.list'"
+  tar -czf "$test_tmp/unsafe.tar.gz" --transform="s|payload/storage|payload/../escape|" -C "$test_tmp" payload
+  check "backup archive validator rejects path traversal" "! validate_archive_entries '$test_tmp/unsafe.tar.gz' '$test_tmp/unsafe.list'"
+  rm -rf "$test_tmp"
   check "the archive name is correct" "[ \"\$(pack_asset_name v1.2.3-rc.4 linux-x64)\" = 'portfolio-server-v1.2.3-rc.4-linux-x64.tar.gz' ]"
   if [ "$failed" -eq 0 ]; then
     ok "the self test passed"
