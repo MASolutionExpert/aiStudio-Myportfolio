@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { ArrowLeft, Terminal } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { RedGrid } from '@/src/shared/components/atmosphere/RedGrid';
-import { Magnetic } from '@/src/shared/motion/Magnetic';
 
 export default function NotFound() {
   return (
@@ -50,7 +49,6 @@ export default function NotFound() {
         </p>
 
         <div className="pt-4">
-          <Magnetic strength={10}>
             <Link
               href="/"
               data-cursor="link"
@@ -59,7 +57,6 @@ export default function NotFound() {
               <ArrowLeft className="h-4 w-4" />
               <span>Return to Headquarters</span>
             </Link>
-          </Magnetic>
         </div>
       </div>
     </main>

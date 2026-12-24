@@ -7,8 +7,6 @@ import { ArrowLeft, Calendar, FileText } from 'lucide-react';
 import { getPublishedPageBySlug } from '@/src/modules/pages/repository';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 
-export const revalidate = 300;
-
 export async function generateMetadata({
   params,
 }: {

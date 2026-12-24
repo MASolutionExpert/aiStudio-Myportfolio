@@ -2,6 +2,8 @@ import type { MetadataRoute } from 'next';
 import { getPublishedPages } from '@/src/modules/pages/repository';
 import { env } from '@/src/core/config';
 
+export const dynamic = 'force-dynamic';
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Never hardcode a production domain as fallback — use the configured APP_URL
   // (defaults to http://localhost:3000 outside production).

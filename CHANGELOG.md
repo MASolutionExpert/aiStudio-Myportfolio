@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] — 2026-12-24
+
+### Changed
+- One command installs or updates the server. Redis and the heavy animation runtime are gone;
+  nginx serves static assets directly with gzip and HTTP/2.
+- New README with screenshots.
+
+### Fixed
+- The Content Security Policy blocked Next.js inline scripts, leaving the published build blank.
+- A stable release now records its own tag as the installed version, not the candidate's.
+- Installer hardening: DNS check, safer secrets handling, configuration refresh on update.
+
 ## [0.6.0] — 2026-12-10
 
 The deployment stack was rebuilt from the root. Docker, Compose, the container registry, the

@@ -68,7 +68,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   seoDescription:
     'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
   ogImageKey: null,
-  footerNote: 'Crafted with Next.js App Router, SQLite, Prisma, Redis, and Motion.',
+  footerNote: 'Crafted with Next.js, SQLite and Prisma.',
 };
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {

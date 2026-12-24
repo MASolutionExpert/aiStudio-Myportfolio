@@ -2,9 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import Image from 'next/image';
-import { motion, AnimatePresence } from 'motion/react';
 import { ProjectDTO } from '@/src/modules/projects/types';
-import { useLenis } from '@/src/shared/components/scroll/LenisProvider';
 import {
   X,
   ArrowUpRight,
@@ -30,7 +28,6 @@ export function CaseStudyDialog({
   onClose,
   onSelectProject,
 }: CaseStudyDialogProps) {
-  const { lenis } = useLenis();
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -63,7 +60,6 @@ export function CaseStudyDialog({
     // Scroll lock
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    lenis?.stop();
 
     // Listen to ESC and popstate
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -94,11 +90,10 @@ export function CaseStudyDialog({
 
     return () => {
       document.body.style.overflow = prevOverflow;
-      lenis?.start();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [project, gallery.length, handleClose, lenis, allProjects, onSelectProject, onClose]);
+  }, [project, gallery.length, handleClose, allProjects, onSelectProject, onClose]);
 
   if (!project) return null;
 
@@ -107,10 +102,7 @@ export function CaseStudyDialog({
   const prevProject = currentIndex > 0 ? allProjects[currentIndex - 1] : allProjects[allProjects.length - 1];
   const nextProject = currentIndex < allProjects.length - 1 ? allProjects[currentIndex + 1] : allProjects[0];
 
-  const easeExpo = [0.16, 1, 0.3, 1] as const;
-
   return (
-    <AnimatePresence>
       <div
         role="dialog"
         aria-modal="true"
@@ -124,13 +116,9 @@ export function CaseStudyDialog({
           className="fixed inset-0 z-0 bg-ink-950/80"
         />
 
-        <motion.div
+        <div
           ref={dialogRef}
           tabIndex={-1}
-          initial={{ opacity: 0, scale: 0.96, y: 30 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 30 }}
-          transition={{ duration: 0.45, ease: easeExpo }}
           className="relative z-10 w-full max-w-5xl rounded-3xl border border-hairline bg-ink-900/95 p-6 sm:p-10 shadow-[0_20px_80px_rgba(0,0,0,0.8)] outline-none overflow-hidden my-auto max-h-[92vh] flex flex-col"
         >
           {/* Header Bar */}
@@ -339,8 +327,7 @@ export function CaseStudyDialog({
               </button>
             </div>
           </div>
-        </motion.div>
+        </div>
       </div>
-    </AnimatePresence>
   );
 }

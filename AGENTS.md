@@ -19,6 +19,7 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
      - Cherry Accent: `#D85A78`
      - Cherry Light: `#F8E9ED`
      - Deep Cherry Tint: `#290913`
+   - Performance first: no preloader, custom cursor, JavaScript smooth scrolling or animation library. Use CSS.
    - Hydration safety: Never use `<style jsx>`, locale-dependent `toLocaleString()` without explicit `timeZone: 'UTC'`, or SSR-unsafe `window.matchMedia` reads during render. Use `useSafeReducedMotion()` (`src/shared/motion/useSafeReducedMotion.ts`).
 
 2. **Database — SQLite + Prisma ORM ONLY:**
@@ -28,11 +29,9 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
    - Never add PostgreSQL, MySQL, Drizzle, or secondary database engines.
    - Always create and commit migrations via Prisma Migrate (`npx prisma migrate dev` locally, `prisma migrate deploy` on the production service start). Never use `prisma db push` in production.
 
-3. **Redis — First-Class Cache & Rate-Limiting Infrastructure (Graceful Fallback):**
+3. **Caching — in-process only:**
    - All caching and rate-limiting go through `src/core/cache/index.ts` (`cacheService`).
-   - Public CMS reads (`settings`, `projects`, `pages`, `navigation`, `content`) use namespaced keys with TTL and targeted invalidation on CMS mutations.
-   - Graceful degradation: when `REDIS_URL` is empty or Redis is offline, `cacheService` MUST transparently fall back to its bounded in-process LRU cache so requests never fail.
-   - Redis is **optional infrastructure, never a hard dependency**. When it is used it MUST be reachable over TCP only, MUST require authentication, and MUST NOT be exposed to the public internet. An empty `REDIS_URL` is a supported, fully functional configuration — not a degraded one.
+   - No Redis or other cache server: one process serves the site.
 
 4. **Single-Tier Admin Authentication (`/admin`):**
    - There is NO `/platform` portal or Platform Owner tier. Never reintroduce `/platform` routes or scripts.
@@ -169,7 +168,7 @@ Before completing any task or pushing to GitHub:
 1. Run `npm run typecheck` (strict TypeScript, 0 errors).
 2. Run `npm run lint` (ESLint, 0 errors).
 3. Run `npm run test` (Vitest unit & integration suite, all passing).
-4. Run `npm run build` (`prisma generate && next build`, 0 errors without requiring live Redis).
+4. Run `npm run build` (`prisma generate && next build`, 0 errors without a live database).
    *(Shorthand: `npm run deploy:verify` runs all four gates in sequence.)*
 5. Verify the **shell contract** — every shell script must parse, and the entry points must behave:
    - `bash -n <script>` on every shell script in the repository (`install.sh`, `scripts/*.sh`, the workflow helpers).
@@ -182,16 +181,18 @@ Before completing any task or pushing to GitHub:
 
 ---
 
-## 4. Release Model — Single Branch, Numbered Candidates, Owner-Gated Stable
+## 4. Release Model — Feature Branches, Pull Requests, Numbered Candidates, Owner-Gated Stable
 
-1. `main` is the only development branch. Do not create develop, staging or release branches.
-2. Every successful push to `main` runs the full quality gate, builds the runtime packs for `linux-x64` and `linux-arm64`, attaches them with their SHA-256 manifests to a numbered retained GitHub Pre-release (for example `v0.5.3-rc.1`, then `v0.5.3-rc.2`). The packs are built once and never rebuilt.
-3. A server never changes automatically. The operator selects the update explicitly: `portfolio update` installs the newest candidate, `portfolio update --release=<tag>` installs one exact release.
-4. Only explicit owner approval permits promotion. The maintainer records the approved candidate tag in `.release-approval.json` in a dedicated commit whose exact message is `release-approve-stable`; this suppresses an unnecessary candidate build for the approval-only commit. The approval workflow creates the Stable release (`vX.Y.Z`) and attaches **the same packs** — no rebuild, no re-upload.
-5. Keep all older candidates and Stable releases available. Never move Stable on an ordinary main push, and never overwrite an existing release, tag or asset.
-6. A downgrade selects an older release, takes a verified backup first and switches the symlink. SQLite/Prisma schema rollback is not automatic; restore a matching backup if the old application cannot use the migrated schema.
-7. Updates preserve `/etc/portfolio/portfolio.env`, the secrets, the database, the media, the backups and the host configuration. Verify readiness after every deployment.
-8. Never claim a test, a deployment, a backup, a downgrade or a restore succeeded unless its workflow/command completed and the result was inspected.
+1. Do all development on a task-specific feature or repair branch. Never push task changes directly to `main`.
+2. Open or update a pull request targeting `main`. Keep it draft while implementation or required checks are incomplete. Do not merge it until the owner has reviewed the report and explicitly approved the merge.
+3. Pull requests must pass the complete quality gate on both `linux-x64` and `linux-arm64`, including shell contract checks, Prisma migrations, typecheck, lint, Vitest, production build, live HTTP probes, and Playwright production end-to-end tests. Secret scanning must pass; dependency review must reject high-severity dependency changes.
+4. After the owner approves and merges the PR, every successful push to `main` runs the release pipeline, builds runtime packs for both architectures, verifies their SHA-256 manifests and attaches them to a numbered retained GitHub Pre-release. The candidate must identify the exact tested commit.
+5. A server never changes automatically. The operator selects the update explicitly: `portfolio update` installs the newest candidate, `portfolio update --release=<tag>` installs one exact release.
+6. Only explicit owner approval permits promotion. The maintainer records the approved candidate tag in `.release-approval.json` in a dedicated commit whose exact message is `release-approve-stable`; the approval workflow creates the Stable release and reuses the candidate pack bytes without rebuilding.
+7. Keep all older candidates and Stable releases available. Never move Stable on an ordinary main push, and never overwrite an existing release, tag or asset.
+8. A downgrade selects an older release, takes a verified backup first and switches the symlink. SQLite/Prisma schema rollback is not automatic; restore a matching backup if the old application cannot use the migrated schema.
+9. Updates preserve `/etc/portfolio/portfolio.env`, the secrets, the database, the media, the backups and the host configuration. Verify readiness after every deployment.
+10. Never claim a test, a deployment, a backup, a downgrade or a restore succeeded unless its workflow/command completed and the result was inspected.
 
 ---
 
@@ -204,5 +205,5 @@ Before completing any task or pushing to GitHub:
 5. **Never delete production data.** No command, script or change may remove, truncate or move `/var/lib/portfolio/data`, `/var/lib/portfolio/backups` or `/etc/portfolio/portfolio.env` without an explicit, confirmed instruction.
 6. Take a verified backup before any operation that can change the database or the media, and verify its checksum.
 7. Report runtime actions that cannot be executed from the current environment as unverified, and provide only the minimum manual action needed from the owner. State explicitly what could not be checked (a live server, a real certificate, a real DNS record, a real release) instead of implying it was tested.
-8. Stay inside the scope you were given. Do not modify, create or delete files outside it, and do not run git write commands (commit, push, branch, merge, tag) unless the owner asked for them explicitly.
+8. Stay inside the scope you were given. Do not modify, create or delete files outside it. The owner has authorized the repair workflow: work on the existing repair branch, commit and push changes there, and update its pull request. Never merge to main, create a stable release, or change production without separate explicit owner approval.
 9. Do not reintroduce the removed deployment system. The delivery model is the runtime pack plus systemd — one artifact, one command, one health contract.

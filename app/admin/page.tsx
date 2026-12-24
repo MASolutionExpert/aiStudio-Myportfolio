@@ -176,7 +176,6 @@ export default async function AdminDashboardPage() {
         dbOk: dbHealth.ok,
         journalMode: dbHealth.journalMode || 'wal',
         cacheBackend: cacheHealth.backend,
-        cacheConnected: cacheHealth.connected,
       }}
     />
   );

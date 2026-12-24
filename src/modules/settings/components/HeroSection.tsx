@@ -6,8 +6,6 @@ import Link from 'next/link';
 import { ArrowUpRight, FileDown, ShieldCheck, Cpu } from 'lucide-react';
 import { SiteSettingsDTO } from '@/src/modules/settings/types';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
-import { ScrambleText } from '@/src/shared/motion/ScrambleText';
-import { Magnetic } from '@/src/shared/motion/Magnetic';
 import { TimeClock } from '@/src/shared/components/shell/TimeClock';
 import { RedGrid } from '@/src/shared/components/atmosphere/RedGrid';
 
@@ -25,7 +23,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
       {/* Ambient background glows */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[550px] w-[950px] rounded-full bg-crimson-950/25 blur-[160px] -z-20"
+        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[550px] w-[950px] bg-[radial-gradient(closest-side,rgba(41,9,19,0.35),transparent)] -z-20"
       />
 
       <div className="mx-auto max-w-7xl px-6 sm:px-8 w-full flex-1 flex flex-col justify-center">
@@ -59,12 +57,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
           <div className="lg:col-span-7 flex flex-col gap-8">
             <div className="flex flex-col gap-3">
               <h1 className="font-display text-4xl sm:text-6xl xl:text-7xl font-extrabold tracking-tight text-bone leading-[1.06]">
-                <ScrambleText
-                  text={settings.headlineStrong || 'Engineering scalable systems'}
-                  scrambleDuration={750}
-                  speed={28}
-                  className="block"
-                />
+                <span className="block">{settings.headlineStrong || 'Engineering scalable systems'}</span>
                 <span className="block font-light italic text-transparent bg-clip-text bg-gradient-to-r from-crimson-400 via-crimson-500 to-crimson-600">
                   {settings.headlineLight || 'for modern enterprises'}
                 </span>
@@ -96,7 +89,6 @@ export function HeroSection({ settings }: HeroSectionProps) {
 
             {/* Actions Row */}
             <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-2">
-              <Magnetic strength={12}>
                 <Link
                   href={settings.heroCtaHref || '/contact'}
                   data-cursor="link"
@@ -105,9 +97,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
                   <span>{settings.heroCtaLabel || "Let's Talk"}</span>
                   <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
                 </Link>
-              </Magnetic>
 
-              <Magnetic strength={8}>
                 <a
                   href={resumeUrl}
                   download="Mohammadreza_Alborzi_Resume.pdf"
@@ -117,7 +107,6 @@ export function HeroSection({ settings }: HeroSectionProps) {
                   <FileDown className="h-4 w-4 text-crimson-500 transition-transform group-hover:translate-y-0.5" />
                   <span>Download CV</span>
                 </a>
-              </Magnetic>
             </div>
           </div>
 

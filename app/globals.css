@@ -59,13 +59,6 @@ body {
   position: relative;
 }
 
-@media (pointer: fine) {
-  body.custom-cursor-active,
-  body.custom-cursor-active * {
-    cursor: none !important;
-  }
-}
-
 :focus-visible {
   outline: 2px solid var(--brand-primary);
   outline-offset: 3px;
@@ -149,10 +142,5 @@ section[id] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  body.custom-cursor-active,
-  body.custom-cursor-active * {
-    cursor: auto !important;
   }
 }

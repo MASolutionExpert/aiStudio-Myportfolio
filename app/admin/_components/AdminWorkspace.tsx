@@ -169,7 +169,6 @@ export interface AdminWorkspaceProps {
     dbOk: boolean;
     journalMode: string;
     cacheBackend: string;
-    cacheConnected: boolean;
   };
 }
 
@@ -583,7 +582,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
                     <div className="text-zinc-500">CACHE LAYER</div>
                     <div className="text-white mt-1">
-                      {props.systemHealth.cacheConnected ? 'Redis Connected' : 'Memory LRU Fallback'}
+                      In-memory cache
                     </div>
                   </div>
                   <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
