@@ -66,14 +66,14 @@ curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
 
 echo "==> Uninstalling while preserving data and configuration"
 sudo portfolio uninstall --yes
-[ ! -e /opt/portfolio ]
-[ -d /var/lib/portfolio ]
-[ -f /etc/portfolio/portfolio.env ]
+sudo test ! -e /opt/portfolio
+sudo test -d /var/lib/portfolio
+sudo test -f /etc/portfolio/portfolio.env
 
 echo "==> Confirmed purge of the retained data and configuration"
 sudo bash scripts/portfolio.sh uninstall --yes --purge
-[ ! -e /opt/portfolio ]
-[ ! -e /var/lib/portfolio ]
-[ ! -e /etc/portfolio ]
+sudo test ! -e /opt/portfolio
+sudo test ! -e /var/lib/portfolio
+sudo test ! -e /etc/portfolio
 
 echo "PASS: clean-host install, update, backup, restore, uninstall and purge"
