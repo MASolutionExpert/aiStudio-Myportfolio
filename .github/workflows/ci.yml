@@ -1,8 +1,9 @@
 name: CI — Quality, Candidate Releases & Stable Promotion
 
-# Every push to main produces a numbered candidate release that carries the
-# runtime packs (one per architecture) plus the installer. Nothing is built on
-# the server: the packs are the only artifact a deployment downloads.
+# A successful same-repository PR also produces a numbered test candidate so
+# it can be installed and exercised before merge. Successful pushes to main
+# continue the candidate line. Nothing is built on the server: runtime packs
+# are the only application artifacts a deployment downloads.
 
 on:
   push:
@@ -14,10 +15,116 @@ permissions:
 
 concurrency:
   group: portfolio-${{ github.ref }}
-  queue: max
   cancel-in-progress: false
 
 jobs:
+  secret-scan:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Gitleaks
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
+      - name: Scan full Git history and working tree for secrets
+        id: gitleaks
+        run: |
+          set -uo pipefail
+          report="$RUNNER_TEMP/gitleaks-report.json"
+          scan_status=0
+          "$RUNNER_TEMP/gitleaks" detect --source . --report-format json --report-path "$report" --redact --exit-code 1 || scan_status=$?
+          if [ -f "$report" ]; then
+            node -e 'const fs=require("node:fs"); const rows=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const safe=rows.map(({RuleID,File,Commit,StartLine,EndLine,Entropy,Fingerprint})=>({rule:RuleID,file:File,commit:Commit,startLine:StartLine,endLine:EndLine,entropy:Entropy,fingerprint:Fingerprint})); fs.writeFileSync(process.argv[2],JSON.stringify(safe,null,2)+"\\n",{mode:0o600}); console.log(JSON.stringify(safe,null,2));' "$report" "$GITHUB_WORKSPACE/gitleaks-findings.json"
+          else
+            echo "::error::Gitleaks did not produce its report."
+            exit 2
+          fi
+          exit "$scan_status"
+      - name: Upload redacted Gitleaks finding metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-redacted-findings
+          path: gitleaks-findings.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  dependency-audit:
+    name: Dependency vulnerability audit
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Regenerate lockfile with safe transitive overrides
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply non-breaking npm security fixes to the lockfile
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Audit dependency tree (fail on high or critical)
+        run: npm audit --audit-level=high
+      - name: Upload regenerated dependency lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audited-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
+
+  sync-audited-lockfile:
+    name: Sync the audited lockfile to the PR branch
+    needs: [dependency-audit]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the PR head branch
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 1
+
+      - name: Download the lockfile that passed npm audit
+        uses: actions/download-artifact@v4
+        with:
+          name: audited-package-lock
+          path: ${{ runner.temp }}/audited-lock
+
+      - name: Commit the audited lockfile when it changed
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/audited-lock/package-lock.json"
+          cp "$RUNNER_TEMP/audited-lock/package-lock.json" package-lock.json
+          if git diff --quiet -- package-lock.json; then
+            echo "The checked-in lockfile already matches the audited lockfile."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore(deps): commit audited package lock"
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+
   quality:
     name: Quality gate (x64)
     uses: ./.github/workflows/_quality.yml
@@ -34,7 +141,7 @@ jobs:
 
   candidate-version:
     name: Compute the next candidate tag
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -73,7 +180,7 @@ jobs:
   build-pack:
     name: Build runtime pack (${{ matrix.arch }})
     needs: [quality, quality-arm, candidate-version]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +202,16 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # PR merge refs are immutable snapshots. The lockfile-sync job may have
+      # committed the audited lockfile after this run's merge ref was created,
+      # so regenerate and audit the lockfile in this build workspace as well.
+      - name: Regenerate and audit the lockfile used by runtime packs
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit fix --package-lock-only --ignore-scripts --no-fund
+          npm audit --audit-level=high
+
       - name: Build the runtime pack
         env:
           TAG: ${{ needs.candidate-version.outputs.tag }}
@@ -112,7 +229,7 @@ jobs:
   publish-candidate:
     name: Publish numbered test candidate
     needs: [build-pack, candidate-version]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -175,3 +292,30 @@ jobs:
           done
           rm -f "$notes"
           [ "$created" -eq 1 ] || { echo "::error::Could not publish candidate release $TAG after retries."; exit 1; }
+
+  runtime-install-drill:
+    name: Clean-host install, update and recovery (${{ matrix.arch }})
+    needs: [publish-candidate, candidate-version]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x64
+            runner: ubuntu-latest
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the tested source
+        uses: actions/checkout@v4
+
+      - name: Run clean-host runtime lifecycle drill
+        env:
+          TAG: ${{ needs.candidate-version.outputs.tag }}
+          BASE_TAG: v0.6.0-rc.3
+          COMMIT_SHA: ${{ github.sha }}
+        run: bash tests/installer-runtime.sh
