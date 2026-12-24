@@ -513,7 +513,7 @@ configured_port(){
   # do not source the secret-bearing environment file into the CLI process.
   local configured=""
   if [ -r "$ENV_FILE" ]; then
-    configured="$(sed -nE 's/^PORT=([0-9]+)$/\\1/p' "$ENV_FILE" | tail -n 1)"
+    configured="$(awk -F= '/^PORT=[0-9]+$/ { value=$2 } END { print value }' "$ENV_FILE")"
   fi
   if [[ "$configured" =~ ^[0-9]{1,5}$ ]] && [ "$configured" -ge 1 ] && [ "$configured" -le 65535 ]; then
     printf '%s' "$configured"
