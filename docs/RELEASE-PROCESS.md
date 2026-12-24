@@ -14,21 +14,29 @@ part of the name, and the SHA-256 manifest of each pack travels with the release
 
 ---
 
-## 1. Every push to `main` is a candidate
+## 1. A successful PR can produce a pre-merge test candidate
+
+Development happens on feature branches and is reviewed through pull requests. A successful
+same-repository PR run may publish a numbered test candidate from the exact PR merge ref, after
+both architecture quality gates pass. Fork PRs do not receive release credentials and do not
+publish candidates. A successful push to `main` also produces a candidate through the same gate.
 
 ```text
-push to main
-     │
-     ▼
-quality gate  ──fail──▶ nothing is published
-     │ pass
-     ▼
+feature branch → pull request
+          │
+          ▼
+quality gate (x64 + arm64) ──fail──▶ nothing is published
+          │ pass
+          ▼
 numbered candidate  vX.Y.Z-rc.N   (GitHub Pre-release)
-     │
-     ├── runtime pack  linux-x64
-     ├── runtime pack  linux-arm64
-     └── SHA-256 manifest for each pack
+          │
+          ├── runtime pack  linux-x64
+          ├── runtime pack  linux-arm64
+          └── SHA-256 manifest for each pack
 ```
+
+The PR candidate is intended for installation and recovery drills before merge. It is not a
+stable release and does not authorize production deployment.
 
 * The candidate number is computed by CI from the highest existing `-rc.N`, so two runs can
   never collide and a failed run never reuses a number.
@@ -115,7 +123,8 @@ The only network dependency of a deployed server is `github.com`.
 
 ## 4. Rules
 
-* `main` is the only development branch. `develop` must not be recreated.
+* Use short-lived feature/repair branches and pull requests for development. `main` is the
+  integration and stable-promotion branch; do not recreate a long-lived `develop` branch.
 * Releases, tags and assets are immutable in practice: never overwrite an existing release, tag
   or asset. A correction is a new candidate.
 * Stable is never moved by an ordinary push. Promotion requires the approval commit above.
@@ -123,7 +132,8 @@ The only network dependency of a deployed server is `github.com`.
   retained tag with `--release=<tag>`.
 * The server never updates itself. The operator chooses the target explicitly:
   `portfolio update` (newest candidate) or `portfolio update --release=vX.Y.Z` (pinned).
-* A candidate is a testing candidate, not an approval. Only the owner promotes to Stable.
+* A candidate from a PR is a testing candidate, not an approval to merge or deploy to production.
+  The owner reviews the runtime test report and explicitly approves merge/promotion.
 * Every update takes a verified backup first and rolls back automatically on failure. See
   [OPERATIONS.md](OPERATIONS.md).
 * Never claim a release, a promotion, an installation or a rollback succeeded unless the
