@@ -507,12 +507,32 @@ ask_secret(){
   printf '%s' "$answer"
 }
 
+configured_port(){
+  # The installed CLI may run with its default PORT, while the service uses
+  # the port persisted by the installer. Read only the numeric PORT setting;
+  # do not source the secret-bearing environment file into the CLI process.
+  local configured=""
+  if [ -r "$ENV_FILE" ]; then
+    configured="$(sed -nE 's/^PORT=([0-9]+)$/\\1/p' "$ENV_FILE" | tail -n 1)"
+  fi
+  if [[ "$configured" =~ ^[0-9]{1,5}$ ]] && [ "$configured" -ge 1 ] && [ "$configured" -le 65535 ]; then
+    printf '%s' "$configured"
+  else
+    printf '%s' "$PORT"
+  fi
+}
+
 wait_for_health(){
-  local url="http://127.0.0.1:$PORT/api/readyz" deadline=$((SECONDS + ${1:-120}))
+  local port url deadline
+  port="$(configured_port)"
+  url="http://127.0.0.1:$port/api/readyz"
+  deadline=$((SECONDS + ${1:-120}))
   while [ "$SECONDS" -lt "$deadline" ]; do
     if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
+  warn "readiness probe timed out at $url"
+  service_journal 80
   return 1
 }
 
@@ -793,7 +813,7 @@ cmd_status(){
     state="$(systemctl is-active "$SERVICE_NAME" 2>/dev/null || true)"
     printf '  service        : %s\n' "${state:-unknown}"
   fi
-  health="$(curl -fsS --max-time 5 "http://127.0.0.1:$PORT/api/readyz" 2>/dev/null || true)"
+  health="$(curl -fsS --max-time 5 "http://127.0.0.1:$(configured_port)/api/readyz" 2>/dev/null || true)"
   if [ -n "$health" ]; then
     printf '  readiness      : %s\n' "$(printf '%s' "$health" | tr -d '\n' | cut -c1-160)"
   else
@@ -866,9 +886,8 @@ cmd_doctor(){
   check "the database file exists" "[ -f $DB_FILE ]"
   check "the database passes the integrity check" "command -v sqlite3 >/dev/null 2>&1 && sqlite3 $DB_FILE 'PRAGMA integrity_check;' | grep -q '^ok$'"
   check "the storage directory is writable" "[ -d $STORAGE_DIR ] && [ -w $STORAGE_DIR ]"
-  configured_port="$(grep -E '^PORT=[0-9]+$' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
-  [ -n "$configured_port" ] || configured_port="$PORT"
-  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$configured_port/api/readyz"
+  doctor_port="$(configured_port)"
+  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$doctor_port/api/readyz"
   if command -v nginx >/dev/null 2>&1; then
     check "the nginx configuration is valid" "nginx -t"
     check "the nginx site is enabled" "[ -e $NGINX_ENABLED ]"
