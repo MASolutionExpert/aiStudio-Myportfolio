@@ -10,9 +10,7 @@ import {
   ChevronRight,
   Github,
   CheckCircle2,
-  Calendar,
   Briefcase,
-  Layers,
 } from 'lucide-react';
 
 interface CaseStudyDialogProps {

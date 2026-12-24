@@ -31,6 +31,7 @@ export default async function AdminDashboardPage() {
     settings,
     projects,
     stackItems,
+    testimonials,
     pages,
     navItems,
     consultations,
@@ -42,6 +43,7 @@ export default async function AdminDashboardPage() {
     getSiteSettings(),
     db.project.findMany({ orderBy: { order: 'asc' } }),
     db.stackItem.findMany({ orderBy: { order: 'asc' } }),
+    db.testimonial.findMany({ orderBy: { order: 'asc' } }),
     db.page.findMany({ orderBy: [{ order: 'asc' }, { updatedAt: 'desc' }] }),
     db.navigationItem.findMany({ orderBy: [{ location: 'asc' }, { order: 'asc' }] }),
     db.consultationRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
@@ -67,6 +69,9 @@ export default async function AdminDashboardPage() {
   for (const p of projects) {
     if (p.coverKey) referencedKeys.add(p.coverKey);
     if (p.videoKey) referencedKeys.add(p.videoKey);
+  }
+  for (const t of testimonials) {
+    if (t.avatarKey) referencedKeys.add(t.avatarKey);
   }
   for (const pg of pages) {
     if (pg.featuredImageKey) referencedKeys.add(pg.featuredImageKey);
@@ -110,6 +115,16 @@ export default async function AdminDashboardPage() {
         proficiency: s.proficiency,
         order: s.order,
         visible: s.visible,
+      }))}
+      testimonials={testimonials.map((t) => ({
+        id: t.id,
+        name: t.name,
+        role: t.role,
+        company: t.company,
+        quote: t.quote,
+        quoteFa: t.quoteFa || '',
+        avatarKey: t.avatarKey || '',
+        order: t.order,
       }))}
       pages={pages.map((pg) => ({
         id: pg.id,

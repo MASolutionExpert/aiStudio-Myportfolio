@@ -60,7 +60,7 @@
 
   <rect x="420" y="525" width="440" height="38" rx="19" fill="#16070C" stroke="rgba(179, 38, 74, 0.5)" stroke-width="1" />
   <text x="640" y="549" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#D85A78" letter-spacing="2">
-    40M TX/DAY · p99 < 10ms
+    40M TX/DAY · p99 &lt; 10ms
   </text>
 
   <!-- Bottom Telemetry & Status -->

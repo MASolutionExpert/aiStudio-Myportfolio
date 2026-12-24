@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Image from 'next/image';
+import { MonogramAvatar } from '@/src/shared/components/visuals/MonogramAvatar';
 import { MetricCounter } from '@/src/modules/settings/types';
 import { TestimonialDTO } from '@/src/modules/content/types';
 import { SectionHeader } from '@/src/shared/components/bilingual/SectionHeader';
@@ -133,23 +133,13 @@ export function ImpactSection({
 
                   {/* Author Meta */}
                   <div className="flex items-center gap-4 pt-4 border-t border-hairline">
-                    {current.avatarKey && (
-                      <div className="relative h-12 w-12 rounded-full overflow-hidden border border-hairline bg-ink-950 shrink-0">
-                        <Image
-                          src={current.avatarKey}
-                          alt={current.name}
-                          fill
-                          className="object-cover"
-                          sizes="48px"
-                        />
-                      </div>
-                    )}
+                    <MonogramAvatar name={current.name} />
                     <div className="flex flex-col">
                       <span className="font-display text-base font-bold text-white">
                         {current.name}
                       </span>
                       <span className="font-mono text-xs text-muted">
-                        {current.role} • {current.company}
+                        {[current.role, current.company].filter(Boolean).join(' • ')}
                       </span>
                     </div>
                   </div>

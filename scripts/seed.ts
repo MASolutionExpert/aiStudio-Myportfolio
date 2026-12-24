@@ -40,6 +40,9 @@ async function main() {
     });
   }
 
+  // Demo testimonials are for the very first install only, so deleting them is permanent.
+  const freshInstall = !(await prisma.siteSettings.findUnique({ where: { id: 'default' } }));
+
   // 1. Site Settings (idempotent upsert)
   await prisma.siteSettings.upsert({
     where: { id: 'default' },
@@ -160,7 +163,7 @@ async function main() {
   }
 
   // 6. Testimonials
-  if ((await prisma.testimonial.count()) === 0) {
+  if (freshInstall && (await prisma.testimonial.count()) === 0) {
     await prisma.testimonial.createMany({
       data: DEFAULT_TESTIMONIALS.map((t) => ({
         name: t.name,

@@ -1,8 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Check,
   Copy,
@@ -12,13 +10,8 @@ import {
   Shield,
   CheckCircle2,
 } from 'lucide-react';
-import {
-  consultationFormSchema,
-  ConsultationFormData,
-  BUDGET_LABELS,
-  BudgetBucket,
-  PROJECT_TYPES,
-} from '../schemas';
+import type { BudgetBucket } from '../schemas';
+import { BUDGET_LABELS, PROJECT_TYPES } from '../schemas/options';
 import { submitConsultationRequest } from '../actions';
 
 export function ConsultationForm() {
@@ -26,32 +19,21 @@ export function ConsultationForm() {
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<ConsultationFormData>({
-    resolver: zodResolver(consultationFormSchema),
-    defaultValues: {
-      name: '',
-      email: '',
-      company: '',
-      budget: 'K15_50',
-      projectType: PROJECT_TYPES[0],
-      message: '',
-      consent: false,
-      honeypot: '',
-    },
-  });
+  const [isSubmitting, setSubmitting] = useState(false);
 
-  const onSubmit = async (values: ConsultationFormData) => {
+  // The browser checks the required fields; the server action validates everything again.
+  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
     setServerError(null);
+    setSubmitting(true);
     try {
-      const result = await submitConsultationRequest(values);
-      if (result.success && result.code) {
-        setSubmittedCode(result.code);
-        reset();
+      const result = await submitConsultationRequest({
+        ...Object.fromEntries(data),
+        consent: data.get('consent') === 'on',
+      });
+      if (result.success) {
+        setSubmittedCode(result.code ?? '—');
       } else if (result.error) {
         setServerError(result.error);
       }
@@ -60,6 +42,8 @@ export function ConsultationForm() {
         en: 'A network transmission failure occurred. Please retry.',
         fa: 'خطا در ارسال اطلاعات. لطفاً دوباره تلاش فرمایید.',
       });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -141,8 +125,7 @@ export function ConsultationForm() {
       ) : (
         <form
           key="contact-form"
-          onSubmit={handleSubmit(onSubmit)}
-          noValidate
+          onSubmit={onSubmit}
           className="flex flex-col gap-6"
         >
           {serverError && (
@@ -162,7 +145,7 @@ export function ConsultationForm() {
           {/* Honeypot hidden input */}
           <input
             type="text"
-            {...register('honeypot')}
+            name="honeypot"
             tabIndex={-1}
             autoComplete="off"
             style={{ display: 'none' }}
@@ -179,15 +162,12 @@ export function ConsultationForm() {
                 id="name"
                 type="text"
                 placeholder="Elena Rostova"
-                {...register('name')}
+                name="name" required minLength={2} maxLength={100}
                 className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone placeholder:text-muted/40 focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors"
               />
               <span dir="rtl" className="text-[11px] text-muted/70 font-sans" style={{ unicodeBidi: 'isolate' }}>
                 نام و نام خانوادگی
               </span>
-              {errors.name && (
-                <span className="font-mono text-[11px] text-crimson-400">{errors.name.message}</span>
-              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -198,15 +178,12 @@ export function ConsultationForm() {
                 id="email"
                 type="email"
                 placeholder="elena@company.com"
-                {...register('email')}
+                name="email" required maxLength={200}
                 className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone placeholder:text-muted/40 focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors font-mono"
               />
               <span dir="rtl" className="text-[11px] text-muted/70 font-sans" style={{ unicodeBidi: 'isolate' }}>
                 ایمیل سازمانی یا تجاری
               </span>
-              {errors.email && (
-                <span className="font-mono text-[11px] text-crimson-400">{errors.email.message}</span>
-              )}
             </div>
           </div>
 
@@ -220,15 +197,12 @@ export function ConsultationForm() {
                 id="company"
                 type="text"
                 placeholder="DataSphere Global (Optional)"
-                {...register('company')}
+                name="company" maxLength={100}
                 className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone placeholder:text-muted/40 focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors"
               />
               <span dir="rtl" className="text-[11px] text-muted/70 font-sans" style={{ unicodeBidi: 'isolate' }}>
                 نام سازمان یا استارتاپ (اختیاری)
               </span>
-              {errors.company && (
-                <span className="font-mono text-[11px] text-crimson-400">{errors.company.message}</span>
-              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -237,7 +211,7 @@ export function ConsultationForm() {
               </label>
               <select
                 id="projectType"
-                {...register('projectType')}
+                name="projectType" required
                 className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors"
               >
                 {PROJECT_TYPES.map((type) => (
@@ -259,12 +233,12 @@ export function ConsultationForm() {
             </label>
             <select
               id="budget"
-              {...register('budget')}
+              name="budget" defaultValue="K15_50"
               className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors"
             >
               {(Object.keys(BUDGET_LABELS) as BudgetBucket[]).map((key) => (
                 <option key={key} value={key} className="bg-ink-950 text-bone">
-                  {BUDGET_LABELS[key].en} — {BUDGET_LABELS[key].fa}
+                  {`\u2066${BUDGET_LABELS[key].en}\u2069 — \u2067${BUDGET_LABELS[key].fa}\u2069`}
                 </option>
               ))}
             </select>
@@ -282,15 +256,12 @@ export function ConsultationForm() {
               id="message"
               rows={4}
               placeholder="Outline your architecture challenges, traffic requirements, or timeline objectives..."
-              {...register('message')}
+              name="message" required minLength={20} maxLength={5000}
               className="w-full rounded-xl border border-hairline bg-ink-900 px-4 py-3 text-sm text-bone placeholder:text-muted/40 focus:border-crimson-500 focus:outline-none focus:ring-1 focus:ring-crimson-500 transition-colors leading-relaxed"
             />
             <span dir="rtl" className="text-[11px] text-muted/70 font-sans" style={{ unicodeBidi: 'isolate' }}>
               شرح نیازمندی‌های فنی، گلوگاه‌های سامانه یا اهداف مقیاس‌پذیری (حداقل ۲۰ کاراکتر)
             </span>
-            {errors.message && (
-              <span className="font-mono text-[11px] text-crimson-400">{errors.message.message}</span>
-            )}
           </div>
 
           {/* Consent Checkbox */}
@@ -298,7 +269,7 @@ export function ConsultationForm() {
             <input
               id="consent"
               type="checkbox"
-              {...register('consent')}
+              name="consent" required
               className="mt-1 h-4 w-4 rounded border-hairline bg-ink-900 text-crimson-500 focus:ring-crimson-500"
             />
             <label htmlFor="consent" className="text-xs text-muted leading-relaxed cursor-pointer select-none">
@@ -308,9 +279,6 @@ export function ConsultationForm() {
               </span>
             </label>
           </div>
-          {errors.consent && (
-            <span className="font-mono text-[11px] text-crimson-400">{errors.consent.message}</span>
-          )}
 
           {/* Submit Button */}
           <button
