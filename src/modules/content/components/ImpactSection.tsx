@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
-import { motion, AnimatePresence } from 'motion/react';
 import { MetricCounter } from '@/src/modules/settings/types';
 import { TestimonialDTO } from '@/src/modules/content/types';
 import { SectionHeader } from '@/src/shared/components/bilingual/SectionHeader';
@@ -103,13 +102,8 @@ export function ImpactSection({
               </div>
             </div>
 
-            <AnimatePresence mode="wait">
-              <motion.div
+              <div
                 key={current.id}
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.35 }}
               >
                 <HairlineCard className="flex flex-col gap-8 p-8 sm:p-12">
                   {/* Rating Stars & Quote Icon */}
@@ -160,8 +154,7 @@ export function ImpactSection({
                     </div>
                   </div>
                 </HairlineCard>
-              </motion.div>
-            </AnimatePresence>
+              </div>
           </div>
         )}
       </div>

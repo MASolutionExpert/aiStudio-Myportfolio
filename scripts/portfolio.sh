@@ -12,7 +12,7 @@ set -Eeuo pipefail
 REPO="${PORTFOLIO_REPO:-MASolutionExpert/aiStudio-Myportfolio}"
 API="https://api.github.com/repos/$REPO"
 FEED="https://github.com/$REPO/releases.atom"
-DOWNLOAD="https://github.com/$REPO/releases/download"
+DOWNLOAD="${PORTFOLIO_DOWNLOAD:-https://github.com/$REPO/releases/download}"
 RAW="https://raw.githubusercontent.com/$REPO"
 
 APP_ROOT="${APP_ROOT:-/opt/portfolio}"
@@ -20,6 +20,7 @@ RELEASES_DIR="$APP_ROOT/releases"
 CURRENT_LINK="$APP_ROOT/current"
 CLI_HOME="$APP_ROOT/bin"
 CLI_FILE="$CLI_HOME/portfolio"
+PORTFOLIO_BIN_LINK="${PORTFOLIO_BIN_LINK:-/usr/local/bin/portfolio}"
 
 CONF_DIR="${CONF_DIR:-/etc/portfolio}"
 ENV_FILE="$CONF_DIR/portfolio.env"
@@ -38,7 +39,7 @@ NGINX_ENABLED="${NGINX_ENABLED:-/etc/nginx/sites-enabled/$SERVICE_NAME}"
 
 PORT="${PORT:-3000}"
 HOST_BIND="${HOST_BIND:-127.0.0.1}"
-CHANNEL="candidate"
+CHANNEL="stable"
 EXTRA_ARGS=()
 EXTRA_ALLOWED=0
 REQUESTED_TAG=""
@@ -76,7 +77,7 @@ Usage:
   portfolio backup                database + media + configuration backup
   portfolio restore <file>        restore a backup and restart
   portfolio doctor                diagnose a broken installation
-  portfolio uninstall [--purge]   remove the deployment
+  portfolio uninstall [--purge] [--yes]   remove the deployment
   portfolio version               the installed version
   portfolio selftest              self test, without touching the system
 
@@ -84,12 +85,13 @@ Install and update flags:
   --domain=NAME            public domain name (enables TLS)
   --email=ADDRESS          certificate contact address
   --admin-user=NAME        first administrator user name (default admin)
+  --admin-email=ADDRESS    first administrator email address
   --admin-password=SECRET  first administrator password
   --port=PORT              local application port (default 3000)
-  --channel=candidate|stable    release line to install (default candidate)
+  --channel=candidate|stable    release line to install (default stable)
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
-  --unattended             never ask a question
+  --unattended             never ask a question (uninstall also requires --yes)
   --help                   this text
 HELP
 }
@@ -100,6 +102,7 @@ parse_args(){
       --domain=*) DOMAIN="${1#*=}" ;;
       --email=*) CERT_EMAIL="${1#*=}" ;;
       --admin-user=*) ADMIN_USER="${1#*=}" ;;
+      --admin-email=*) ADMIN_EMAIL="${1#*=}" ;;
       --admin-password=*) ADMIN_PASSWORD="${1#*=}" ;;
       --port=*) PORT="${1#*=}" ;;
       --channel=*) CHANNEL="${1#*=}" ;;
@@ -179,7 +182,8 @@ ensure_service_user(){
 
 ensure_dirs(){
   install -d -m 0755 "$RELEASES_DIR" "$CLI_HOME"
-  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$CONF_DIR" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
+  install -d -m 0750 -o root -g "$SERVICE_USER" "$CONF_DIR"
+  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
   install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BACKUP_DIR"
 }
 
@@ -206,7 +210,7 @@ latest_candidate_tag(){
   fi
   json="$(curl -fsS --max-time 30 "$API/releases?per_page=20" 2>/dev/null || true)"
   if [ -n "$json" ]; then
-    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | grep -E '^-rc\.' -m1 || true)"
+    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | grep -E -m1 '^v[0-9.]+-rc\.[0-9]+$' || true)"
     if [ -z "$tag" ]; then
       tag="$(printf '%s' "$json" | parse_stable_tag_from_json || true)"
     fi
@@ -226,13 +230,27 @@ latest_stable_tag(){
   return 1
 }
 
+is_valid_release_tag(){
+  [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+}
+
+validate_release_tag(){
+  is_valid_release_tag "$1" || die "invalid release tag: $1"
+}
+
 resolve_release_tag(){
-  if [ -n "$REQUESTED_TAG" ]; then printf '%s' "$REQUESTED_TAG"; return 0; fi
-  case "$CHANNEL" in
-    stable) latest_stable_tag ;;
-    candidate) latest_candidate_tag ;;
-    *) return 1 ;;
-  esac
+  local tag=""
+  if [ -n "$REQUESTED_TAG" ]; then tag="$REQUESTED_TAG"
+  else
+    case "$CHANNEL" in
+      stable) tag="$(latest_stable_tag)" ;;
+      candidate) tag="$(latest_candidate_tag)" ;;
+      *) return 1 ;;
+    esac
+  fi
+  [ -n "$tag" ] || return 1
+  validate_release_tag "$tag"
+  printf '%s' "$tag"
 }
 
 pack_asset_name(){
@@ -260,10 +278,16 @@ download_pack(){
 
 extract_pack(){
   # extract_pack <archive> <tag> -> prints the release directory
-  local archive="$1" tag="$2" tmp target
+  local archive="$1" tag="$2" tmp target entry
+  validate_release_tag "$tag"
   tmp="$(mktemp -d)"
   target="$RELEASES_DIR/$tag"
-  tar -xzf "$archive" -C "$tmp" || die "the runtime pack could not be extracted"
+  while IFS= read -r entry; do
+    case "$entry" in
+      /*|../*|*/../*|*/..) rm -rf "$tmp"; die "unsafe path in runtime pack: $entry" ;;
+    esac
+  done < <(tar -tzf "$archive")
+  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the runtime pack could not be extracted"; }
   if [ ! -f "$tmp/portfolio/VERSION" ]; then
     rm -rf "$tmp"
     die "the runtime pack is incomplete (no VERSION file inside)"
@@ -309,7 +333,7 @@ STORAGE_ROOT=$STORAGE_DIR
 SESSION_SECRET=$secret
 ADMIN_BOOTSTRAP_USERNAME=$ADMIN_USER
 ADMIN_BOOTSTRAP_EMAIL=$ADMIN_EMAIL
-ADMIN_BOOTSTRAP_PASSWORD=\"$password\"
+ADMIN_BOOTSTRAP_PASSWORD="$password"
 AUTO_SEED=true
 CACHE_TTL=300
 UPLOAD_MAX_SIZE=26214400
@@ -333,7 +357,7 @@ Group=$SERVICE_USER
 WorkingDirectory=$CURRENT_LINK/app
 EnvironmentFile=$ENV_FILE
 ExecStart=$CURRENT_LINK/bin/portfolio-start.sh
-Restart=on-failure
+Restart=always
 RestartSec=5
 TimeoutStopSec=30
 KillSignal=SIGTERM
@@ -484,12 +508,32 @@ ask_secret(){
   printf '%s' "$answer"
 }
 
+configured_port(){
+  # The installed CLI may run with its default PORT, while the service uses
+  # the port persisted by the installer. Read only the numeric PORT setting;
+  # do not source the secret-bearing environment file into the CLI process.
+  local configured=""
+  if [ -r "$ENV_FILE" ]; then
+    configured="$(awk -F= '/^PORT=[0-9]+$/ { value=$2 } END { print value }' "$ENV_FILE")"
+  fi
+  if [[ "$configured" =~ ^[0-9]{1,5}$ ]] && [ "$configured" -ge 1 ] && [ "$configured" -le 65535 ]; then
+    printf '%s' "$configured"
+  else
+    printf '%s' "$PORT"
+  fi
+}
+
 wait_for_health(){
-  local url="http://127.0.0.1:$PORT/api/readyz" deadline=$((SECONDS + ${1:-120}))
+  local port url deadline
+  port="$(configured_port)"
+  url="http://127.0.0.1:$port/api/readyz"
+  deadline=$((SECONDS + ${1:-120}))
   while [ "$SECONDS" -lt "$deadline" ]; do
     if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
+  warn "readiness probe timed out at $url"
+  service_journal 80
   return 1
 }
 
@@ -498,63 +542,122 @@ service_journal(){
 }
 
 create_backup(){
-  # prints the path of the new backup archive
-  local stamp tmp archive
+  # Creates a complete, verified archive. Any source-copy error aborts the backup.
+  local stamp tmp archive base
+  [ -f "$DB_FILE" ] && [ -f "$ENV_FILE" ] && [ -d "$STORAGE_DIR" ] || return 1
+  command -v sqlite3 >/dev/null 2>&1 || return 1
+  install -d -m 0700 "$BACKUP_DIR"
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  tmp="$(mktemp -d)"
-  mkdir -p "$tmp/payload/database" "$tmp/payload/storage" "$tmp/payload/config"
-  if [ -f "$DB_FILE" ]; then
-    if command -v sqlite3 >/dev/null 2>&1; then
-      if ! sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1; then
-        rm -rf "$tmp"; return 1
-      fi
-      if ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -q '^ok$'; then
-        rm -rf "$tmp"; return 1
-      fi
-    else
-      cp -a "$DB_FILE" "$tmp/payload/database/portfolio.sqlite" || { rm -rf "$tmp"; return 1; }
-    fi
-  fi
-  if [ -d "$STORAGE_DIR" ]; then
-    cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" 2>/dev/null || true
-  fi
-  if [ -f "$ENV_FILE" ]; then
-    cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" 2>/dev/null || true
-  fi
+  tmp="$(mktemp -d "$BACKUP_DIR/.backup.XXXXXX")" || return 1
   archive="$BACKUP_DIR/portfolio-backup-$stamp.tar.gz"
-  if ! tar -czf "$archive" -C "$tmp" payload 2>/dev/null; then
+  base="$(basename "$archive")"
+  if ! mkdir -p "$tmp/payload/database" "$tmp/payload/storage" "$tmp/payload/config" ||
+     ! sqlite3 "$DB_FILE" ".backup '$tmp/payload/database/portfolio.sqlite'" >/dev/null 2>&1 ||
+     ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -qx 'ok' ||
+     ! cp -a "$STORAGE_DIR/." "$tmp/payload/storage/" ||
+     ! cp -a "$ENV_FILE" "$tmp/payload/config/portfolio.env" ||
+     ! tar -czf "$tmp/$base" -C "$tmp" payload ||
+     ! tar -tzf "$tmp/$base" >/dev/null; then
     rm -rf "$tmp"; return 1
   fi
+  if ! (cd "$tmp" && sha256sum "$base" > "$base.sha256") ||
+     ! mv "$tmp/$base" "$archive" ||
+     ! mv "$tmp/$base.sha256" "$archive.sha256"; then
+    rm -f "$archive" "$archive.sha256"; rm -rf "$tmp"; return 1
+  fi
+  chmod 0600 "$archive" "$archive.sha256"
   rm -rf "$tmp"
-  chmod 0600 "$archive"
-  ( cd "$BACKUP_DIR" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256" ) || return 1
-  chmod 0600 "$archive.sha256"
   printf '%s' "$archive"
 }
 
 restore_backup(){
-  # restore_backup <archive>
-  local archive="$1" tmp
+  # restore_backup <archive>; validate and stage before stopping the service.
+  local archive="$1" tmp base db_stage env_stage storage_stage old_db old_env old_storage
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
-  if [ -f "$archive.sha256" ]; then
-    ( cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive.sha256")" >/dev/null 2>&1 ) \
-      || die "the checksum of the backup does not match"
+  [ -f "$archive.sha256" ] || die "the backup checksum file is missing"
+  base="$(basename "$archive")"
+  (cd "$(dirname "$archive")" && sha256sum -c "$base.sha256" >/dev/null 2>&1) ||
+    die "the checksum of the backup does not match"
+  command -v sqlite3 >/dev/null 2>&1 || die "sqlite3 is required to validate a restore"
+  tmp="$(mktemp -d "$DATA_ROOT/.restore.XXXXXX")" || die "could not create restore staging directory"
+  local entry
+  while IFS= read -r entry; do
+    case "$entry" in
+      /*|../*|*/../*|*/..) rm -rf "$tmp"; die "unsafe path in backup archive: $entry" ;;
+    esac
+  done < <(tar -tzf "$archive")
+  if ! tar -xzf "$archive" -C "$tmp" ||
+     [ ! -f "$tmp/payload/database/portfolio.sqlite" ] ||
+     [ ! -f "$tmp/payload/config/portfolio.env" ] ||
+     [ ! -d "$tmp/payload/storage" ] ||
+     ! sqlite3 "$tmp/payload/database/portfolio.sqlite" 'PRAGMA integrity_check;' 2>/dev/null | grep -qx 'ok'; then
+    rm -rf "$tmp"; die "the backup is incomplete, invalid, or contains a corrupt database"
   fi
-  tmp="$(mktemp -d)"
-  tar -xzf "$archive" -C "$tmp" || { rm -rf "$tmp"; die "the backup could not be extracted"; }
+  db_stage="$tmp/portfolio.sqlite"
+  env_stage="$tmp/portfolio.env"
+  storage_stage="$tmp/storage"
+  old_db="$tmp/database-before-restore"
+  old_env="$tmp/config-before-restore"
+  old_storage="$tmp/storage-before-restore"
+  if ! cp -a "$tmp/payload/database/portfolio.sqlite" "$db_stage" ||
+     ! cp -a "$tmp/payload/config/portfolio.env" "$env_stage" ||
+     ! cp -a "$tmp/payload/storage" "$storage_stage"; then
+    rm -rf "$tmp"; die "could not stage restore data"
+  fi
+  # Snapshot the current state so a failed restart can be reverted.
+  if [ -f "$DB_FILE" ] && ! sqlite3 "$DB_FILE" ".backup '$old_db'" >/dev/null 2>&1; then
+    rm -rf "$tmp"; die "could not protect the current database; restore cancelled"
+  fi
+  if [ -f "$ENV_FILE" ] && ! cp -a "$ENV_FILE" "$old_env"; then
+    rm -rf "$tmp"; die "could not protect the current configuration; restore cancelled"
+  fi
+  if [ -d "$STORAGE_DIR" ] && ! cp -a "$STORAGE_DIR" "$old_storage"; then
+    rm -rf "$tmp"; die "could not protect the current storage; restore cancelled"
+  fi
+  chown "$SERVICE_USER:$SERVICE_USER" "$db_stage"
+  chmod 0640 "$env_stage"
+  chown "root:$SERVICE_USER" "$env_stage"
+  systemctl stop "$SERVICE_NAME" || { rm -rf "$tmp"; die "could not stop the service safely"; }
+  mkdir -p "$DB_DIR" "$CONF_DIR"
+  rm -f "$DB_FILE-wal" "$DB_FILE-shm"
+  if ! mv "$db_stage" "$DB_FILE" ||
+     ! mv "$env_stage" "$ENV_FILE"; then
+    warn "restore file replacement failed; restoring the previous state"
+    [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+    [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"
+    return 1
+  fi
+  rm -rf "$STORAGE_DIR"
+  if ! mv "$storage_stage" "$STORAGE_DIR"; then
+    warn "storage replacement failed; restoring the previous state"
+    [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+    [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+    rm -rf "$STORAGE_DIR"
+    [ -d "$old_storage" ] && cp -a "$old_storage" "$STORAGE_DIR"
+    systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    rm -rf "$tmp"
+    return 1
+  fi
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$STORAGE_DIR"
+  chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE"
+  if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  warn "restored data did not pass readiness; reverting to the pre-restore state"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
-  if [ -f "$tmp/payload/database/portfolio.sqlite" ]; then
-    mkdir -p "$DB_DIR"
-    cp -f "$tmp/payload/database/portfolio.sqlite" "$DB_FILE"
-    chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE"
-  fi
-  if [ -d "$tmp/payload/storage" ]; then
-    mkdir -p "$STORAGE_DIR"
-    cp -a "$tmp/payload/storage/." "$STORAGE_DIR/"
-  fi
-  rm -rf "$tmp"
+  rm -f "$DB_FILE-wal" "$DB_FILE-shm"
+  [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
+  [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
+  rm -rf "$STORAGE_DIR"
+  [ -d "$old_storage" ] && cp -a "$old_storage" "$STORAGE_DIR"
+  chown -R "$SERVICE_USER:$SERVICE_USER" "$STORAGE_DIR" 2>/dev/null || true
+  chown "$SERVICE_USER:$SERVICE_USER" "$DB_FILE" 2>/dev/null || true
   systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
-  wait_for_health "$HEALTH_TIMEOUT"
+  rm -rf "$tmp"
+  return 1
 }
 
 prune_releases(){
@@ -564,6 +667,28 @@ prune_releases(){
     rm -rf "${dirs[$i]}"
     info "removed the old release $(basename "${dirs[$i]}")"
   done
+}
+
+check_dns(){
+  getent ahosts "$DOMAIN" >/dev/null 2>&1 \
+    || die "the domain '$DOMAIN' does not resolve. Point its DNS record to this server first."
+}
+
+open_web_ports(){
+  # Only adds allow rules to an already active ufw. It never enables a firewall
+  # and never touches SSH, so it cannot lock the operator out.
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+  if ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null; then
+    ok "ports 80 and 443 are allowed in ufw"
+  else
+    warn "could not open ports 80/443 in ufw"
+  fi
+}
+
+clear_bootstrap_password(){
+  # the admin exists in the database once the service is ready
+  sed -i 's/^ADMIN_BOOTSTRAP_PASSWORD=.*/ADMIN_BOOTSTRAP_PASSWORD=/' "$ENV_FILE"
 }
 
 cmd_install(){
@@ -591,10 +716,20 @@ cmd_install(){
   fi
   if [ -z "$ADMIN_USER" ]; then ADMIN_USER="$(ask 'Administrator user name [admin]: ' 'admin')"; fi
   if [ -z "$ADMIN_EMAIL" ]; then ADMIN_EMAIL="$(ask 'Administrator email: ' '')"; fi
+  [[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] \
+    || die "a valid administrator email is required (--admin-email=ADDRESS)"
+  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9._-]{3,60}$ ]] \
+    || die "the administrator user name needs 3-60 letters, digits, dots, underscores or hyphens"
+  if [ -n "$DOMAIN" ]; then
+    [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid domain name: $DOMAIN"
+    check_dns
+  fi
   if [ -z "$ADMIN_PASSWORD" ]; then
-    ADMIN_PASSWORD="$(ask_secret 'Administrator password (empty = generated): ')"
+    ADMIN_PASSWORD="$(ask_secret 'Administrator password, 8+ characters (empty = generated): ')"
     if [ -z "$ADMIN_PASSWORD" ]; then ADMIN_PASSWORD="$(random_password)"; generated="yes"; fi
   fi
+  [ "${#ADMIN_PASSWORD}" -ge 8 ] && [ "${#ADMIN_PASSWORD}" -le 128 ] \
+    || die "the administrator password needs 8 to 128 characters"
   case "$ADMIN_PASSWORD" in
     *\"*|*\\*|*$'\n'*) die "the administrator password must not contain a double quote, a backslash or a newline" ;;
   esac
@@ -627,8 +762,10 @@ cmd_install(){
     die "the application did not become ready - see the journal above"
   fi
   ok "the application is healthy on 127.0.0.1:$PORT"
+  clear_bootstrap_password
   if [ -n "$DOMAIN" ] && command -v nginx >/dev/null 2>&1; then
     step "configuring nginx for $DOMAIN"
+    open_web_ports
     write_nginx_site http
     systemctl enable nginx >/dev/null 2>&1 || true
     systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
@@ -639,15 +776,14 @@ cmd_install(){
         systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
         ok "the TLS certificate is installed for $DOMAIN"
       else
-        warn "certbot could not issue a certificate - the site stays on HTTP"
-        warn "retry with: certbot --nginx -d $DOMAIN -m $CERT_EMAIL"
+        die "TLS certificate issuance failed. The installation is incomplete; the site must not be treated as HTTPS-ready. Check DNS and ports 80/443, then retry certbot."
       fi
     fi
   elif [ -n "$DOMAIN" ]; then
     warn "nginx is not available; the application is reachable on port $PORT only"
   fi
   if [ -f "$0" ]; then install -m 0755 "$0" "$CLI_FILE" 2>/dev/null || true; fi
-  ln -sfn "$CLI_FILE" /usr/local/bin/portfolio 2>/dev/null || true
+  ln -sfn "$CLI_FILE" "$PORTFOLIO_BIN_LINK" 2>/dev/null || true
   step "the installation is complete"
   if [ -n "$DOMAIN" ]; then
     if [ "$TLS_MODE" = "no" ]; then printf '  URL        : http://%s\n' "$DOMAIN"; else printf '  URL        : https://%s\n' "$DOMAIN"; fi
@@ -684,6 +820,9 @@ cmd_update(){
   ln -sfnT "$target" "$CURRENT_LINK"
   if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"; then
     ok "the service now runs $tag"
+    if [ -f "$target/app/scripts/portfolio.sh" ]; then
+      install -m 0755 "$target/app/scripts/portfolio.sh" "$CLI_FILE" || warn "could not refresh the portfolio command"
+    fi
     prune_releases 2
   else
     warn "the new release did not become healthy - rolling back to $current"
@@ -713,7 +852,7 @@ cmd_status(){
     state="$(systemctl is-active "$SERVICE_NAME" 2>/dev/null || true)"
     printf '  service        : %s\n' "${state:-unknown}"
   fi
-  health="$(curl -fsS --max-time 5 "http://127.0.0.1:$PORT/api/readyz" 2>/dev/null || true)"
+  health="$(curl -fsS --max-time 5 "http://127.0.0.1:$(configured_port)/api/readyz" 2>/dev/null || true)"
   if [ -n "$health" ]; then
     printf '  readiness      : %s\n' "$(printf '%s' "$health" | tr -d '\n' | cut -c1-160)"
   else
@@ -752,12 +891,16 @@ cmd_backup(){
 
 cmd_restore(){
   require_root
-  local archive="${EXTRA_ARGS[0]:-}"
+  local archive="${EXTRA_ARGS[0]:-}" pre_backup
   [ -n "$archive" ] || die "usage: portfolio restore <backup-file>"
   [ -f "$archive" ] || archive="$BACKUP_DIR/$archive"
   [ -f "$archive" ] || die "the backup '$archive' does not exist"
+  step "validating restore and protecting the current installation"
+  pre_backup="$(create_backup || true)"
+  [ -n "$pre_backup" ] || die "could not create a pre-restore backup; restore was cancelled"
+  ok "pre-restore backup: $pre_backup"
   step "restoring $archive"
-  restore_backup "$archive" || die "the service did not become healthy after the restore"
+  restore_backup "$archive" || die "the service did not become healthy after the restore; inspect the retained backup and service journal"
   ok "the backup was restored and the service is healthy"
 }
 
@@ -782,7 +925,8 @@ cmd_doctor(){
   check "the database file exists" "[ -f $DB_FILE ]"
   check "the database passes the integrity check" "command -v sqlite3 >/dev/null 2>&1 && sqlite3 $DB_FILE 'PRAGMA integrity_check;' | grep -q '^ok$'"
   check "the storage directory is writable" "[ -d $STORAGE_DIR ] && [ -w $STORAGE_DIR ]"
-  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$PORT/api/readyz"
+  doctor_port="$(configured_port)"
+  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$doctor_port/api/readyz"
   if command -v nginx >/dev/null 2>&1; then
     check "the nginx configuration is valid" "nginx -t"
     check "the nginx site is enabled" "[ -e $NGINX_ENABLED ]"
@@ -795,10 +939,10 @@ cmd_doctor(){
   printf '\n'
   if [ "$failed" -eq 0 ]; then
     ok "everything looks healthy"
-  else
-    warn "$failed checks failed"
+    return 0
   fi
-  return 0
+  warn "$failed checks failed"
+  return 1
 }
 
 cmd_uninstall(){
@@ -808,9 +952,18 @@ cmd_uninstall(){
     [ -n "$a" ] || continue
     case "$a" in
       --purge) purge=1 ;;
+      --yes) ;;
       *) die "unknown option for uninstall: $a" ;;
     esac
   done
+  if [ "$UNATTENDED" -eq 1 ] && [ "${EXTRA_ARGS[*]:-}" != *"--yes"* ]; then
+    die "unattended uninstall requires --yes"
+  fi
+  if [[ " ${EXTRA_ARGS[*]:-} " != *" --yes "* ]]; then
+    local answer=""
+    read -r -p "Remove the Portfolio deployment? Data and secrets will be preserved unless --purge is used. [y/N] " answer < /dev/tty || answer=""
+    [ "$answer" = "y" ] || [ "$answer" = "Y" ] || die "uninstall cancelled"
+  fi
   step "removing the portfolio deployment"
   systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
   rm -f "$SERVICE_UNIT"
@@ -820,14 +973,12 @@ cmd_uninstall(){
     nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
   fi
   rm -rf "$APP_ROOT"
-  rm -f "$ENV_FILE"
-  rmdir "$CONF_DIR" 2>/dev/null || true
-  rm -f /usr/local/bin/portfolio
+  rm -f "$PORTFOLIO_BIN_LINK"
   if [ "$purge" -eq 1 ]; then
-    rm -rf "$DATA_ROOT"
-    ok "the data directory was removed as well"
+    rm -rf "$DATA_ROOT" "$CONF_DIR"
+    ok "the data, backups, configuration and secrets were removed"
   else
-    ok "the data was kept in $DATA_ROOT"
+    ok "the data, backups and configuration were preserved"
   fi
   ok "the deployment was removed"
 }
@@ -863,6 +1014,9 @@ cmd_selftest(){
   check "the feed parser finds a candidate" "printf '<entry><link href=\"/releases/tag/v1.2.3-rc.4\"/></entry>' | parse_candidate_tag_from_feed | grep -q '^v1.2.3-rc.4$'"
   check "the json parser finds a stable tag" "printf '{\"tag_name\": \"v1.2.3\"}' | parse_stable_tag_from_json | grep -q '^v1.2.3$'"
   check "the archive name is correct" "[ \"\$(pack_asset_name v1.2.3-rc.4 linux-x64)\" = 'portfolio-server-v1.2.3-rc.4-linux-x64.tar.gz' ]"
+  check "the release tag validator accepts stable tags" "is_valid_release_tag v1.2.3"
+  check "the release tag validator accepts candidate tags" "is_valid_release_tag v1.2.3-rc.4"
+  check "the release tag validator rejects path traversal" "! is_valid_release_tag ../v1.2.3"
   if [ "$failed" -eq 0 ]; then
     ok "the self test passed"
     return 0
@@ -894,4 +1048,6 @@ main(){
   esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

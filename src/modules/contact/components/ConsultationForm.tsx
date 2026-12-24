@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { motion } from 'motion/react';
 import {
   Check,
   Copy,
@@ -83,10 +82,7 @@ export function ConsultationForm() {
   return (
     <div className="relative rounded-3xl border border-hairline bg-ink-950/70 p-6 sm:p-10 shadow-[0_0_60px_rgba(0,0,0,0.6)] backdrop-blur-xl">
       {submittedCode ? (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className="flex flex-col items-center text-center gap-6 py-8"
         >
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-500/40 bg-ink-900 shadow-[0_0_30px_rgba(16,185,129,0.2)]">
@@ -141,7 +137,7 @@ export function ConsultationForm() {
           >
             <span>Submit Another Inquiry</span>
           </button>
-        </motion.div>
+        </div>
       ) : (
         <form
           key="contact-form"

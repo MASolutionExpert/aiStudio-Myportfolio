@@ -64,24 +64,34 @@ function normalizeSqliteUrl(rawUrl: string): string {
 
 function loadConfig(): Config {
   const rawSecret = process.env.SESSION_SECRET?.trim();
+  // An empty variable means "not set": it must fall back to the default.
+  const read = (name: string) => process.env[name]?.trim() || undefined;
   const parsed = envSchema.safeParse({
-    NODE_ENV: process.env.NODE_ENV,
-    PORT: process.env.PORT,
-    APP_URL: process.env.APP_URL,
-    DATABASE_URL: process.env.DATABASE_URL,
-    STORAGE_ROOT: process.env.STORAGE_ROOT,
-    HOST: process.env.HOST,
-    DOMAIN: process.env.DOMAIN,
-    REDIS_URL: process.env.REDIS_URL,
-    REDIS_PASSWORD: process.env.REDIS_PASSWORD,
-    CACHE_TTL: process.env.CACHE_TTL,
-    ADMIN_BOOTSTRAP_USERNAME: process.env.ADMIN_BOOTSTRAP_USERNAME,
-    ADMIN_BOOTSTRAP_EMAIL: process.env.ADMIN_BOOTSTRAP_EMAIL,
-    ADMIN_BOOTSTRAP_PASSWORD: process.env.ADMIN_BOOTSTRAP_PASSWORD,
+    NODE_ENV: read('NODE_ENV'),
+    PORT: read('PORT'),
+    APP_URL: read('APP_URL'),
+    DATABASE_URL: read('DATABASE_URL'),
+    STORAGE_ROOT: read('STORAGE_ROOT'),
+    HOST: read('HOST'),
+    DOMAIN: read('DOMAIN'),
+    REDIS_URL: read('REDIS_URL'),
+    REDIS_PASSWORD: read('REDIS_PASSWORD'),
+    CACHE_TTL: read('CACHE_TTL'),
+    ADMIN_BOOTSTRAP_USERNAME: read('ADMIN_BOOTSTRAP_USERNAME'),
+    ADMIN_BOOTSTRAP_EMAIL: read('ADMIN_BOOTSTRAP_EMAIL'),
+    ADMIN_BOOTSTRAP_PASSWORD: read('ADMIN_BOOTSTRAP_PASSWORD'),
     SESSION_SECRET: rawSecret && rawSecret.length >= 16 ? rawSecret : undefined,
-    MEDIA_PUBLIC_URL: process.env.MEDIA_PUBLIC_URL,
-    UPLOAD_MAX_SIZE: process.env.UPLOAD_MAX_SIZE,
+    MEDIA_PUBLIC_URL: read('MEDIA_PUBLIC_URL'),
+    UPLOAD_MAX_SIZE: read('UPLOAD_MAX_SIZE'),
   });
+
+  if (!parsed.success && process.env.NODE_ENV === 'production') {
+    const details = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    throw new Error(`[config] Invalid production environment: ${details}`);
+  }
+  if (process.env.NODE_ENV === 'production' && (!rawSecret || rawSecret.length < 32)) {
+    throw new Error('[config] SESSION_SECRET must be explicitly configured with at least 32 characters in production.');
+  }
 
   const data = parsed.success ? parsed.data : envSchema.parse({});
 

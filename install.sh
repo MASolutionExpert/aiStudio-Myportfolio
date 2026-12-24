@@ -33,11 +33,12 @@ What it does:
 
 Options:
   --domain=NAME            public domain name (enables TLS)
-  --email=ADDRESS          certificate contact address
+  --email=ADDRESS          certificate contact email
   --admin-user=NAME        first administrator user name (default admin)
+  --admin-email=ADDRESS    first administrator email address
   --admin-password=SECRET  first administrator password
   --port=PORT              local application port (default 3000)
-  --channel=candidate|stable    release line to install (default candidate)
+  --channel=candidate|stable    release line to install (default stable)
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
   --unattended             never ask a question
@@ -56,7 +57,7 @@ selftest(){
     else printf '  FAIL %s\n' "$1"; failed=$((failed+1)); fi
   }
   printf '==> portfolio installer self test\n'
-  check "the bootstrap parses" "bash -n \"\$0\""
+  check "the bootstrap parses" "bash -n \"$SELF_DIR/install.sh\""
   check "curl is installed" "command -v curl"
   check "tar is installed" "command -v tar"
   check "sha256sum is installed" "command -v sha256sum"
@@ -97,4 +98,4 @@ curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$tmp/portfolio.sh"
   || { printf 'could not download %s\n' "$CLI_URL" >&2; exit 1; }
 chmod 0755 "$tmp/portfolio.sh"
 printf '==> starting the installation\n'
-bash "$tmp/portfolio.sh" "$@"
+bash "$tmp/portfolio.sh" install "$@"

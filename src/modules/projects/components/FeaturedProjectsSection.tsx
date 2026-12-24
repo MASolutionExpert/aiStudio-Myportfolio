@@ -5,7 +5,6 @@ import Image from 'next/image';
 import { ProjectDTO } from '@/src/modules/projects/types';
 import { SectionHeader } from '@/src/shared/components/bilingual/SectionHeader';
 import { HairlineCard } from '@/src/shared/motion/HairlineCard';
-import { ClipReveal } from '@/src/shared/motion/ClipReveal';
 import { CaseStudyDialog } from '@/src/shared/components/dialogs/CaseStudyDialog';
 import { ArrowUpRight } from 'lucide-react';
 
@@ -53,7 +52,7 @@ export function FeaturedProjectsSection({
                   className="group cursor-pointer flex flex-col gap-6 p-6 sm:p-8"
                 >
                   {/* Image Cover with ClipReveal */}
-                  <ClipReveal className="relative h-64 sm:h-80 w-full rounded-2xl overflow-hidden border border-hairline bg-ink-950">
+                  <div className="overflow-hidden relative h-64 sm:h-80 w-full rounded-2xl overflow-hidden border border-hairline bg-ink-950">
                     <Image
                       src={project.coverKey}
                       alt={project.title}
@@ -66,7 +65,7 @@ export function FeaturedProjectsSection({
                     <div className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ink-950/80 text-bone backdrop-blur-md transition-all group-hover:bg-crimson-600 group-hover:text-white group-hover:border-crimson-500">
                       <ArrowUpRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </div>
-                  </ClipReveal>
+                  </div>
 
                   {/* Project Details */}
                   <div className="flex flex-col gap-3">

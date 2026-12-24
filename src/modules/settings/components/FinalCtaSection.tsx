@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
-import { Magnetic } from '@/src/shared/motion/Magnetic';
 import { Marquee } from '@/src/shared/motion/Marquee';
 
 export function FinalCtaSection() {
@@ -49,7 +48,6 @@ export function FinalCtaSection() {
           Open for technical leadership, high-throughput distributed system contracts, and architecture advisory for fast-growing ventures.
         </p>
 
-        <Magnetic strength={15}>
           <Link
             href="/contact"
             data-cursor="link"
@@ -58,7 +56,6 @@ export function FinalCtaSection() {
             <span>Start a Project</span>
             <ArrowUpRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
           </Link>
-        </Magnetic>
 
         <span className="font-mono text-xs uppercase tracking-widest text-muted/80">
           DIRECT RESPONSE WITHIN 24 HOURS • REMOTE &amp; GLOBAL
