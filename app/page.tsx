@@ -1,4 +1,5 @@
 import React from 'react';
+import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { getSiteSettings, DEFAULT_SECTION_CONFIG } from '@/src/modules/settings/repository';
 import { getPublishedFeaturedProjects } from '@/src/modules/projects/repository';
 import {
@@ -49,7 +50,7 @@ export default async function HomePage() {
         url: appUrl,
         image: `${appUrl}${settings.heroPortraitKey || '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg'}`,
         email: settings.email || OWNER.email,
-        telephone: settings.phone || OWNER.phone,
+        telephone: settings.phone || undefined,
         address: {
           '@type': 'PostalAddress',
           addressLocality: 'Tehran',
@@ -157,7 +158,14 @@ export default async function HomePage() {
           />
         );
       case 'cta':
-        return <FinalCtaSection key="cta" />;
+        return (
+          <FinalCtaSection
+            key="cta"
+            resumeUrl={
+              settings.resumeFileKey ? `${getPublicMediaUrl(settings.resumeFileKey)}?download=true` : undefined
+            }
+          />
+        );
       default:
         return null;
     }

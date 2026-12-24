@@ -28,7 +28,10 @@ import {
   Layers,
   ArrowUp,
   ArrowDown,
+  Phone,
+  Quote,
 } from 'lucide-react';
+import { TestimonialsPanel, type TestimonialRow } from './TestimonialsPanel';
 import {
   logoutEverywhereAction,
   changeAdminCredentialsAction,
@@ -54,6 +57,25 @@ import { SocialChannelIcon } from '@/src/shared/components/shell/SocialChannelIc
 import type { StackCategory } from '@/src/modules/content/types';
 import { STACK_ICON_OPTIONS } from '@/src/modules/content/stack-icons';
 import { TechLogo } from '@/src/modules/content/components/TechLogo';
+
+const CONTACT_DETAILS = [
+  ['email', 'Email'],
+  ['phone', 'Phone / Telegram'],
+  ['location', 'Location'],
+  ['timezone', 'Time zone (e.g. Asia/Tehran)'],
+  ['availabilityLabel', 'Availability label'],
+] as const;
+
+const CONTACT_TEXTS = [
+  ['heading', 'Page heading'],
+  ['headingAccent', 'Heading — highlighted words'],
+  ['intro', 'Introduction (EN)'],
+  ['introFa', 'Introduction (FA)'],
+  ['availabilityNote', 'Note under availability'],
+  ['promiseTitle', 'Commitment box title'],
+  ['promise', 'Commitment text (EN)'],
+  ['promiseFa', 'Commitment text (FA)'],
+] as const;
 
 const FOOTER_FIELDS = [
   ['sectionLabel', 'Section label'],
@@ -173,6 +195,7 @@ export interface AdminWorkspaceProps {
   settings: SiteSettingsDTO;
   projects: AdminProjectRow[];
   stackItems: AdminStackRow[];
+  testimonials: TestimonialRow[];
   pages: AdminPageRow[];
   navItems: AdminNavRow[];
   consultations: AdminConsultationRow[];
@@ -188,6 +211,8 @@ export interface AdminWorkspaceProps {
 type TabKey =
   | 'overview'
   | 'settings'
+  | 'contact'
+  | 'testimonials'
   | 'projects'
   | 'stack'
   | 'pages'
@@ -233,6 +258,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     seoDescription: props.settings.seoDescription,
     footerNote: props.settings.footerNote,
     footer: props.settings.footer,
+    contactPage: props.settings.contactPage,
   });
 
   const [sectionConfig, setSectionConfig] = useState<HomepageSectionConfig[]>(
@@ -413,6 +439,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode; badge?: number }> = [
     { key: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { key: 'settings', label: 'Homepage & Settings', icon: <Sliders className="w-4 h-4" /> },
+    { key: 'contact', label: 'Contact', icon: <Phone className="w-4 h-4" /> },
+    { key: 'testimonials', label: 'Testimonials', icon: <Quote className="w-4 h-4" />, badge: props.testimonials.length },
     { key: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" />, badge: props.projects.length },
     { key: 'stack', label: 'Tech Stack', icon: <Layers className="w-4 h-4" />, badge: props.stackItems.length },
     { key: 'pages', label: 'Pages', icon: <FileText className="w-4 h-4" />, badge: props.pages.length },
@@ -426,6 +454,19 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     },
     { key: 'security', label: 'Security & Audit', icon: <Shield className="w-4 h-4" /> },
   ];
+
+  const saveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      notify(
+        await updateSiteSettingsAction({
+          ...settingsForm,
+          socialsJson: JSON.stringify(socials),
+          sectionConfigJson: JSON.stringify(sectionConfig),
+        })
+      );
+    });
+  };
 
   const inputClass =
     'w-full rounded-lg border border-white/10 bg-[#111111] px-3 py-2 text-sm text-white placeholder-zinc-600 focus:border-[#B3264A] focus:outline-none transition-colors';
@@ -611,27 +652,75 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
             </div>
           )}
 
+          {activeTab === 'contact' && (
+            <form onSubmit={saveSettings} className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6">
+              <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+                <div>
+                  <h2 className="text-base font-semibold">Contact</h2>
+                  <p className="text-xs text-zinc-400">Contact details and the /contact page. Empty fields are hidden.</p>
+                </div>
+                <button type="submit" disabled={isPending} className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer">
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isPending ? 'Saving...' : 'Save'}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {CONTACT_DETAILS.map(([key, label]) => (
+                  <div key={key}>
+                    <label className={labelClass} htmlFor={`contact-${key}`}>{label}</label>
+                    <input
+                      id={`contact-${key}`}
+                      dir="auto"
+                      className={inputClass}
+                      value={settingsForm[key]}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, [key]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-4 border-t border-white/10 pt-4">
+                {CONTACT_TEXTS.map(([key, label]) => (
+                  <div key={key}>
+                    <label className={labelClass} htmlFor={`contact-page-${key}`}>{label}</label>
+                    <textarea
+                      id={`contact-page-${key}`}
+                      dir="auto"
+                      rows={key.startsWith('intro') || key.startsWith('promise') && key !== 'promiseTitle' ? 3 : 1}
+                      className={inputClass}
+                      value={settingsForm.contactPage[key]}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          contactPage: { ...settingsForm.contactPage, [key]: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </form>
+          )}
+
+          {activeTab === 'testimonials' && (
+            <TestimonialsPanel
+              items={props.testimonials}
+              inputClass={inputClass}
+              labelClass={labelClass}
+              notify={notify}
+            />
+          )}
+
           {/* TAB 2: HOMEPAGE & GLOBAL SETTINGS */}
           {activeTab === 'settings' && (
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                startTransition(async () => {
-                  const res = await updateSiteSettingsAction({
-                    ...settingsForm,
-                    socialsJson: JSON.stringify(socials),
-                    sectionConfigJson: JSON.stringify(sectionConfig),
-                  });
-                  notify(res);
-                });
-              }}
+              onSubmit={saveSettings}
               className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6"
             >
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-base font-semibold">Homepage &amp; Global Site Settings</h2>
                   <p className="text-xs text-zinc-400">
-                    Controls hero copy, CTA, portrait, video, contact info, SEO defaults, and section visibility.
+                    Controls hero copy, portrait, resume, video, SEO defaults, footer and section visibility.
                   </p>
                 </div>
                 <button
@@ -697,26 +786,6 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     }
                   />
                 </div>
-                <div>
-                  <label className={labelClass}>Primary CTA Label</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.heroCtaLabel}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, heroCtaLabel: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Primary CTA Link</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.heroCtaHref}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, heroCtaHref: e.target.value })
-                    }
-                  />
-                </div>
               </div>
 
               <div>
@@ -776,25 +845,6 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     value={settingsForm.videoPosterKey}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, videoPosterKey: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Contact Email</label>
-                  <input
-                    className={inputClass}
-                    type="email"
-                    value={settingsForm.email}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Availability Label</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.availabilityLabel}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, availabilityLabel: e.target.value })
                     }
                   />
                 </div>

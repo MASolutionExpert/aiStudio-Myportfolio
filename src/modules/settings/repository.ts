@@ -3,6 +3,7 @@ import { cacheService } from '@/src/core/cache';
 import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { HomepageSectionConfig, SiteSettingsDTO } from './types';
+import { DEFAULT_CONTACT, parseContact } from './contact';
 import { DEFAULT_FOOTER, parseFooter } from './footer';
 import { normalizeSocialLinks } from './social-channels';
 
@@ -37,7 +38,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   available: true,
   availabilityLabel: 'Available for Select Engagements',
   email: 'miladalefbusiness@gmail.com',
-  phone: '+98 912 000 0000',
+  phone: null,
   location: 'Tehran, Iran (UTC+3:30) / Remote',
   timezone: 'Asia/Tehran',
   resumeFileKey: 'resume-mohammadreza-alborzi.pdf',
@@ -71,6 +72,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   ogImageKey: null,
   footerNote: 'Crafted with Next.js, SQLite and Prisma.',
   footer: DEFAULT_FOOTER,
+  contactPage: DEFAULT_CONTACT,
 };
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -144,6 +146,7 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         ogImageKey: raw.ogImageKey ? getPublicMediaUrl(raw.ogImageKey) : null,
         footerNote: raw.footerNote,
         footer: parseFooter(raw.footerJson),
+        contactPage: parseContact(raw.contactJson),
       };
     } catch (error) {
       warnDbFallback('settings', error);

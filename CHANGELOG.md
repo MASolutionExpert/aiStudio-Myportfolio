@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Scroll reveals, card tilt and spotlight, magnetic buttons, a cursor follower and a reading progress
   bar, with no animation library. All of it is off for reduced motion.
 - Canonical URLs.
+- Admin tabs to edit testimonials and contact details, including the phone number and the texts of
+  the contact page.
+- The top "Book Consultation" button is gone and "Download CV" moved to the closing section.
 
 ### Changed
 - Static sections are rendered on the server only; the contact form no longer ships react-hook-form

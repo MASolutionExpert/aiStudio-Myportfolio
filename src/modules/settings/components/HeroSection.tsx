@@ -1,7 +1,6 @@
 import React from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
-import { ArrowUpRight, FileDown, ShieldCheck, Cpu } from 'lucide-react';
+import { ShieldCheck, Cpu } from 'lucide-react';
 import { SiteSettingsDTO } from '@/src/modules/settings/types';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { TimeClock } from '@/src/shared/components/shell/TimeClock';
@@ -12,10 +11,6 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ settings }: HeroSectionProps) {
-  const resumeUrl = settings.resumeFileKey
-    ? `/api/media/${encodeURIComponent(settings.resumeFileKey)}?download=true`
-    : '/api/media/resume-mohammadreza-alborzi.pdf?download=true';
-
   return (
     <section className="relative min-h-[92vh] pt-32 pb-20 sm:pt-40 sm:pb-28 overflow-hidden flex flex-col justify-between">
       {/* Ambient background glows */}
@@ -84,29 +79,6 @@ export function HeroSection({ settings }: HeroSectionProps) {
                 </div>
               </div>
             )}
-
-            {/* Actions Row */}
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-2">
-                <Link
-                  data-magnetic=""
-                  href={settings.heroCtaHref || '/contact'}
-                  data-cursor="link"
-                  className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(179,38,74,0.62)] hover:border-crimson-400"
-                >
-                  <span>{settings.heroCtaLabel || "Let's Talk"}</span>
-                  <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
-                </Link>
-
-                <a
-                  href={resumeUrl}
-                  download="Mohammadreza_Alborzi_Resume.pdf"
-                  data-cursor="link"
-                  className="group inline-flex items-center gap-2.5 rounded-full border border-hairline bg-ink-900/90 px-6 py-4 font-mono text-xs uppercase tracking-wider text-bone transition-all duration-300 hover:border-crimson-500/50 hover:bg-ink-800"
-                >
-                  <FileDown className="h-4 w-4 text-crimson-500 transition-transform group-hover:translate-y-0.5" />
-                  <span>Download CV</span>
-                </a>
-            </div>
           </div>
 
           {/* Right Column: High-End Portrait Visual Frame */}

@@ -82,6 +82,7 @@ model SiteSettings {
   ogImageKey         String?
   footerNote         String   @default("Crafted with Next.js, SQLite, Redis, and Motion.")
   footerJson         String   @default("{}")
+  contactJson        String   @default("{}")
   updatedAt          DateTime @updatedAt
 
   @@map("site_settings")

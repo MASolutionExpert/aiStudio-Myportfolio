@@ -1,3 +1,4 @@
+import type { ContactContent } from './contact';
 import type { FooterContent } from './footer';
 export interface SocialLink {
   label: string;
@@ -66,4 +67,5 @@ export interface SiteSettingsDTO {
   ogImageKey?: string | null;
   footerNote: string;
   footer: FooterContent;
+  contactPage: ContactContent;
 }
