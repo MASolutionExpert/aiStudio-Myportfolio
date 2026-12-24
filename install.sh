@@ -57,7 +57,7 @@ selftest(){
     else printf '  FAIL %s\n' "$1"; failed=$((failed+1)); fi
   }
   printf '==> portfolio installer self test\n'
-  check "the bootstrap parses" "bash -n \"\\$0\""
+  check "the bootstrap parses" "bash -n \"$SELF_DIR/install.sh\""
   check "curl is installed" "command -v curl"
   check "tar is installed" "command -v tar"
   check "sha256sum is installed" "command -v sha256sum"
