@@ -866,7 +866,9 @@ cmd_doctor(){
   check "the database file exists" "[ -f $DB_FILE ]"
   check "the database passes the integrity check" "command -v sqlite3 >/dev/null 2>&1 && sqlite3 $DB_FILE 'PRAGMA integrity_check;' | grep -q '^ok$'"
   check "the storage directory is writable" "[ -d $STORAGE_DIR ] && [ -w $STORAGE_DIR ]"
-  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$PORT/api/readyz"
+  configured_port="$(grep -E '^PORT=[0-9]+$' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+  [ -n "$configured_port" ] || configured_port="$PORT"
+  check "the readiness endpoint answers" "curl -fsS --max-time 5 http://127.0.0.1:$configured_port/api/readyz"
   if command -v nginx >/dev/null 2>&1; then
     check "the nginx configuration is valid" "nginx -t"
     check "the nginx site is enabled" "[ -e $NGINX_ENABLED ]"
