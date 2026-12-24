@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { SkipLink } from '@/src/shared/components/shell/SkipLink';
 import { SiteNav } from '@/src/shared/components/shell/SiteNav';
+import { PublicChrome } from '@/src/shared/components/shell/PublicChrome';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
 import { getSiteSettings } from '@/src/modules/settings/repository';
 import { getNavigationItems } from '@/src/modules/navigation/repository';
@@ -55,6 +56,7 @@ export default async function RootLayout({
     <html lang="en" className="scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="bg-ink-900 text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
         <SkipLink />
+            <PublicChrome>
             <SiteNav
               navItems={headerNav}
               ownerName={settings.ownerName}
@@ -62,10 +64,13 @@ export default async function RootLayout({
               location={settings.location}
               email={settings.email}
             />
+            </PublicChrome>
             <div id="main-content" className="min-h-screen">
               {children}
             </div>
-            <SiteFooter settings={settings} footerNav={footerNav} />
+            <PublicChrome>
+              <SiteFooter settings={settings} footerNav={footerNav} />
+            </PublicChrome>
       </body>
     </html>
   );

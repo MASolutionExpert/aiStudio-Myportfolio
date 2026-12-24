@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { footerSchema } from '@/src/modules/settings/footer';
 import {
   ADMIN_SESSION_COOKIE,
   authConfig,
@@ -195,7 +196,8 @@ const siteSettingsSchema = z.object({
   videoPosterKey: z.string().max(300).optional().default(''),
   seoTitle: z.string().min(2).max(160),
   seoDescription: z.string().min(5).max(320),
-  footerNote: z.string().min(2).max(240),
+  footerNote: z.string().max(240),
+  footer: footerSchema,
   socialsJson: z.string().optional(),
   sectionConfigJson: z.string().optional(),
 });
@@ -256,6 +258,7 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      footerJson: JSON.stringify(d.footer),
       socialsJson: validatedSocialsJson ?? '[]',
       sectionConfigJson: d.sectionConfigJson || '[]',
     },
@@ -283,6 +286,7 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      footerJson: JSON.stringify(d.footer),
       ...(validatedSocialsJson !== undefined ? { socialsJson: validatedSocialsJson } : {}),
       ...(d.sectionConfigJson ? { sectionConfigJson: d.sectionConfigJson } : {}),
     },
