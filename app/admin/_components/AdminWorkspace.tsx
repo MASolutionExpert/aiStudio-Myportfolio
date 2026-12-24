@@ -28,7 +28,10 @@ import {
   Layers,
   ArrowUp,
   ArrowDown,
+  Phone,
+  Quote,
 } from 'lucide-react';
+import { TestimonialsPanel, type TestimonialRow } from './TestimonialsPanel';
 import {
   logoutEverywhereAction,
   changeAdminCredentialsAction,
@@ -54,6 +57,38 @@ import { SocialChannelIcon } from '@/src/shared/components/shell/SocialChannelIc
 import type { StackCategory } from '@/src/modules/content/types';
 import { STACK_ICON_OPTIONS } from '@/src/modules/content/stack-icons';
 import { TechLogo } from '@/src/modules/content/components/TechLogo';
+
+const CONTACT_DETAILS = [
+  ['email', 'Email'],
+  ['phone', 'Phone / Telegram'],
+  ['location', 'Location'],
+  ['timezone', 'Time zone (e.g. Asia/Tehran)'],
+  ['availabilityLabel', 'Availability label'],
+] as const;
+
+const CONTACT_TEXTS = [
+  ['heading', 'Page heading'],
+  ['headingAccent', 'Heading — highlighted words'],
+  ['intro', 'Introduction (EN)'],
+  ['introFa', 'Introduction (FA)'],
+  ['availabilityNote', 'Note under availability'],
+  ['promiseTitle', 'Commitment box title'],
+  ['promise', 'Commitment text (EN)'],
+  ['promiseFa', 'Commitment text (FA)'],
+] as const;
+
+const FOOTER_FIELDS = [
+  ['sectionLabel', 'Section label'],
+  ['headingStart', 'Heading — start'],
+  ['headingAccent', 'Heading — highlighted words'],
+  ['headingEnd', 'Heading — end'],
+  ['ctaLabel', 'Button text'],
+  ['ctaHref', 'Button link'],
+  ['locationTitle', 'Location column title'],
+  ['locationLabel', 'City label next to clock'],
+  ['channelsTitle', 'Channels column title'],
+  ['copyright', 'Copyright line'],
+] as const;
 
 export interface AdminProjectRow {
   id: string;
@@ -160,6 +195,7 @@ export interface AdminWorkspaceProps {
   settings: SiteSettingsDTO;
   projects: AdminProjectRow[];
   stackItems: AdminStackRow[];
+  testimonials: TestimonialRow[];
   pages: AdminPageRow[];
   navItems: AdminNavRow[];
   consultations: AdminConsultationRow[];
@@ -175,6 +211,8 @@ export interface AdminWorkspaceProps {
 type TabKey =
   | 'overview'
   | 'settings'
+  | 'contact'
+  | 'testimonials'
   | 'projects'
   | 'stack'
   | 'pages'
@@ -219,6 +257,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     seoTitle: props.settings.seoTitle,
     seoDescription: props.settings.seoDescription,
     footerNote: props.settings.footerNote,
+    footer: props.settings.footer,
+    contactPage: props.settings.contactPage,
   });
 
   const [sectionConfig, setSectionConfig] = useState<HomepageSectionConfig[]>(
@@ -399,6 +439,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode; badge?: number }> = [
     { key: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
     { key: 'settings', label: 'Homepage & Settings', icon: <Sliders className="w-4 h-4" /> },
+    { key: 'contact', label: 'Contact', icon: <Phone className="w-4 h-4" /> },
+    { key: 'testimonials', label: 'Testimonials', icon: <Quote className="w-4 h-4" />, badge: props.testimonials.length },
     { key: 'projects', label: 'Projects', icon: <FolderKanban className="w-4 h-4" />, badge: props.projects.length },
     { key: 'stack', label: 'Tech Stack', icon: <Layers className="w-4 h-4" />, badge: props.stackItems.length },
     { key: 'pages', label: 'Pages', icon: <FileText className="w-4 h-4" />, badge: props.pages.length },
@@ -413,6 +455,19 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     { key: 'security', label: 'Security & Audit', icon: <Shield className="w-4 h-4" /> },
   ];
 
+  const saveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      notify(
+        await updateSiteSettingsAction({
+          ...settingsForm,
+          socialsJson: JSON.stringify(socials),
+          sectionConfigJson: JSON.stringify(sectionConfig),
+        })
+      );
+    });
+  };
+
   const inputClass =
     'w-full rounded-lg border border-white/10 bg-[#111111] px-3 py-2 text-sm text-white placeholder-zinc-600 focus:border-[#B3264A] focus:outline-none transition-colors';
   const labelClass = 'block font-mono text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5';
@@ -422,24 +477,24 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="shrink-0 w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
               <Shield className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
+                <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
                 <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#B3264A]/20 border border-[#B3264A]/40 text-[#F8E9ED]">
                   ADMIN
                 </span>
               </div>
-              <p className="text-[11px] font-mono text-zinc-500">
+              <p className="truncate text-[11px] font-mono text-zinc-500">
                 {props.admin.username} · {props.admin.email}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               disabled={isPending}
@@ -458,8 +513,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 hover:border-white/25 text-xs font-mono text-zinc-300 transition-colors"
             >
-              <span>Public Site</span>
-              <ExternalLink className="w-3 h-3" />
+              <span className="sr-only sm:not-sr-only">Public Site</span>
+              <ExternalLink className="w-4 h-4 sm:w-3 sm:h-3" />
             </Link>
 
             <button
@@ -474,7 +529,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span className="sr-only sm:not-sr-only">Sign Out</span>
             </button>
           </div>
         </div>
@@ -597,27 +652,75 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
             </div>
           )}
 
+          {activeTab === 'contact' && (
+            <form onSubmit={saveSettings} className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6">
+              <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+                <div>
+                  <h2 className="text-base font-semibold">Contact</h2>
+                  <p className="text-xs text-zinc-400">Contact details and the /contact page. Empty fields are hidden.</p>
+                </div>
+                <button type="submit" disabled={isPending} className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer">
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isPending ? 'Saving...' : 'Save'}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {CONTACT_DETAILS.map(([key, label]) => (
+                  <div key={key}>
+                    <label className={labelClass} htmlFor={`contact-${key}`}>{label}</label>
+                    <input
+                      id={`contact-${key}`}
+                      dir="auto"
+                      className={inputClass}
+                      value={settingsForm[key]}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, [key]: e.target.value })}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-4 border-t border-white/10 pt-4">
+                {CONTACT_TEXTS.map(([key, label]) => (
+                  <div key={key}>
+                    <label className={labelClass} htmlFor={`contact-page-${key}`}>{label}</label>
+                    <textarea
+                      id={`contact-page-${key}`}
+                      dir="auto"
+                      rows={key.startsWith('intro') || key.startsWith('promise') && key !== 'promiseTitle' ? 3 : 1}
+                      className={inputClass}
+                      value={settingsForm.contactPage[key]}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          contactPage: { ...settingsForm.contactPage, [key]: e.target.value },
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </form>
+          )}
+
+          {activeTab === 'testimonials' && (
+            <TestimonialsPanel
+              items={props.testimonials}
+              inputClass={inputClass}
+              labelClass={labelClass}
+              notify={notify}
+            />
+          )}
+
           {/* TAB 2: HOMEPAGE & GLOBAL SETTINGS */}
           {activeTab === 'settings' && (
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                startTransition(async () => {
-                  const res = await updateSiteSettingsAction({
-                    ...settingsForm,
-                    socialsJson: JSON.stringify(socials),
-                    sectionConfigJson: JSON.stringify(sectionConfig),
-                  });
-                  notify(res);
-                });
-              }}
+              onSubmit={saveSettings}
               className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6"
             >
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <div>
                   <h2 className="text-base font-semibold">Homepage &amp; Global Site Settings</h2>
                   <p className="text-xs text-zinc-400">
-                    Controls hero copy, CTA, portrait, video, contact info, SEO defaults, and section visibility.
+                    Controls hero copy, portrait, resume, video, SEO defaults, footer and section visibility.
                   </p>
                 </div>
                 <button
@@ -680,26 +783,6 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     value={settingsForm.headlineLight}
                     onChange={(e) =>
                       setSettingsForm({ ...settingsForm, headlineLight: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Primary CTA Label</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.heroCtaLabel}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, heroCtaLabel: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Primary CTA Link</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.heroCtaHref}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, heroCtaHref: e.target.value })
                     }
                   />
                 </div>
@@ -766,25 +849,6 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Contact Email</label>
-                  <input
-                    className={inputClass}
-                    type="email"
-                    value={settingsForm.email}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Availability Label</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.availabilityLabel}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, availabilityLabel: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
                   <label className={labelClass}>SEO Default Title</label>
                   <input
                     className={inputClass}
@@ -792,17 +856,43 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     onChange={(e) => setSettingsForm({ ...settingsForm, seoTitle: e.target.value })}
                   />
                 </div>
-                <div>
-                  <label className={labelClass}>Footer Note</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.footerNote}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, footerNote: e.target.value })
-                    }
-                  />
-                </div>
               </div>
+
+              <fieldset className="space-y-4 rounded-lg border border-white/10 p-4">
+                <legend className="px-2 text-sm font-semibold">Footer</legend>
+                <p className="text-xs text-zinc-400">
+                  Leave a field empty to hide it. Use {'{year}'} in the copyright line for the current year.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {FOOTER_FIELDS.map(([key, label]) => (
+                    <div key={key} className={key === 'copyright' ? 'sm:col-span-2' : undefined}>
+                      <label className={labelClass} htmlFor={`footer-${key}`}>{label}</label>
+                      <input
+                        id={`footer-${key}`}
+                        dir="auto"
+                        className={inputClass}
+                        value={settingsForm.footer[key]}
+                        onChange={(e) =>
+                          setSettingsForm({
+                            ...settingsForm,
+                            footer: { ...settingsForm.footer, [key]: e.target.value },
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass} htmlFor="footer-note">Bottom note</label>
+                    <input
+                      id="footer-note"
+                      dir="auto"
+                      className={inputClass}
+                      value={settingsForm.footerNote}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, footerNote: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </fieldset>
 
               <div>
                 <label className={labelClass}>SEO Default Description</label>

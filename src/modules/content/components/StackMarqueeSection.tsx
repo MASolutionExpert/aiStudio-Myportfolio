@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { StackItemDTO } from '@/src/modules/content/types';
 import { Marquee } from '@/src/shared/motion/Marquee';

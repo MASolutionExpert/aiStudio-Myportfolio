@@ -343,12 +343,6 @@ export async function getTestimonials(): Promise<TestimonialDTO[]> {
       const tests = await prisma.testimonial.findMany({
         orderBy: { order: 'asc' },
       });
-      if (!tests || tests.length === 0) {
-        logger.warn('Repository read returned no rows; serving fallback defaults', {
-          metadata: { source: 'content', resource: 'testimonials', reason: 'empty-result' },
-        });
-        return DEFAULT_TESTIMONIALS;
-      }
       return tests.map((t) => ({
         id: t.id,
         name: t.name,
@@ -362,7 +356,7 @@ export async function getTestimonials(): Promise<TestimonialDTO[]> {
       }));
     } catch (error) {
       warnDbFallback('content', error);
-      return DEFAULT_TESTIMONIALS;
+      return [];
     }
   });
 }

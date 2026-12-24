@@ -1,9 +1,6 @@
-'use client';
-
 import React from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
-import { ArrowUpRight, FileDown, ShieldCheck, Cpu } from 'lucide-react';
+import { ShieldCheck, Cpu } from 'lucide-react';
 import { SiteSettingsDTO } from '@/src/modules/settings/types';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { TimeClock } from '@/src/shared/components/shell/TimeClock';
@@ -14,10 +11,6 @@ interface HeroSectionProps {
 }
 
 export function HeroSection({ settings }: HeroSectionProps) {
-  const resumeUrl = settings.resumeFileKey
-    ? `/api/media/${encodeURIComponent(settings.resumeFileKey)}?download=true`
-    : '/api/media/resume-mohammadreza-alborzi.pdf?download=true';
-
   return (
     <section className="relative min-h-[92vh] pt-32 pb-20 sm:pt-40 sm:pb-28 overflow-hidden flex flex-col justify-between">
       {/* Ambient background glows */}
@@ -54,7 +47,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
         {/* Main 2-Column Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center py-12 sm:py-16">
           {/* Left Column: Typographic Hierarchy */}
-          <div className="lg:col-span-7 flex flex-col gap-8">
+          <div className="lg:col-span-7 flex flex-col gap-8" data-rise="">
             <div className="flex flex-col gap-3">
               <h1 className="font-display text-4xl sm:text-6xl xl:text-7xl font-extrabold tracking-tight text-bone leading-[1.06]">
                 <span className="block">{settings.headlineStrong || 'Engineering scalable systems'}</span>
@@ -86,28 +79,6 @@ export function HeroSection({ settings }: HeroSectionProps) {
                 </div>
               </div>
             )}
-
-            {/* Actions Row */}
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-2">
-                <Link
-                  href={settings.heroCtaHref || '/contact'}
-                  data-cursor="link"
-                  className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(179,38,74,0.62)] hover:border-crimson-400"
-                >
-                  <span>{settings.heroCtaLabel || "Let's Talk"}</span>
-                  <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
-                </Link>
-
-                <a
-                  href={resumeUrl}
-                  download="Mohammadreza_Alborzi_Resume.pdf"
-                  data-cursor="link"
-                  className="group inline-flex items-center gap-2.5 rounded-full border border-hairline bg-ink-900/90 px-6 py-4 font-mono text-xs uppercase tracking-wider text-bone transition-all duration-300 hover:border-crimson-500/50 hover:bg-ink-800"
-                >
-                  <FileDown className="h-4 w-4 text-crimson-500 transition-transform group-hover:translate-y-0.5" />
-                  <span>Download CV</span>
-                </a>
-            </div>
           </div>
 
           {/* Right Column: High-End Portrait Visual Frame */}
@@ -163,8 +134,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
 
         {/* Full-Width Key Metrics Strip Below Split */}
         <div className="mt-8 pt-8 border-t border-hairline/60 grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8">
-          {settings.counters && settings.counters.length > 0 ? (
-            settings.counters.map((ctr) => (
+          {settings.counters.map((ctr) => (
               <div key={ctr.label} className="flex flex-col gap-1">
                 <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums tracking-tight text-bone">
                   {ctr.prefix}
@@ -180,47 +150,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
                   </span>
                 )}
               </div>
-            ))
-          ) : (
-            <>
-              <div className="flex flex-col gap-1">
-                <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-bone">
-                  40<span className="text-crimson-500">M+</span>
-                </div>
-                <span className="font-display text-xs sm:text-sm font-semibold text-bone/90">
-                  Daily Events Processed
-                </span>
-                <span className="font-mono text-[10px] uppercase text-muted">sub-10ms latency</span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-bone">
-                  99.99<span className="text-crimson-500">%</span>
-                </div>
-                <span className="font-display text-xs sm:text-sm font-semibold text-bone/90">
-                  Service Availability
-                </span>
-                <span className="font-mono text-[10px] uppercase text-muted">mission-critical</span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-bone">
-                  180<span className="text-crimson-500">+</span>
-                </div>
-                <span className="font-display text-xs sm:text-sm font-semibold text-bone/90">
-                  Production Releases
-                </span>
-                <span className="font-mono text-[10px] uppercase text-muted">zero-downtime</span>
-              </div>
-              <div className="flex flex-col gap-1">
-                <div className="font-mono text-2xl sm:text-3xl font-extrabold tabular-nums text-bone">
-                  12<span className="text-crimson-500">+</span>
-                </div>
-                <span className="font-display text-xs sm:text-sm font-semibold text-bone/90">
-                  Years Engineering
-                </span>
-                <span className="font-mono text-[10px] uppercase text-muted">high-scale systems</span>
-              </div>
-            </>
-          )}
+            ))}
         </div>
       </div>
     </section>

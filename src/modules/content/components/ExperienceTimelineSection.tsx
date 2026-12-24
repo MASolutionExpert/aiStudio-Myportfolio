@@ -1,11 +1,9 @@
-'use client';
-
 import React from 'react';
 import Image from 'next/image';
 import { ExperienceDTO } from '@/src/modules/content/types';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { HairlineCard } from '@/src/shared/motion/HairlineCard';
-import { Calendar, Briefcase, CheckCircle2 } from 'lucide-react';
+import { Calendar } from 'lucide-react';
 
 interface ExperienceTimelineSectionProps {
   experiences: ExperienceDTO[];

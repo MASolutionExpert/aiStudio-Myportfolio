@@ -1,11 +1,9 @@
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, FileDown } from 'lucide-react';
 import { Marquee } from '@/src/shared/motion/Marquee';
 
-export function FinalCtaSection() {
+export function FinalCtaSection({ resumeUrl }: { resumeUrl?: string }) {
   return (
     <section id="consultation" className="relative scroll-mt-24 py-24 sm:py-32 overflow-hidden bg-gradient-to-b from-ink-900 via-crimson-950/20 to-ink-950 border-t border-hairline">
       {/* Radial crimson backdrop */}
@@ -48,7 +46,9 @@ export function FinalCtaSection() {
           Open for technical leadership, high-throughput distributed system contracts, and architecture advisory for fast-growing ventures.
         </p>
 
+          <div className="flex flex-wrap items-center justify-center gap-4">
           <Link
+            data-magnetic=""
             href="/contact"
             data-cursor="link"
             className="group inline-flex items-center gap-3.5 rounded-full border border-crimson-400/50 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-10 py-5 font-display text-base sm:text-lg font-bold text-white shadow-[0_0_40px_rgba(179,38,74,0.4)] transition-all duration-300 hover:shadow-[0_0_65px_rgba(179,38,74,0.7)] hover:scale-105 hover:border-crimson-300"
@@ -56,6 +56,18 @@ export function FinalCtaSection() {
             <span>Start a Project</span>
             <ArrowUpRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
           </Link>
+            {resumeUrl && (
+              <a
+                href={resumeUrl}
+                download
+                data-cursor="link"
+                className="group inline-flex items-center gap-2.5 rounded-full border border-hairline bg-ink-900/90 px-7 py-5 font-mono text-xs uppercase tracking-wider text-bone transition-all duration-300 hover:border-crimson-500/50 hover:bg-ink-800"
+              >
+                <FileDown className="h-4 w-4 text-crimson-500 transition-transform group-hover:translate-y-0.5" />
+                <span>Download CV</span>
+              </a>
+            )}
+          </div>
 
         <span className="font-mono text-xs uppercase tracking-widest text-muted/80">
           DIRECT RESPONSE WITHIN 24 HOURS • REMOTE &amp; GLOBAL
