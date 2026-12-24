@@ -3,10 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
 import { Menu, X } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
-import { useLenis } from '@/src/shared/components/scroll/LenisProvider';
 import { OWNER } from '@/src/core/config/owner';
 import type { NavigationItemDTO } from '@/src/modules/navigation/types';
 
@@ -43,7 +41,6 @@ export function SiteNav({
   email = OWNER.email,
 }: SiteNavProps) {
   const pathname = usePathname();
-  const { scrollTo } = useLenis();
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('');
@@ -62,14 +59,6 @@ export function SiteNav({
       };
     });
   }, [navItems]);
-
-  // Top scroll progress hairline
-  const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 140,
-    damping: 24,
-    restDelta: 0.001,
-  });
 
   useEffect(() => {
     const handleScroll = () => {
@@ -140,7 +129,7 @@ export function SiteNav({
       if (targetEl) {
         e.preventDefault();
         setActiveSection(item.id);
-        scrollTo(targetEl, { offset: -88 });
+        targetEl.scrollIntoView();
         window.history.pushState(null, '', `/#${item.id}`);
       }
     }
@@ -163,13 +152,6 @@ export function SiteNav({
             : 'bg-transparent py-5'
         }`}
       >
-        {/* Scroll Progress Hairline Indicator */}
-        <motion.div
-          style={{ scaleX, transformOrigin: '0%' }}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-crimson-600 via-crimson-400 to-bone z-50 shadow-[0_0_8px_rgba(179,38,74,0.8)]"
-        />
-
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 sm:px-8">
           <Link
             href="/"
@@ -238,14 +220,9 @@ export function SiteNav({
       </header>
 
       {/* Mobile Nav Overlay */}
-      <AnimatePresence>
         {isOpen && (
-          <motion.div
+          <div
             key="mobile-nav-overlay"
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="fixed inset-0 z-40 flex flex-col justify-between bg-ink-950 px-8 pt-28 pb-12 md:hidden"
           >
             <div className="flex flex-col gap-6">
@@ -254,11 +231,8 @@ export function SiteNav({
                 {items.map((item, idx) => {
                   const isActive = isItemActive(item);
                   return (
-                    <motion.div
+                    <div
                       key={`${item.label}-${item.href}`}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.05 * idx, duration: 0.3 }}
                     >
                       <Link
                         href={item.href}
@@ -276,7 +250,7 @@ export function SiteNav({
                           </span>
                         )}
                       </Link>
-                    </motion.div>
+                    </div>
                   );
                 })}
               </nav>
@@ -286,9 +260,8 @@ export function SiteNav({
               <span>{location}</span>
               <span>{email}</span>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
     </>
   );
 }

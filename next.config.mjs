@@ -87,7 +87,6 @@ const nextConfig = {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: buildMediaRemotePatterns(),
   },
-  transpilePackages: ['motion'],
   async headers() {
     const imgSrc = ["'self'", 'data:', 'blob:', 'https://picsum.photos', mediaCdnOrigin]
       .filter(Boolean)
@@ -96,8 +95,9 @@ const nextConfig = {
 
     const cspDirectives = [
       "default-src 'self'",
-      // No 'unsafe-inline'/'unsafe-eval' for scripts: any sanitizer gap must not become XSS.
-      "script-src 'self'",
+      // Next.js hydrates through inline scripts; without 'unsafe-inline' the page stays blank.
+      // Per-request nonces would be the stricter alternative. 'unsafe-eval' stays forbidden.
+      "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
       `img-src ${imgSrc}`,
       `media-src ${mediaSrc}`,

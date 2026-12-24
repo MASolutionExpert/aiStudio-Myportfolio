@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { CacheService } from '@/src/core/cache';
 
-describe('CacheService (Redis + Automatic LRU Fallback)', () => {
+describe('CacheService (in-process LRU)', () => {
   let cache: CacheService;
 
   beforeEach(() => {
-    // Initialize with empty REDIS_URL so fallback mode is deterministically verified
-    cache = new CacheService('', 60);
+    cache = new CacheService(60);
     cache.clearMemoryForTest();
   });
 
@@ -49,13 +48,7 @@ describe('CacheService (Redis + Automatic LRU Fallback)', () => {
     expect(await cache.incrementRateLimit('login:user1', 60)).toBe(1);
   });
 
-  it('reports memory-fallback health cleanly when Redis is not connected', async () => {
-    const health = await cache.getHealth();
-    expect(health.backend).toBe('memory-fallback');
-    expect(health.connected).toBe(false);
-  });
-
-  it('disconnects cleanly without hanging CLI scripts', async () => {
-    await expect(cache.disconnect()).resolves.toBeUndefined();
+  it('reports the memory backend', async () => {
+    expect((await cache.getHealth()).backend).toBe('memory');
   });
 });

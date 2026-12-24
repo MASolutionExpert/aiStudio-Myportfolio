@@ -49,6 +49,7 @@ APP_PATHS=(
   "prisma"
   "public"
   "scripts/seed.ts"
+  "scripts/portfolio.sh"
   "package.json"
   "package-lock.json"
   "next.config.mjs"
@@ -228,10 +229,17 @@ log "Installing the build toolchain (dev dependencies, removed again below)"
 # The e2e browser binaries are not needed to build the pack.
 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
 
-log "Building the production bundle (no live database, no Redis)"
-DATABASE_URL="file:/tmp/portfolio-build-placeholder.sqlite" npm run build
+log "Building the production bundle (no live database)"
+# Production config validation requires an explicit secret during compilation.
+# This value is build-only and must never be embedded in the shipped bundle.
+BUILD_SESSION_SECRET="ci-build-only-session-secret-32-characters"
+NODE_ENV=production DATABASE_URL="file:/tmp/portfolio-build-placeholder.sqlite" \
+  SESSION_SECRET="$BUILD_SESSION_SECRET" npm run build
 
 [ -d "$APP_DIR/.next" ] || die "the production build did not produce app/.next"
+if grep -R -F -- "$BUILD_SESSION_SECRET" "$APP_DIR/.next/server" "$APP_DIR/.next/static" >/dev/null 2>&1; then
+  die "the build-only session secret was embedded in the production bundle"
+fi
 
 log "Reducing node_modules to production dependencies only"
 npm ci --omit=dev --no-audit --no-fund

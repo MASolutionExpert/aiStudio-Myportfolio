@@ -17,7 +17,7 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
   const ownerName = settings?.ownerName || 'Mohammadreza Alborzi';
   const timezone = settings?.timezone || 'Asia/Tehran';
   const footerNote =
-    settings?.footerNote || 'Built with Next.js App Router • SQLite • Prisma • Redis • Motion';
+    settings?.footerNote || 'Built with Next.js • SQLite • Prisma';
   const socials =
     settings?.socials && settings.socials.length > 0
       ? settings.socials

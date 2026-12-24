@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { RefreshCw, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { RedGrid } from '@/src/shared/components/atmosphere/RedGrid';
-import { Magnetic } from '@/src/shared/motion/Magnetic';
 
 export default function ErrorBoundary({
   error,
@@ -59,7 +58,6 @@ export default function ErrorBoundary({
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
-          <Magnetic strength={10}>
             <button
               onClick={() => reset()}
               data-cursor="link"
@@ -68,9 +66,7 @@ export default function ErrorBoundary({
               <RefreshCw className="h-4 w-4" />
               <span>Retry Pipeline</span>
             </button>
-          </Magnetic>
 
-          <Magnetic strength={6}>
             <Link
               href="/"
               data-cursor="link"
@@ -79,7 +75,6 @@ export default function ErrorBoundary({
               <ArrowLeft className="h-4 w-4" />
               <span>Return Home</span>
             </Link>
-          </Magnetic>
         </div>
       </div>
     </main>

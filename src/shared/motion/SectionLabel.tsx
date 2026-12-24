@@ -1,7 +1,4 @@
-'use client';
-
 import React from 'react';
-import { motion } from 'motion/react';
 
 export interface SectionLabelProps {
   text: string;
@@ -32,13 +29,8 @@ export function SectionLabel({
     <div
       className={`inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.35em] select-none ${colorMap[color]} ${className}`}
     >
-      {/* Scroll-triggered dash animation */}
-      <motion.span
-        initial={{ width: 0, opacity: 0 }}
-        whileInView={{ width: 14, opacity: 1 }}
-        viewport={{ once: true }}
-        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-        className={`h-[1.5px] rounded-full shrink-0 ${barColorMap[color]}`}
+      <span
+        className={`h-[1.5px] w-3.5 rounded-full shrink-0 ${barColorMap[color]}`}
         aria-hidden="true"
       />
       <span className="opacity-70">{prefix}</span>
