@@ -7,10 +7,6 @@ import { z } from 'zod';
 import { footerSchema } from '@/src/modules/settings/footer';
 import {
   ADMIN_SESSION_COOKIE,
-  authConfig,
-  claimInitialAdmin,
-  loginAdmin,
-  logoutAdmin,
   logoutEverywhere,
   requireAdmin,
   updateAdminCredentials,
@@ -53,79 +49,6 @@ async function assertAdminMutation() {
 // =============================================================================
 // 1. Authentication Actions
 // =============================================================================
-
-export async function loginAdminAction(formData: FormData) {
-  const identifier = String(formData.get('identifier') || formData.get('email') || '').trim();
-  const password = String(formData.get('password') || '');
-
-  const hdrs = await headers();
-  if (!verifyRequestOrigin(hdrs)) {
-    redirect(`/admin/login?error=${encodeURIComponent('Invalid request origin.')}`);
-  }
-
-  const ip = extractClientIp(hdrs);
-  const userAgent = hdrs.get('user-agent') || undefined;
-
-  const result = await loginAdmin(identifier, password, { ip, userAgent });
-  if (!result.success || !result.token) {
-    const msg = result.error || 'Invalid administrator credentials.';
-    redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
-
-  redirect('/admin');
-}
-
-export async function claimInitialAdminAction(formData: FormData) {
-  const hdrs = await headers();
-  if (!verifyRequestOrigin(hdrs)) {
-    redirect(`/admin/login?error=${encodeURIComponent('Invalid request origin.')}`);
-  }
-
-  const name = String(formData.get('name') || '').trim();
-  const username = String(formData.get('username') || '').trim();
-  const email = String(formData.get('email') || '').trim();
-  const password = String(formData.get('password') || '');
-  const confirmPassword = String(formData.get('confirmPassword') || '');
-
-  if (password !== confirmPassword) {
-    redirect(`/admin/login?error=${encodeURIComponent('Passwords do not match.')}`);
-  }
-
-  const ip = extractClientIp(hdrs);
-  const userAgent = hdrs.get('user-agent') || undefined;
-
-  const result = await claimInitialAdmin(
-    { name, username, email, password },
-    { ip, userAgent }
-  );
-
-  if (!result.success || !result.token) {
-    const msg = result.error || 'Unable to complete administrator setup.';
-    redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
-
-  redirect('/admin');
-}
-
-export async function logoutAdminAction() {
-  const hdrs = await headers();
-  const cookieStore = await cookies();
-  const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-  if (token) {
-    await logoutAdmin(token);
-  }
-  cookieStore.set(ADMIN_SESSION_COOKIE, '', {
-    ...resolveSessionCookieOptions(hdrs, false),
-    maxAge: 0,
-  });
-  redirect('/admin/login');
-}
 
 export async function logoutEverywhereAction(): Promise<ActionResult> {
   const hdrs = await headers();

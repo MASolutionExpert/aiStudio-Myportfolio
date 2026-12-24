@@ -64,7 +64,6 @@ export default async function HomePage() {
           'Node.js',
           'Next.js',
           'SQLite WAL',
-          'Redis Caching',
           'Prisma ORM',
           'High Throughput Engineering',
         ],

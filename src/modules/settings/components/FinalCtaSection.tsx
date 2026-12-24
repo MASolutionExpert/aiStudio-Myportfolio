@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
@@ -49,6 +47,7 @@ export function FinalCtaSection() {
         </p>
 
           <Link
+            data-magnetic=""
             href="/contact"
             data-cursor="link"
             className="group inline-flex items-center gap-3.5 rounded-full border border-crimson-400/50 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-10 py-5 font-display text-base sm:text-lg font-bold text-white shadow-[0_0_40px_rgba(179,38,74,0.4)] transition-all duration-300 hover:shadow-[0_0_65px_rgba(179,38,74,0.7)] hover:scale-105 hover:border-crimson-300"

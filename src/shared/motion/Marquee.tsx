@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 
 export interface MarqueeProps {
@@ -25,6 +23,7 @@ export function Marquee({
 
   return (
     <div
+      data-marquee=""
       className={`relative w-full overflow-hidden ${fadeClass} ${pauseClass} ${className}`}
       style={{ '--marquee-duration': `${speed}s` } as React.CSSProperties}
     >

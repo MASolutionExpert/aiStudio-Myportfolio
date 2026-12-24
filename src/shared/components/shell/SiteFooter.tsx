@@ -53,6 +53,7 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
 
             {footer.ctaLabel && footer.ctaHref && (
               <Link
+                data-magnetic=""
                 href={footer.ctaHref}
                 data-cursor="link"
                 className="group inline-flex items-center gap-3 rounded-full border border-crimson-500/40 bg-crimson-600 px-8 py-4 font-display text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_50px_rgba(179,38,74,0.62)] hover:bg-crimson-500"

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { SkipLink } from '@/src/shared/components/shell/SkipLink';
 import { SiteNav } from '@/src/shared/components/shell/SiteNav';
+import { MotionEngine } from '@/src/shared/motion/MotionEngine';
 import { PublicChrome } from '@/src/shared/components/shell/PublicChrome';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
 import { getSiteSettings } from '@/src/modules/settings/repository';
@@ -14,6 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings();
   return {
     metadataBase: new URL(process.env.APP_URL || 'https://alborzi.dev'),
+    alternates: { canonical: './' },
     title: {
       default: settings.seoTitle || 'Mohammadreza Alborzi | Senior Full-Stack Engineer',
       template: `%s | ${settings.ownerName || 'Mohammadreza Alborzi'}`,
@@ -69,6 +71,7 @@ export default async function RootLayout({
               {children}
             </div>
             <PublicChrome>
+              <MotionEngine />
               <SiteFooter settings={settings} footerNav={footerNav} />
             </PublicChrome>
       </body>

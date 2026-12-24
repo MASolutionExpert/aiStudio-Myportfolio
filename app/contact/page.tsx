@@ -1,7 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Mail, Phone, MapPin, Clock, ArrowUpRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Mail, Phone, MapPin, Clock, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { getSiteSettings } from '@/src/modules/settings/repository';
 import { getFaqs } from '@/src/modules/content/repository';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';

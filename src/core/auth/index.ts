@@ -447,7 +447,6 @@ export async function loginAdmin(
   }
 }
 
-export const loginClientAdmin = loginAdmin;
 
 /**
  * Server guard: verify admin session cookie token against SQLite AdminSession.
@@ -485,7 +484,6 @@ export async function requireAdmin(rawToken?: string): Promise<AdminSessionData 
   }
 }
 
-export const requireClientAdmin = requireAdmin;
 
 /**
  * Revoke a single admin session on logout.
@@ -503,7 +501,6 @@ export async function logoutAdmin(rawToken: string): Promise<boolean> {
   }
 }
 
-export const logoutClientAdmin = logoutAdmin;
 
 /**
  * Periodic hygiene: delete expired sessions, sessions revoked more than 7 days ago,
