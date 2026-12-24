@@ -73,9 +73,9 @@ export default async function ContactPage() {
             <div className="lg:col-span-5 flex flex-col gap-10">
               <div className="flex flex-col gap-3">
                 <SectionLabel text="DIRECT ENGAGEMENT" color="crimson" />
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-bone leading-[1.08]">
-                  {content.heading}{' '}
-                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-crimson-400 via-crimson-500 to-crimson-600 font-light italic">
+                <h1 dir="auto" className="font-display text-[2rem] sm:text-5xl font-extrabold tracking-tight text-bone leading-[1.15]">
+                  <span className="block">{content.heading}</span>
+                  <span className="block text-balance pb-2 pr-2 text-transparent bg-clip-text bg-gradient-to-r from-crimson-400 via-crimson-500 to-crimson-600 font-light italic">
                     {content.headingAccent}
                   </span>
                 </h1>
@@ -147,7 +147,7 @@ export default async function ContactPage() {
                   </div>
                   )}
 
-                  <div className="flex items-center justify-between p-4 rounded-xl border border-hairline bg-ink-900/60">
+                  <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between p-4 rounded-xl border border-hairline bg-ink-900/60">
                     <div className="flex items-center gap-3">
                       <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-ink-950 text-crimson-400">
                         <MapPin className="h-4 w-4" />
@@ -159,7 +159,7 @@ export default async function ContactPage() {
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 pl-2">
+                    <div className="flex shrink-0 items-center gap-2 pl-12 sm:pl-2">
                       <Clock className="h-3.5 w-3.5 text-muted" />
                       <TimeClock timezone={timezone} />
                     </div>

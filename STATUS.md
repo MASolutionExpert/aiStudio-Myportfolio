@@ -1,6 +1,6 @@
 # Project Status
 
-## 0.8.0 (awaiting owner test)
+## 0.8.0 (approved by the owner for stable)
 
 Motion layer without a library, leaner client bundle, template leftovers removed; includes the 0.7.1 fixes.
 Open content items: demo testimonials, metrics and project artwork must be replaced with real ones or hidden.

@@ -18,7 +18,6 @@ const FIELDS = [
   ['name', 'Name'],
   ['role', 'Role (optional)'],
   ['company', 'Company (optional)'],
-  ['avatarKey', 'Photo key / URL (optional)'],
 ] as const;
 
 interface Props {

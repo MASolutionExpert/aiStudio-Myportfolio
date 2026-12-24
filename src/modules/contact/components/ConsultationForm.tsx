@@ -238,7 +238,7 @@ export function ConsultationForm() {
             >
               {(Object.keys(BUDGET_LABELS) as BudgetBucket[]).map((key) => (
                 <option key={key} value={key} className="bg-ink-950 text-bone">
-                  {BUDGET_LABELS[key].en} — {BUDGET_LABELS[key].fa}
+                  {`\u2066${BUDGET_LABELS[key].en}\u2069 — \u2067${BUDGET_LABELS[key].fa}\u2069`}
                 </option>
               ))}
             </select>

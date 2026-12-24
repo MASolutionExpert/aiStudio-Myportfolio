@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Scroll reveals, card tilt and spotlight, magnetic buttons, a cursor follower and a reading progress
   bar, with no animation library. All of it is off for reduced motion.
 - Canonical URLs.
+- Testimonials show a minimal initials avatar; the contact page heading and location card fit phones.
 - Admin tabs to edit testimonials and contact details, including the phone number and the texts of
   the contact page.
 - The top "Book Consultation" button is gone and "Download CV" moved to the closing section.
