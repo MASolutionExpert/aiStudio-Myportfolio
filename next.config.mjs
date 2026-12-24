@@ -2,13 +2,7 @@
 
 function buildMediaRemotePatterns() {
   /** @type {NonNullable<import('next').NextConfig['images']>['remotePatterns']} */
-  const patterns = [
-    {
-      protocol: 'https',
-      hostname: 'picsum.photos',
-      pathname: '/**',
-    },
-  ];
+  const patterns = [];
 
   const mediaOrigin = process.env.MEDIA_PUBLIC_URL?.trim();
   if (mediaOrigin) {
@@ -88,7 +82,7 @@ const nextConfig = {
     remotePatterns: buildMediaRemotePatterns(),
   },
   async headers() {
-    const imgSrc = ["'self'", 'data:', 'blob:', 'https://picsum.photos', mediaCdnOrigin]
+    const imgSrc = ["'self'", 'data:', 'blob:', mediaCdnOrigin]
       .filter(Boolean)
       .join(' ');
     const mediaSrc = ["'self'", 'blob:', mediaCdnOrigin].filter(Boolean).join(' ');
@@ -103,7 +97,7 @@ const nextConfig = {
       `media-src ${mediaSrc}`,
       "font-src 'self' data:",
       "connect-src 'self'",
-      "frame-ancestors 'self' https://*.google.com https://*.googleusercontent.com",
+      "frame-ancestors 'self'",
       "base-uri 'self'",
       "form-action 'self'",
       "object-src 'none'",
@@ -135,14 +129,6 @@ const nextConfig = {
         ],
       },
     ];
-  },
-  webpack: (config, { dev }) => {
-    if (dev && process.env.DISABLE_HMR === 'true') {
-      config.watchOptions = {
-        ignored: /.*/,
-      };
-    }
-    return config;
   },
 };
 

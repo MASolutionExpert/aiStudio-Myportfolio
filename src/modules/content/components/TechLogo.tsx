@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import { Code2 } from 'lucide-react';
 import { resolveStackIcon } from '@/src/modules/content/stack-icons';

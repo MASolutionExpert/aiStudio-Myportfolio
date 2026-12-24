@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] — 2026-12-25
+
+### Added
+- Scroll reveals, card tilt and spotlight, magnetic buttons, a cursor follower and a reading progress
+  bar, with no animation library. All of it is off for reduced motion.
+- Canonical URLs.
+
+### Changed
+- Static sections are rendered on the server only; the contact form no longer ships react-hook-form
+  or zod to the browser. Bundled photos are a fraction of their former size.
+
+### Removed
+- Unused code, packages and leftovers from the original template.
+
+## [0.7.1] — 2026-12-24
+
+### Added
+- Every footer text, the button link and the copyright line are editable in the admin panel.
+
+### Fixed
+- Two project images showed as broken (invalid SVG).
+- The public site header overlapped the admin panel header; the admin header now fits phones.
+
 ## [0.7.0] — 2026-12-24
 
 ### Changed

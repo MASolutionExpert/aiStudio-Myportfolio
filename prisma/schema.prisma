@@ -81,6 +81,7 @@ model SiteSettings {
   seoDescription     String   @default("Award-tier portfolio and architectural showcases by Mohammadreza Alborzi.")
   ogImageKey         String?
   footerNote         String   @default("Crafted with Next.js, SQLite, Redis, and Motion.")
+  footerJson         String   @default("{}")
   updatedAt          DateTime @updatedAt
 
   @@map("site_settings")

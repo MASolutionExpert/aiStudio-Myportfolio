@@ -55,6 +55,19 @@ import type { StackCategory } from '@/src/modules/content/types';
 import { STACK_ICON_OPTIONS } from '@/src/modules/content/stack-icons';
 import { TechLogo } from '@/src/modules/content/components/TechLogo';
 
+const FOOTER_FIELDS = [
+  ['sectionLabel', 'Section label'],
+  ['headingStart', 'Heading — start'],
+  ['headingAccent', 'Heading — highlighted words'],
+  ['headingEnd', 'Heading — end'],
+  ['ctaLabel', 'Button text'],
+  ['ctaHref', 'Button link'],
+  ['locationTitle', 'Location column title'],
+  ['locationLabel', 'City label next to clock'],
+  ['channelsTitle', 'Channels column title'],
+  ['copyright', 'Copyright line'],
+] as const;
+
 export interface AdminProjectRow {
   id: string;
   slug: string;
@@ -219,6 +232,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     seoTitle: props.settings.seoTitle,
     seoDescription: props.settings.seoDescription,
     footerNote: props.settings.footerNote,
+    footer: props.settings.footer,
   });
 
   const [sectionConfig, setSectionConfig] = useState<HomepageSectionConfig[]>(
@@ -422,24 +436,24 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
       {/* Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="shrink-0 w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
               <Shield className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
+                <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
                 <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#B3264A]/20 border border-[#B3264A]/40 text-[#F8E9ED]">
                   ADMIN
                 </span>
               </div>
-              <p className="text-[11px] font-mono text-zinc-500">
+              <p className="truncate text-[11px] font-mono text-zinc-500">
                 {props.admin.username} · {props.admin.email}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
             <button
               type="button"
               disabled={isPending}
@@ -458,8 +472,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               href="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 hover:border-white/25 text-xs font-mono text-zinc-300 transition-colors"
             >
-              <span>Public Site</span>
-              <ExternalLink className="w-3 h-3" />
+              <span className="sr-only sm:not-sr-only">Public Site</span>
+              <ExternalLink className="w-4 h-4 sm:w-3 sm:h-3" />
             </Link>
 
             <button
@@ -474,7 +488,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span className="sr-only sm:not-sr-only">Sign Out</span>
             </button>
           </div>
         </div>
@@ -792,17 +806,43 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     onChange={(e) => setSettingsForm({ ...settingsForm, seoTitle: e.target.value })}
                   />
                 </div>
-                <div>
-                  <label className={labelClass}>Footer Note</label>
-                  <input
-                    className={inputClass}
-                    value={settingsForm.footerNote}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, footerNote: e.target.value })
-                    }
-                  />
-                </div>
               </div>
+
+              <fieldset className="space-y-4 rounded-lg border border-white/10 p-4">
+                <legend className="px-2 text-sm font-semibold">Footer</legend>
+                <p className="text-xs text-zinc-400">
+                  Leave a field empty to hide it. Use {'{year}'} in the copyright line for the current year.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {FOOTER_FIELDS.map(([key, label]) => (
+                    <div key={key} className={key === 'copyright' ? 'sm:col-span-2' : undefined}>
+                      <label className={labelClass} htmlFor={`footer-${key}`}>{label}</label>
+                      <input
+                        id={`footer-${key}`}
+                        dir="auto"
+                        className={inputClass}
+                        value={settingsForm.footer[key]}
+                        onChange={(e) =>
+                          setSettingsForm({
+                            ...settingsForm,
+                            footer: { ...settingsForm.footer, [key]: e.target.value },
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass} htmlFor="footer-note">Bottom note</label>
+                    <input
+                      id="footer-note"
+                      dir="auto"
+                      className={inputClass}
+                      value={settingsForm.footerNote}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, footerNote: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </fieldset>
 
               <div>
                 <label className={labelClass}>SEO Default Description</label>
