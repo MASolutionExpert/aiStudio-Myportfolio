@@ -1,3 +1,4 @@
+import type { FooterContent } from './footer';
 export interface SocialLink {
   label: string;
   href: string;
@@ -64,4 +65,5 @@ export interface SiteSettingsDTO {
   seoDescription: string;
   ogImageKey?: string | null;
   footerNote: string;
+  footer: FooterContent;
 }

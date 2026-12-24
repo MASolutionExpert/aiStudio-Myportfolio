@@ -3,6 +3,7 @@ import { cacheService } from '@/src/core/cache';
 import { logger, warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { HomepageSectionConfig, SiteSettingsDTO } from './types';
+import { DEFAULT_FOOTER, parseFooter } from './footer';
 import { normalizeSocialLinks } from './social-channels';
 
 export const DEFAULT_SECTION_CONFIG: HomepageSectionConfig[] = [
@@ -69,6 +70,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
     'Award-tier personal portfolio and headless CMS. Scalable backend architectures, distributed systems, and refined frontend engineering.',
   ogImageKey: null,
   footerNote: 'Crafted with Next.js, SQLite and Prisma.',
+  footer: DEFAULT_FOOTER,
 };
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -141,6 +143,7 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         seoDescription: raw.seoDescription,
         ogImageKey: raw.ogImageKey ? getPublicMediaUrl(raw.ogImageKey) : null,
         footerNote: raw.footerNote,
+        footer: parseFooter(raw.footerJson),
       };
     } catch (error) {
       warnDbFallback('settings', error);
