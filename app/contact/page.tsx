@@ -10,8 +10,6 @@ import { ConsultationForm } from '@/src/modules/contact/components/ConsultationF
 import { FaqAccordion } from '@/src/modules/contact/components/FaqAccordion';
 import { OWNER } from '@/src/core/config/owner';
 
-export const revalidate = 3600;
-
 export const metadata: Metadata = {
   title: 'Direct Engagement & Consultation | Mohammadreza Alborzi',
   description:

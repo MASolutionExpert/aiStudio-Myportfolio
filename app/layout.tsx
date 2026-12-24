@@ -6,6 +6,9 @@ import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
 import { getSiteSettings } from '@/src/modules/settings/repository';
 import { getNavigationItems } from '@/src/modules/navigation/repository';
 
+// Rendered per request from the in-memory cache: a build has no real database.
+export const dynamic = 'force-dynamic';
+
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings();
   return {

@@ -229,7 +229,7 @@ log "Installing the build toolchain (dev dependencies, removed again below)"
 # The e2e browser binaries are not needed to build the pack.
 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund
 
-log "Building the production bundle (no live database, no Redis)"
+log "Building the production bundle (no live database)"
 # Production config validation requires an explicit secret during compilation.
 # This value is build-only and must never be embedded in the shipped bundle.
 BUILD_SESSION_SECRET="ci-build-only-session-secret-32-characters"

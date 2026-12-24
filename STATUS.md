@@ -8,6 +8,9 @@
 - Installer: admin password quoting, admin input validation, DNS check, ufw rules, stale SQLite WAL on restore, stable as default channel.
 - CI: committed lockfile is used as is; a candidate is published only after the clean-host drill passes.
 
+- Fixed a blank page: the CSP blocked Next.js inline scripts (also on `main`). A browser test now covers it.
+- Redis removed; nginx serves build assets with gzip and HTTP/2; one installer command installs or updates.
+
 ## Not verified yet
 - Production build and the 3 database tests (CI only).
 - TLS issuance and a real server.

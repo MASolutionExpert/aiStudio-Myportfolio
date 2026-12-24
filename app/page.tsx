@@ -18,8 +18,6 @@ import { ImpactSection } from '@/src/modules/content/components/ImpactSection';
 import { FinalCtaSection } from '@/src/modules/settings/components/FinalCtaSection';
 import { OWNER } from '@/src/core/config/owner';
 
-export const revalidate = 300;
-
 export default async function HomePage() {
   const [
     settings,

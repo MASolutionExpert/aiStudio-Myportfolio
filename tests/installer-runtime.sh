@@ -70,6 +70,19 @@ sudo test ! -e /opt/portfolio
 sudo test -d /var/lib/portfolio
 sudo test -f /etc/portfolio/portfolio.env
 
+echo "==> Reinstalling over the kept data with the one-line installer"
+sudo env PORTFOLIO_CLI_URL="${CLI_URL}" PORTFOLIO_DOWNLOAD="file://${LOCAL_RELEASES}" \
+  bash install.sh --unattended --release="${TAG}"
+assert_status_ready
+assert_login
+curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" -D - -o /dev/null \
+  "http://${DOMAIN}/" | grep -qi "script-src 'self' 'unsafe-inline'"
+echo "==> Running the one-line installer again updates in place"
+sudo env PORTFOLIO_CLI_URL="${CLI_URL}" PORTFOLIO_DOWNLOAD="file://${LOCAL_RELEASES}" \
+  bash install.sh --release="${TAG}"
+assert_status_ready
+sudo portfolio uninstall --yes
+
 echo "==> Confirmed purge of the retained data and configuration"
 sudo bash scripts/portfolio.sh uninstall --yes --purge
 sudo test ! -e /opt/portfolio

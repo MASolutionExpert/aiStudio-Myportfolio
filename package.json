@@ -26,7 +26,6 @@
     "@hookform/resolvers": "^5.2.1",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/client": "6.4.1",
-    "ioredis": "^6.0.0",
     "lucide-react": "^0.553.0",
     "next": "^15.4.9",
     "postcss": "^8.5.23",

@@ -12,7 +12,8 @@ set -Eeuo pipefail
 
 REPO="${PORTFOLIO_REPO:-MASolutionExpert/aiStudio-Myportfolio}"
 RAW="https://raw.githubusercontent.com/$REPO"
-CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/main/scripts/portfolio.sh}"
+REF="${PORTFOLIO_REF:-main}"
+CLI_URL="${PORTFOLIO_CLI_URL:-$RAW/$REF/scripts/portfolio.sh}"
 VERSION="2.0.0"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || pwd)"
 
@@ -97,5 +98,14 @@ printf '==> downloading the deployment CLI\n'
 curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$tmp/portfolio.sh" "$CLI_URL" \
   || { printf 'could not download %s\n' "$CLI_URL" >&2; exit 1; }
 chmod 0755 "$tmp/portfolio.sh"
-printf '==> starting the installation\n'
-bash "$tmp/portfolio.sh" install "$@"
+printf '==> starting\n'
+# the same command installs a new server and updates an existing one
+channel=()
+[ "$REF" = "main" ] || channel=(--channel=candidate)
+if [ -e /opt/portfolio/current ]; then
+  # keep the installed management command in step with this one
+  install -m 0755 "$tmp/portfolio.sh" /opt/portfolio/bin/portfolio
+  bash "$tmp/portfolio.sh" update "${channel[@]}" "$@"
+else
+  bash "$tmp/portfolio.sh" install "${channel[@]}" "$@"
+fi

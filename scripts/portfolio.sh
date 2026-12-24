@@ -40,6 +40,7 @@ NGINX_ENABLED="${NGINX_ENABLED:-/etc/nginx/sites-enabled/$SERVICE_NAME}"
 PORT="${PORT:-3000}"
 HOST_BIND="${HOST_BIND:-127.0.0.1}"
 CHANNEL="stable"
+CHANNEL_SET=0
 EXTRA_ARGS=()
 EXTRA_ALLOWED=0
 REQUESTED_TAG=""
@@ -105,7 +106,7 @@ parse_args(){
       --admin-email=*) ADMIN_EMAIL="${1#*=}" ;;
       --admin-password=*) ADMIN_PASSWORD="${1#*=}" ;;
       --port=*) PORT="${1#*=}" ;;
-      --channel=*) CHANNEL="${1#*=}" ;;
+      --channel=*) CHANNEL="${1#*=}"; CHANNEL_SET=1 ;;
       --release=*) REQUESTED_TAG="${1#*=}" ;;
       --no-tls) TLS_MODE="no" ;;
       --unattended) UNATTENDED=1 ;;
@@ -307,6 +308,11 @@ installed_version(){
   fi
 }
 
+env_value(){
+  [ -r "$ENV_FILE" ] || return 0
+  sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1
+}
+
 # --------------------------------------------------------------------------
 # the files the installer writes
 # --------------------------------------------------------------------------
@@ -337,7 +343,6 @@ ADMIN_BOOTSTRAP_PASSWORD="$password"
 AUTO_SEED=true
 CACHE_TTL=300
 UPLOAD_MAX_SIZE=26214400
-REDIS_URL=
 ENV
 }
 
@@ -403,8 +408,8 @@ server {
 }
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name __DOMAIN__;
 
     ssl_certificate     /etc/letsencrypt/live/__DOMAIN__/fullchain.pem;
@@ -415,6 +420,21 @@ server {
 
     client_max_body_size 26m;
 
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 512;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml;
+
+    # hashed build assets: served by nginx from disk and cached for a year
+    location /_next/static/ {
+        alias __CURRENT__/app/.next/static/;
+        access_log off;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff";
+    }
+
     location / {
         proxy_pass http://127.0.0.1:__PORT__;
         proxy_http_version 1.1;
@@ -424,7 +444,7 @@ server {
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $http_connection;
         proxy_read_timeout 60s;
     }
 }
@@ -444,6 +464,21 @@ server {
         default_type "text/plain";
     }
 
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 512;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml;
+
+    # hashed build assets: served by nginx from disk and cached for a year
+    location /_next/static/ {
+        alias __CURRENT__/app/.next/static/;
+        access_log off;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options "nosniff";
+    }
+
     location / {
         proxy_pass http://127.0.0.1:__PORT__;
         proxy_http_version 1.1;
@@ -453,7 +488,7 @@ server {
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection $http_connection;
         proxy_read_timeout 60s;
     }
 }
@@ -465,7 +500,7 @@ write_nginx_site(){
   # write_nginx_site <http|tls>
   local mode="${1:-http}" target="$NGINX_AVAILABLE"
   mkdir -p "$(dirname "$target")" "$(dirname "$NGINX_ENABLED")"
-  render_nginx_site "$mode" | sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__PORT__|$PORT|g" > "$target"
+  render_nginx_site "$mode" | sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__PORT__|$PORT|g" -e "s|__CURRENT__|$CURRENT_LINK|g" > "$target"
   chmod 0644 "$target"
   ln -sfn "$target" "$NGINX_ENABLED"
   nginx -t >/dev/null 2>&1 || die "the generated nginx configuration is invalid"
@@ -691,6 +726,27 @@ clear_bootstrap_password(){
   sed -i 's/^ADMIN_BOOTSTRAP_PASSWORD=.*/ADMIN_BOOTSTRAP_PASSWORD=/' "$ENV_FILE"
 }
 
+cmd_apply_config(){
+  # Rewrite the unit and the nginx site, so server settings ship with a release.
+  require_root
+  DOMAIN="$(env_value DOMAIN)"
+  PORT="$(configured_port)"
+  render_systemd_unit > "$SERVICE_UNIT"
+  systemctl daemon-reload
+  [ -n "$DOMAIN" ] && command -v nginx >/dev/null 2>&1 || return 0
+  local mode=http previous=""
+  [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && mode=tls
+  if [ -f "$NGINX_AVAILABLE" ]; then previous="$(mktemp)"; cp "$NGINX_AVAILABLE" "$previous"; fi
+  if (write_nginx_site "$mode"); then
+    systemctl reload nginx || warn "could not reload nginx"
+    ok "server configuration is up to date"
+  elif [ -n "$previous" ]; then
+    cp "$previous" "$NGINX_AVAILABLE"
+    warn "the new nginx configuration was rejected; the previous one is kept"
+  fi
+  [ -z "$previous" ] || rm -f "$previous"
+}
+
 cmd_install(){
   require_root
   detect_os
@@ -699,8 +755,19 @@ cmd_install(){
   step "portfolio installation"
   info "system: ${PRETTY_NAME:-unknown}"
   info "architecture: $arch"
-  if [ -e "$CURRENT_LINK" ] || [ -f "$ENV_FILE" ]; then
-    die "this server already has an installation (version $(installed_version)). Use 'portfolio update' or 'portfolio uninstall'."
+  if [ -e "$CURRENT_LINK" ]; then
+    info "already installed ($(installed_version)) - updating instead"
+    cmd_update
+    return
+  fi
+  # A kept configuration (after uninstall or a failed install) is reused as is.
+  local reuse=0
+  if [ -f "$ENV_FILE" ]; then
+    reuse=1
+    DOMAIN="$(env_value DOMAIN)"
+    PORT="$(configured_port)"
+    case "$(env_value APP_URL)" in http://*) TLS_MODE="no" ;; esac
+    info "reusing the kept configuration and data"
   fi
   ensure_packages
   if ! command -v nginx >/dev/null 2>&1; then
@@ -709,6 +776,7 @@ cmd_install(){
   fi
   ensure_service_user
   ensure_dirs
+  if [ "$reuse" -eq 0 ]; then
   if [ -z "$DOMAIN" ]; then DOMAIN="$(ask 'Public domain name (empty = local only): ' '')"; fi
   if [ -n "$DOMAIN" ] && [ "$TLS_MODE" != "no" ]; then
     if [ -z "$CERT_EMAIL" ]; then CERT_EMAIL="$(ask 'Certificate contact email: ' '')"; fi
@@ -733,6 +801,9 @@ cmd_install(){
   case "$ADMIN_PASSWORD" in
     *\"*|*\\*|*$'\n'*) die "the administrator password must not contain a double quote, a backslash or a newline" ;;
   esac
+  elif [ -n "$DOMAIN" ] && [ "$TLS_MODE" != "no" ] && [ -z "$CERT_EMAIL" ]; then
+    CERT_EMAIL="$(ask 'Certificate contact email: ' '')"
+  fi
   tag="$(resolve_release_tag || true)"
   [ -n "$tag" ] || die "no release could be resolved - check that this server can reach github.com"
   info "release: $tag"
@@ -741,12 +812,14 @@ cmd_install(){
   target="$(extract_pack "$archive" "$tag")"
   rm -rf "$work"
   ok "the runtime pack is unpacked in $target"
+  if [ "$reuse" -eq 0 ]; then
   secret="$(random_secret)"
   render_env_file "$secret" "$ADMIN_PASSWORD" > "$ENV_FILE.new"
   chmod 0640 "$ENV_FILE.new"
   chown "root:$SERVICE_USER" "$ENV_FILE.new"
   mv -f "$ENV_FILE.new" "$ENV_FILE"
   ok "the configuration is written to $ENV_FILE"
+  fi
   render_systemd_unit > "$SERVICE_UNIT"
   chmod 0644 "$SERVICE_UNIT"
   systemctl daemon-reload
@@ -762,7 +835,7 @@ cmd_install(){
     die "the application did not become ready - see the journal above"
   fi
   ok "the application is healthy on 127.0.0.1:$PORT"
-  clear_bootstrap_password
+  [ "$reuse" -eq 1 ] || clear_bootstrap_password
   if [ -n "$DOMAIN" ] && command -v nginx >/dev/null 2>&1; then
     step "configuring nginx for $DOMAIN"
     open_web_ports
@@ -791,7 +864,7 @@ cmd_install(){
     printf '  URL        : http://127.0.0.1:%s\n' "$PORT"
   fi
   printf '  version    : %s\n' "$tag"
-  printf '  administrator : %s <%s>\n' "$ADMIN_USER" "$ADMIN_EMAIL"
+  [ "$reuse" -eq 1 ] || printf '  administrator : %s <%s>\n' "$ADMIN_USER" "$ADMIN_EMAIL"
   if [ -n "$generated" ]; then printf '  password  : %s\n' "$ADMIN_PASSWORD"; fi
   printf '  data      : %s\n' "$DATA_ROOT"
   printf '  config    : %s\n' "$ENV_FILE"
@@ -805,9 +878,17 @@ cmd_update(){
   current="$(installed_version)"
   [ -n "$current" ] || die "there is no installation on this server"
   arch="$(detect_arch)"
+  # a server running a test candidate keeps receiving candidates
+  if [ "$CHANNEL_SET" -eq 0 ]; then
+    case "$current" in *-rc.*) CHANNEL="candidate" ;; esac
+  fi
   tag="$(resolve_release_tag || true)"
   [ -n "$tag" ] || die "no release could be resolved - check that this server can reach github.com"
-  if [ "$tag" = "$current" ]; then ok "the server already runs $current"; return 0; fi
+  if [ "$tag" = "$current" ]; then
+    ok "the server already runs $current"
+    cmd_apply_config
+    return 0
+  fi
   step "updating $current to $tag"
   backup="$(create_backup || true)"
   [ -n "$backup" ] || die "the backup failed - the update was cancelled to protect the data"
@@ -822,6 +903,7 @@ cmd_update(){
     ok "the service now runs $tag"
     if [ -f "$target/app/scripts/portfolio.sh" ]; then
       install -m 0755 "$target/app/scripts/portfolio.sh" "$CLI_FILE" || warn "could not refresh the portfolio command"
+      "$CLI_FILE" apply-config || warn "could not apply the server configuration"
     fi
     prune_releases 2
   else
@@ -1035,6 +1117,7 @@ main(){
   case "$command" in
     install) cmd_install ;;
     update) cmd_update ;;
+    apply-config) cmd_apply_config ;;
     status) cmd_status ;;
     logs) cmd_logs ;;
     backup) cmd_backup ;;
