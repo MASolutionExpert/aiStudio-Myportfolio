@@ -1,7 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Mail, Phone, MapPin, Clock, ArrowUpRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Mail, Phone, MapPin, Clock, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { getSiteSettings } from '@/src/modules/settings/repository';
 import { getFaqs } from '@/src/modules/content/repository';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
@@ -28,7 +27,8 @@ export default async function ContactPage() {
   ]);
 
   const email = settings.email || OWNER.email;
-  const phone = settings.phone || OWNER.phone;
+  const phone = settings.phone;
+  const content = settings.contactPage;
   const location = settings.location || OWNER.location;
   const timezone = settings.timezone || OWNER.timezone;
 
@@ -44,7 +44,7 @@ export default async function ContactPage() {
       alternateName: OWNER.nameFa,
       jobTitle: OWNER.title,
       email,
-      telephone: phone,
+      telephone: phone || undefined,
       address: {
         '@type': 'PostalAddress',
         addressLocality: 'Tehran',
@@ -74,17 +74,19 @@ export default async function ContactPage() {
               <div className="flex flex-col gap-3">
                 <SectionLabel text="DIRECT ENGAGEMENT" color="crimson" />
                 <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-bone leading-[1.08]">
-                  Initiate a{' '}
+                  {content.heading}{' '}
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-crimson-400 via-crimson-500 to-crimson-600 font-light italic">
-                    technical dialogue
+                    {content.headingAccent}
                   </span>
                 </h1>
-                <p className="text-base text-muted leading-relaxed mt-2">
-                  Available for principal system architecture contracts, high-throughput backend design, and executive technical advisory.
-                </p>
-                <p dir="rtl" className="text-xs text-bone/70 font-sans leading-relaxed pt-1" style={{ unicodeBidi: 'isolate' }}>
-                  آماده همکاری در پروژه‌های منتخب معماری نرم‌افزار، مقیاس‌پذیری زیرساخت‌های پرترافیک و مشاوره فنی سازمانی.
-                </p>
+                {content.intro && (
+                  <p dir="auto" className="text-base text-muted leading-relaxed mt-2">{content.intro}</p>
+                )}
+                {content.introFa && (
+                  <p dir="rtl" className="text-xs text-bone/70 font-sans leading-relaxed pt-1" style={{ unicodeBidi: 'isolate' }}>
+                    {content.introFa}
+                  </p>
+                )}
               </div>
 
               {/* Status & Availability Badge */}
@@ -97,9 +99,9 @@ export default async function ContactPage() {
                   <span className="font-display text-xs font-bold text-bone">
                     {settings.availabilityLabel || OWNER.availability.labelEn}
                   </span>
-                  <span className="font-mono text-[10px] text-muted">
-                    Q1–Q2 2026 Engagement Window Open
-                  </span>
+                  {content.availabilityNote && (
+                    <span className="font-mono text-[10px] text-muted">{content.availabilityNote}</span>
+                  )}
                 </div>
               </div>
 
@@ -129,6 +131,7 @@ export default async function ContactPage() {
                     <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-crimson-400 transition-colors" />
                   </a>
 
+                  {phone && (
                   <div className="flex items-center justify-between p-4 rounded-xl border border-hairline bg-ink-900/60">
                     <div className="flex items-center gap-3">
                       <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-ink-950 text-crimson-400">
@@ -142,6 +145,7 @@ export default async function ContactPage() {
                       </div>
                     </div>
                   </div>
+                  )}
 
                   <div className="flex items-center justify-between p-4 rounded-xl border border-hairline bg-ink-900/60">
                     <div className="flex items-center gap-3">
@@ -168,15 +172,15 @@ export default async function ContactPage() {
                 <div className="flex items-center gap-2 text-crimson-400">
                   <ShieldCheck className="h-4 w-4" />
                   <span className="font-mono text-[11px] font-bold uppercase tracking-wider">
-                    SLA & Confidentiality Guarantee
+                    {content.promiseTitle}
                   </span>
                 </div>
-                <p className="text-xs text-muted leading-relaxed">
-                  All technical consultations are covered by standard mutual non-disclosure agreements. Direct response guaranteed within 48 business hours.
-                </p>
-                <p dir="rtl" className="text-xs text-bone/60 font-sans leading-relaxed pt-1" style={{ unicodeBidi: 'isolate' }}>
-                  تمامی گفتگوهای فنی تحت توافق‌نامه محرمانگی (NDA) انجام می‌شود و حداکثر ظرف ۴۸ ساعت پاسخ رسمی داده خواهد شد.
-                </p>
+                {content.promise && <p dir="auto" className="text-xs text-muted leading-relaxed">{content.promise}</p>}
+                {content.promiseFa && (
+                  <p dir="rtl" className="text-xs text-bone/60 font-sans leading-relaxed pt-1" style={{ unicodeBidi: 'isolate' }}>
+                    {content.promiseFa}
+                  </p>
+                )}
               </div>
             </div>
 

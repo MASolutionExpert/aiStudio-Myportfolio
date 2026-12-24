@@ -1,5 +1,10 @@
 # Project Status
 
+## 0.8.0 (awaiting owner test)
+
+Motion layer without a library, leaner client bundle, template leftovers removed; includes the 0.7.1 fixes.
+Open content items: demo testimonials, metrics and project artwork must be replaced with real ones or hidden.
+
 ## Current branch
 `perf/overhaul` (built on `repair/phase-2-ci-validation`, supersedes PR #41).
 

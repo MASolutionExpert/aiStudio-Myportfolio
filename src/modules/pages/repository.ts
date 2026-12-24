@@ -1,6 +1,6 @@
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
-import { logger, warnDbFallback } from '@/src/core/logging';
+import { warnDbFallback } from '@/src/core/logging';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';
 import { PageDTO } from './types';
 

@@ -134,6 +134,95 @@ section[id] {
   -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
 }
 
+/* ---- Motion ---------------------------------------------------------- */
+
+[data-reveal-pending] {
+  opacity: 0;
+  translate: 0 28px;
+  transition: opacity 0.7s var(--ease-expo) var(--reveal-delay, 0ms), translate 0.7s var(--ease-expo) var(--reveal-delay, 0ms) !important;
+}
+[data-reveal-pending][data-revealed] { opacity: 1; translate: 0 0; }
+
+[data-offscreen] * { animation-play-state: paused !important; }
+
+/* Entrance of the first screen: CSS only, so it never waits for JavaScript. */
+@keyframes rise { from { opacity: 0; translate: 0 22px; } }
+[data-rise] > * { animation: rise 0.8s var(--ease-expo) both; }
+[data-rise] > :nth-child(2) { animation-delay: 0.08s; }
+[data-rise] > :nth-child(3) { animation-delay: 0.16s; }
+[data-rise] > :nth-child(4) { animation-delay: 0.24s; }
+
+/* Buttons: a light sweep on hover. */
+[data-magnetic] { position: relative; overflow: hidden; }
+[data-magnetic]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
+  translate: -110% 0;
+  transition: translate 0.7s var(--ease-expo);
+  pointer-events: none;
+}
+[data-magnetic]:hover::after { translate: 110% 0; }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hairline-card[data-tilt] { transition: transform 0.25s var(--ease-expo), border-color 0.4s, box-shadow 0.4s; }
+  .hairline-card[data-tilt]:hover { transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+}
+.hairline-card[data-tilt]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), rgba(216, 90, 120, 0.13), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.hairline-card[data-tilt]:hover::before { opacity: 1; }
+
+/* Cursor follower (mouse only; the native cursor stays). */
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+}
+html[data-pointer] .cursor-dot,
+html[data-pointer] .cursor-ring { opacity: 1; }
+.cursor-dot { width: 6px; height: 6px; margin: -3px; background: var(--brand-accent); }
+.cursor-ring {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  border: 1px solid rgba(216, 90, 120, 0.6);
+  transition: width 0.25s var(--ease-expo), height 0.25s var(--ease-expo), margin 0.25s var(--ease-expo), background-color 0.25s;
+}
+.cursor-ring[data-active] { width: 52px; height: 52px; margin: -26px; background: rgba(179, 38, 74, 0.14); }
+.cursor-ring::after { content: attr(data-label); font: 600 10px var(--font-mono); letter-spacing: 0.2em; color: #fff; }
+
+/* Reading progress, driven by the scroll position itself where the browser supports it. */
+.scroll-progress { display: none; }
+@supports (animation-timeline: scroll()) {
+  .scroll-progress {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 60;
+    height: 2px;
+    background: linear-gradient(to right, var(--brand-dark), var(--brand-accent));
+    transform-origin: left;
+    animation: progress linear both;
+    animation-timeline: scroll(root);
+  }
+}
+@keyframes progress { from { scale: 0 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

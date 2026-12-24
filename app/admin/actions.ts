@@ -4,12 +4,10 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { contactSchema } from '@/src/modules/settings/contact';
+import { footerSchema } from '@/src/modules/settings/footer';
 import {
   ADMIN_SESSION_COOKIE,
-  authConfig,
-  claimInitialAdmin,
-  loginAdmin,
-  logoutAdmin,
   logoutEverywhere,
   requireAdmin,
   updateAdminCredentials,
@@ -52,79 +50,6 @@ async function assertAdminMutation() {
 // =============================================================================
 // 1. Authentication Actions
 // =============================================================================
-
-export async function loginAdminAction(formData: FormData) {
-  const identifier = String(formData.get('identifier') || formData.get('email') || '').trim();
-  const password = String(formData.get('password') || '');
-
-  const hdrs = await headers();
-  if (!verifyRequestOrigin(hdrs)) {
-    redirect(`/admin/login?error=${encodeURIComponent('Invalid request origin.')}`);
-  }
-
-  const ip = extractClientIp(hdrs);
-  const userAgent = hdrs.get('user-agent') || undefined;
-
-  const result = await loginAdmin(identifier, password, { ip, userAgent });
-  if (!result.success || !result.token) {
-    const msg = result.error || 'Invalid administrator credentials.';
-    redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
-
-  redirect('/admin');
-}
-
-export async function claimInitialAdminAction(formData: FormData) {
-  const hdrs = await headers();
-  if (!verifyRequestOrigin(hdrs)) {
-    redirect(`/admin/login?error=${encodeURIComponent('Invalid request origin.')}`);
-  }
-
-  const name = String(formData.get('name') || '').trim();
-  const username = String(formData.get('username') || '').trim();
-  const email = String(formData.get('email') || '').trim();
-  const password = String(formData.get('password') || '');
-  const confirmPassword = String(formData.get('confirmPassword') || '');
-
-  if (password !== confirmPassword) {
-    redirect(`/admin/login?error=${encodeURIComponent('Passwords do not match.')}`);
-  }
-
-  const ip = extractClientIp(hdrs);
-  const userAgent = hdrs.get('user-agent') || undefined;
-
-  const result = await claimInitialAdmin(
-    { name, username, email, password },
-    { ip, userAgent }
-  );
-
-  if (!result.success || !result.token) {
-    const msg = result.error || 'Unable to complete administrator setup.';
-    redirect(`/admin/login?error=${encodeURIComponent(msg)}`);
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(ADMIN_SESSION_COOKIE, result.token, resolveSessionCookieOptions(hdrs, true));
-
-  redirect('/admin');
-}
-
-export async function logoutAdminAction() {
-  const hdrs = await headers();
-  const cookieStore = await cookies();
-  const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
-  if (token) {
-    await logoutAdmin(token);
-  }
-  cookieStore.set(ADMIN_SESSION_COOKIE, '', {
-    ...resolveSessionCookieOptions(hdrs, false),
-    maxAge: 0,
-  });
-  redirect('/admin/login');
-}
 
 export async function logoutEverywhereAction(): Promise<ActionResult> {
   const hdrs = await headers();
@@ -195,7 +120,9 @@ const siteSettingsSchema = z.object({
   videoPosterKey: z.string().max(300).optional().default(''),
   seoTitle: z.string().min(2).max(160),
   seoDescription: z.string().min(5).max(320),
-  footerNote: z.string().min(2).max(240),
+  footerNote: z.string().max(240),
+  footer: footerSchema,
+  contactPage: contactSchema,
   socialsJson: z.string().optional(),
   sectionConfigJson: z.string().optional(),
 });
@@ -256,6 +183,8 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      footerJson: JSON.stringify(d.footer),
+      contactJson: JSON.stringify(d.contactPage),
       socialsJson: validatedSocialsJson ?? '[]',
       sectionConfigJson: d.sectionConfigJson || '[]',
     },
@@ -283,6 +212,8 @@ export async function updateSiteSettingsAction(raw: unknown): Promise<ActionResu
       seoTitle: d.seoTitle,
       seoDescription: d.seoDescription,
       footerNote: d.footerNote,
+      footerJson: JSON.stringify(d.footer),
+      contactJson: JSON.stringify(d.contactPage),
       ...(validatedSocialsJson !== undefined ? { socialsJson: validatedSocialsJson } : {}),
       ...(d.sectionConfigJson ? { sectionConfigJson: d.sectionConfigJson } : {}),
     },
@@ -751,4 +682,73 @@ export async function deleteStackItemAction(id: string): Promise<ActionResult> {
   revalidatePath('/');
   revalidatePath('/admin');
   return { ok: true, message: 'Technology removed from stack.' };
+}
+
+// =============================================================================
+// Testimonials
+// =============================================================================
+
+const testimonialSchema = z.object({
+  id: z.string().max(80).optional(),
+  name: z.string().trim().min(2, 'Name is required.').max(100),
+  role: z.string().trim().max(100),
+  company: z.string().trim().max(100),
+  quote: z.string().trim().min(5, 'The quote is required.').max(1000),
+  quoteFa: z.string().trim().max(1000),
+  avatarKey: z.string().trim().max(400),
+  order: z.coerce.number().int().min(0).max(1000),
+});
+
+async function publishTestimonials() {
+  await cacheService.invalidateNamespace('content');
+  revalidatePath('/');
+  revalidatePath('/admin');
+}
+
+export async function upsertTestimonialAction(raw: unknown): Promise<ActionResult> {
+  const { session, ipHash } = await assertAdminMutation();
+  const parsed = testimonialSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid testimonial.' };
+  }
+
+  const { id, ...d } = parsed.data;
+  const data = { ...d, quoteFa: d.quoteFa || null, avatarKey: d.avatarKey || null };
+  if (id && !(await db.testimonial.findUnique({ where: { id } }))) {
+    return { ok: false, error: 'Testimonial not found.' };
+  }
+  const saved = id
+    ? await db.testimonial.update({ where: { id }, data })
+    : await db.testimonial.create({ data });
+
+  await logAuditEvent({
+    actorId: session.adminId,
+    actorLabel: `Admin:${session.username}`,
+    action: id ? 'TESTIMONIAL_UPDATED' : 'TESTIMONIAL_CREATED',
+    entity: 'Testimonial',
+    entityId: saved.id,
+    after: { name: saved.name },
+    ip: ipHash,
+  });
+  await publishTestimonials();
+  return { ok: true, message: 'Testimonial saved.' };
+}
+
+export async function deleteTestimonialAction(id: string): Promise<ActionResult> {
+  const { session, ipHash } = await assertAdminMutation();
+  const existing = await db.testimonial.findUnique({ where: { id } });
+  if (!existing) return { ok: false, error: 'Testimonial not found.' };
+
+  await db.testimonial.delete({ where: { id } });
+  await logAuditEvent({
+    actorId: session.adminId,
+    actorLabel: `Admin:${session.username}`,
+    action: 'TESTIMONIAL_DELETED',
+    entity: 'Testimonial',
+    entityId: id,
+    before: { name: existing.name },
+    ip: ipHash,
+  });
+  await publishTestimonials();
+  return { ok: true, message: 'Testimonial deleted.' };
 }

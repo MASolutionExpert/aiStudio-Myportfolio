@@ -19,8 +19,10 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
      - Cherry Accent: `#D85A78`
      - Cherry Light: `#F8E9ED`
      - Deep Cherry Tint: `#290913`
-   - Performance first: no preloader, custom cursor, JavaScript smooth scrolling or animation library. Use CSS.
-   - Hydration safety: Never use `<style jsx>`, locale-dependent `toLocaleString()` without explicit `timeZone: 'UTC'`, or SSR-unsafe `window.matchMedia` reads during render. Use `useSafeReducedMotion()` (`src/shared/motion/useSafeReducedMotion.ts`).
+   - Performance first: no preloader, JavaScript smooth scrolling or animation library. Motion is CSS plus
+     `src/shared/motion/MotionEngine.tsx` (scroll reveal, card tilt/spotlight, magnetic buttons, cursor follower),
+     opted into with data attributes. Keep it dependency-free and off for reduced motion.
+   - Hydration safety: Never use `<style jsx>`, locale-dependent `toLocaleString()` without explicit `timeZone: 'UTC'`, or SSR-unsafe `window.matchMedia` reads during render. Gate motion with `prefers-reduced-motion` in CSS or inside an effect.
 
 2. **Database — SQLite + Prisma ORM ONLY:**
    - Schema single source of truth: `prisma/schema.prisma` (`provider = "sqlite"`).

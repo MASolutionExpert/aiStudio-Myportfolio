@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { TimeClock } from './TimeClock';
 import { SocialChannelIcon } from './SocialChannelIcon';
+import { DEFAULT_FOOTER } from '@/src/modules/settings/footer';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import type { SiteSettingsDTO } from '@/src/modules/settings/types';
 import type { NavigationItemDTO } from '@/src/modules/navigation/types';
@@ -14,10 +15,9 @@ interface SiteFooterProps {
 
 export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
   const email = settings?.email || 'miladalefbusiness@gmail.com';
-  const ownerName = settings?.ownerName || 'Mohammadreza Alborzi';
   const timezone = settings?.timezone || 'Asia/Tehran';
-  const footerNote =
-    settings?.footerNote || 'Built with Next.js • SQLite • Prisma';
+  const footerNote = settings?.footerNote ?? '';
+  const footer = settings?.footer ?? DEFAULT_FOOTER;
   const socials =
     settings?.socials && settings.socials.length > 0
       ? settings.socials
@@ -37,34 +37,40 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
 
       <div className="mx-auto max-w-7xl px-6 sm:px-8">
         <div className="flex flex-col gap-6 pb-16 border-b border-hairline">
-          <SectionLabel text="GET IN TOUCH" color="crimson" />
+          {footer.sectionLabel && <SectionLabel text={footer.sectionLabel} color="crimson" />}
 
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
-            <h2 className="font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-bone max-w-3xl leading-[1.08]">
-              Ready to engineer{' '}
+            <h2
+              dir="auto"
+              className="font-display text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-bone max-w-3xl leading-[1.08]"
+            >
+              {footer.headingStart}{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-crimson-400 via-crimson-500 to-crimson-600 font-light italic">
-                scalable systems
+                {footer.headingAccent}
               </span>{' '}
-              together?
+              {footer.headingEnd}
             </h2>
 
-            <Link
-              href="/contact"
-              data-cursor="link"
-              className="group inline-flex items-center gap-3 rounded-full border border-crimson-500/40 bg-crimson-600 px-8 py-4 font-display text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_50px_rgba(179,38,74,0.62)] hover:bg-crimson-500"
-            >
-              <span>Initiate Consultation</span>
-              <ArrowUpRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
-            </Link>
+            {footer.ctaLabel && footer.ctaHref && (
+              <Link
+                data-magnetic=""
+                href={footer.ctaHref}
+                data-cursor="link"
+                className="group inline-flex items-center gap-3 rounded-full border border-crimson-500/40 bg-crimson-600 px-8 py-4 font-display text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.38)] transition-all duration-300 hover:shadow-[0_0_50px_rgba(179,38,74,0.62)] hover:bg-crimson-500"
+              >
+                <span>{footer.ctaLabel}</span>
+                <ArrowUpRight className="h-5 w-5 transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1" />
+              </Link>
+            )}
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 py-12 border-b border-hairline text-muted">
           <div className="flex flex-col gap-3">
             <span className="font-mono text-[10px] tracking-[0.3em] uppercase text-bone">
-              LOCATION &amp; LOCAL TIME
+              {footer.locationTitle}
             </span>
-            <TimeClock timezone={timezone} locationLabel="Tehran, IR" />
+            <TimeClock timezone={timezone} locationLabel={footer.locationLabel} />
             <p className="text-xs text-muted/80">
               {settings?.availabilityLabel ||
                 'Available for select enterprise and venture engineering collaborations.'}
@@ -73,7 +79,7 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
 
           <div className="flex flex-col gap-3">
             <span className="font-mono text-[10px] tracking-[0.3em] uppercase text-bone">
-              NETWORK CHANNELS
+              {footer.channelsTitle}
             </span>
             <div className="flex flex-wrap gap-2.5">
               {socials.map((soc, idx) => {
@@ -118,7 +124,9 @@ export function SiteFooter({ settings, footerNav }: SiteFooterProps) {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-8 text-xs text-muted">
-          <p suppressHydrationWarning>© {new Date().getFullYear()} {ownerName} (محمدرضا البرزی). All rights reserved.</p>
+          <p dir="auto" suppressHydrationWarning>
+            {footer.copyright.replaceAll('{year}', String(new Date().getFullYear()))}
+          </p>
           <p className="font-mono text-[10px] uppercase tracking-wider">
             {footerNote}
           </p>

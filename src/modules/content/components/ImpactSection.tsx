@@ -149,7 +149,7 @@ export function ImpactSection({
                         {current.name}
                       </span>
                       <span className="font-mono text-xs text-muted">
-                        {current.role} • {current.company}
+                        {[current.role, current.company].filter(Boolean).join(' • ')}
                       </span>
                     </div>
                   </div>
