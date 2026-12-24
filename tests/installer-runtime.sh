@@ -19,7 +19,14 @@ sudo env PORTFOLIO_CLI_URL="${CLI_URL}" bash install.sh \
   --admin-email=ci-admin@example.invalid \
   --admin-password='CI-only-Temporary-Password-Not-For-Production-2026'
 
-sudo portfolio status
+assert_status_ready(){
+  local output
+  output="$(sudo portfolio status)"
+  printf '%s\\n' "$output"
+  printf '%s\\n' "$output" | grep -Eq 'readiness[[:space:]]*:[[:space:]]*\\{"status":"ready"'
+}
+
+assert_status_ready
 sudo portfolio doctor
 curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
   "http://${DOMAIN}/api/readyz" | grep -q '"status":"ready"'
@@ -27,6 +34,7 @@ curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
 echo "==> Updating to tested candidate ${TAG}"
 sudo portfolio update --release="${TAG}"
 sudo portfolio version | grep -F "installed release: ${TAG}"
+assert_status_ready
 sudo portfolio doctor
 curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
   "http://${DOMAIN}/api/readyz" | grep -q '"status":"ready"'
