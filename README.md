@@ -1,78 +1,125 @@
-# Portfolio
+<div align="center">
 
-سایت پورتفولیو و پنل مدیریت آن (Next.js 15 + SQLite). روی سرور Ubuntu یا Debian با systemd و nginx اجرا می‌شود؛ بدون Docker و ردیس، و بدون Build روی سرور.
+# Mohammadreza Alborzi — Portfolio
 
-## پیش‌نیاز
+**A fast, self-hosted portfolio website with its own lightweight CMS**
 
-- سرور Ubuntu 22.04 به بالا یا Debian 12 به بالا (x86_64 یا arm64)
-- دسترسی `sudo`
-- دامنه‌ای که رکورد A آن به IP سرور اشاره کند
-- پورت‌های 80 و 443 باز
-- دسترسی سرور به `github.com` و مخازن apt
+[![Release](https://img.shields.io/github/v/release/MASolutionExpert/aiStudio-Myportfolio?color=B3264A&label=stable)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)
+[![CI](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)
+![SQLite](https://img.shields.io/badge/SQLite-Prisma-003B57?logo=sqlite)
+![Platform](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x64%20%7C%20arm64-E95420?logo=ubuntu&logoColor=white)
 
-## نصب و آپدیت (یک دستور)
+<img src="docs/screenshots/home.jpg" alt="صفحهٔ اصلی سایت" width="100%">
 
-همین دستور بار اول **نصب** می‌کند و دفعه‌های بعد **آپدیت**:
+</div>
+
+<div dir="rtl">
+
+سایت پورتفولیو و پنل مدیریت آن در یک برنامه. با **یک دستور** روی سرور شخصی نصب می‌شود و با همان دستور آپدیت می‌شود: بدون Docker، بدون ردیس و بدون Build روی سرور.
+
+## ✨ امکانات
+
+| | |
+|---|---|
+| 🎨 **ظاهر** | طراحی تیره و اختصاصی، واکنش‌گرا، دوزبانه (انگلیسی و فارسی) |
+| ⚡ **سرعت** | بدون کتابخانهٔ انیمیشن؛ کش داخلی؛ فایل‌های ثابت مستقیم از nginx با gzip و HTTP/2 |
+| 🛠 **پنل مدیریت** | صفحه‌ها، پروژه‌ها، سوابق، مهارت‌ها، منو، رسانه و درخواست‌های مشاوره |
+| 🔐 **امنیت** | رمز با Argon2id، محافظت CSRF، هدرهای امنیتی، ثبت رویدادها و HTTPS خودکار |
+| 🔄 **آپدیت امن** | بکاپ پیش از آپدیت و برگشت خودکار اگر نسخهٔ تازه بالا نیاید |
+
+## 🚀 نصب
+
+**پیش‌نیاز:** سرور Ubuntu 22.04+ یا Debian 12+، دسترسی `sudo`، دامنه‌ای که به IP سرور اشاره کند و پورت‌های 80 و 443 باز.
+
+</div>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash
 ```
 
-بار اول این‌ها پرسیده می‌شود:
+<div dir="rtl">
 
-1. دامنه
-2. ایمیل برای گواهی SSL
-3. نام کاربری، ایمیل و رمز ادمین (رمز خالی یعنی ساخت خودکار)
+نصب‌کننده دامنه، ایمیل SSL و مشخصات ادمین را می‌پرسد (رمز خالی یعنی ساخت خودکار). در پایان سایت روی دامنه و پنل مدیریت روی `/admin` آماده است.
 
-در پایان آدرس سایت چاپ می‌شود. پنل مدیریت در `/admin` است.
+## 🔄 آپدیت
 
-### نسخهٔ آزمایشی (پیش از merge)
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/perf/overhaul/install.sh | sudo PORTFOLIO_REF=perf/overhaul bash
-```
-
-## آپدیت روزمره
+</div>
 
 ```bash
 sudo portfolio update
 ```
 
-- سروری که نسخهٔ `rc` دارد آخرین `rc` را می‌گیرد؛ سرور stable آخرین stable را.
-- پیش از آپدیت بکاپ گرفته می‌شود و اگر نسخهٔ تازه بالا نیاید، نسخهٔ قبلی برمی‌گردد.
-- داده‌ها، فایل‌های آپلودی و تنظیمات حفظ می‌شوند.
-- تنظیمات nginx و سرویس هم همراه نسخهٔ تازه به‌روز می‌شوند.
+<div dir="rtl">
 
-نسخهٔ مشخص: `sudo portfolio update --release=v0.7.0-rc.2`
+داده‌ها، فایل‌های آپلودی و تنظیمات حفظ می‌شوند. اجرای دوبارهٔ دستور نصب هم همین کار را می‌کند.
 
-## دستورهای دیگر
+> **از نسخهٔ آزمایشی (`rc`) به پایدار:** سرور `rc` خودبه‌خود در کانال آزمایشی می‌ماند. یک بار دستور نصب بالا را با نام نسخه اجرا کنید (شمارهٔ نسخه از صفحهٔ [Releases](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)):
+
+</div>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash -s -- --release=v0.7.0
+```
+
+<div dir="rtl">
+
+## 🧰 مدیریت سرور
 
 | دستور | کار |
 |---|---|
 | `sudo portfolio status` | نسخه و وضعیت سرویس |
 | `sudo portfolio logs --follow` | لاگ زنده |
 | `sudo portfolio doctor` | عیب‌یابی |
-| `sudo portfolio backup` | بکاپ |
-| `sudo portfolio restore <file>` | بازیابی |
+| `sudo portfolio backup` | گرفتن بکاپ |
+| `sudo portfolio restore <file>` | بازیابی بکاپ |
+| `sudo portfolio update --release=<tag>` | نصب یک نسخهٔ مشخص |
 | `sudo portfolio uninstall` | حذف برنامه (داده‌ها می‌ماند) |
 
-## مسیرها
-
-| مسیر | محتوا |
+| مسیر روی سرور | محتوا |
 |---|---|
 | `/etc/portfolio/portfolio.env` | تنظیمات و کلیدها |
 | `/var/lib/portfolio` | دیتابیس، فایل‌ها و بکاپ‌ها |
 | `/opt/portfolio` | نسخه‌های برنامه |
 
-## روند انتشار
+## 📱 نماها
 
-1. کار روی برنچ جدا و Pull Request
-2. CI: تست، build، تست نصب روی ماشین تمیز؛ سپس انتشار `rc`
-3. تست روی سرور
-4. merge و stable فقط با تأیید مالک ([جزئیات](docs/RELEASE-PROCESS.md))
+</div>
 
-## توسعه
+<div align="center">
+<img src="docs/screenshots/mobile.jpg" alt="نمای موبایل" width="28%">
+<img src="docs/screenshots/contact.jpg" alt="صفحهٔ تماس" width="68%">
+</div>
+
+<div dir="rtl">
+
+## 🧱 ساختار
+
+</div>
+
+```mermaid
+flowchart LR
+    U[Visitor] -->|HTTPS| N[nginx]
+    N -->|static files| F[(Release files)]
+    N --> A[Next.js 15<br/>systemd service]
+    A --> D[(SQLite + Prisma)]
+    A --> M[(Media storage)]
+```
+
+<div dir="rtl">
+
+## 👨‍💻 توسعه
+
+</div>
 
 ```bash
-npm ci && cp .env.example .env && npm run dev
+npm ci
+cp .env.example .env
+npm run dev
 ```
+
+<div dir="rtl">
+
+هر تغییر از مسیر Pull Request، تست خودکار، نصب آزمایشی روی ماشین تمیز و سپس تأیید مالک منتشر می‌شود. جزئیات: [روند انتشار](docs/RELEASE-PROCESS.md) · [وضعیت](STATUS.md) · [نقشهٔ راه](ROADMAP.md) · [امنیت](SECURITY.md)
+
+</div>

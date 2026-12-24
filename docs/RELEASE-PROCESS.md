@@ -131,11 +131,10 @@ The only network dependency of a deployed server is `github.com`.
 * Keep all older candidates and all stable releases available. A server may be pinned to any
   retained tag with `--release=<tag>`.
 * The server never updates itself. The operator chooses the target explicitly:
-  `portfolio update` (newest candidate) or `portfolio update --release=vX.Y.Z` (pinned).
+  `portfolio update` (newest release of the current channel) or `portfolio update --release=vX.Y.Z` (pinned).
 * A candidate from a PR is a testing candidate, not an approval to merge or deploy to production.
   The owner reviews the runtime test report and explicitly approves merge/promotion.
-* Every update takes a verified backup first and rolls back automatically on failure. See
-  [OPERATIONS.md](OPERATIONS.md).
+* Every update takes a verified backup first and rolls back automatically on failure.
 * Never claim a release, a promotion, an installation or a rollback succeeded unless the
   workflow completed and its output was inspected.
 
@@ -150,12 +149,12 @@ The quality gate must pass before a candidate is published:
 * `npm run typecheck` (strict TypeScript, 0 errors);
 * `npm run lint` (ESLint, 0 errors);
 * `npm run test` (Vitest suite, all passing);
-* `npm run build` (`prisma generate` + `next build`, without any live Redis);
+* `npm run build` (`prisma generate` + `next build`);
 * the Prisma migration applied to a fresh SQLite file;
 * the runtime pack built and its contents checked (`VERSION`, `ARCH`, `node/bin/node`,
   `app/.next`, `app/node_modules`, `app/prisma/migrations`, `bin/portfolio-start.sh`);
 * live probes of `/api/healthz`, `/api/readyz`, `/`, `/contact`, `/robots.txt`,
-  `/sitemap.xml`, `/styleguide` (must 404) and the security headers.
+  `/sitemap.xml`, and the security headers.
 
 A failing gate publishes nothing.
 

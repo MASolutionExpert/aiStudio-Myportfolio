@@ -297,6 +297,8 @@ extract_pack(){
   install -d -m 0755 "$target"
   cp -a "$tmp/portfolio/." "$target/"
   rm -rf "$tmp"
+  # a stable release re-ships the candidate bytes, so record the tag that was installed
+  printf '%s\n' "$tag" > "$target/VERSION"
   chown -R "$SERVICE_USER:$SERVICE_USER" "$target"
   chmod -R a+rX "$target"
   printf '%s' "$target"
