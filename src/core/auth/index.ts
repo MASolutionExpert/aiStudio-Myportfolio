@@ -324,7 +324,7 @@ export async function loginAdmin(
   const ipHash = clientInfo?.ip ? hmacDigest(clientInfo.ip, 'ip') : 'unknown';
   const rateKey = `admin-login:${ipHash}:${normalized}`;
 
-  // Distributed/Redis-backed brute force check
+  // Rate-limit brute force check
   const attempts = await cacheService.incrementRateLimit(
     rateKey,
     authConfig.rateLimit.lockoutWindowSeconds

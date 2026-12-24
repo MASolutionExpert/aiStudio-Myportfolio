@@ -8,10 +8,7 @@ import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { TimeClock } from '@/src/shared/components/shell/TimeClock';
 import { ConsultationForm } from '@/src/modules/contact/components/ConsultationForm';
 import { FaqAccordion } from '@/src/modules/contact/components/FaqAccordion';
-import { PageTransition } from '@/src/shared/components/shell/PageTransition';
 import { OWNER } from '@/src/core/config/owner';
-
-export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'Direct Engagement & Consultation | Mohammadreza Alborzi',
@@ -57,7 +54,7 @@ export default async function ContactPage() {
   };
 
   return (
-    <PageTransition>
+    <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(contactJsonLd) }}
@@ -193,6 +190,6 @@ export default async function ContactPage() {
           <FaqAccordion faqs={faqs} faNote={settings.sectionNotesFa?.contact} />
         </div>
       </main>
-    </PageTransition>
+    </>
   );
 }
