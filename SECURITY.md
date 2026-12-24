@@ -16,7 +16,7 @@ Report it privately through GitHub's
 [private vulnerability reporting](https://github.com/MASolutionExpert/aiStudio-Myportfolio/security/advisories/new)
 page, which creates an advisory that only maintainers can see.
 
-Include: affected version or image tag, the deployment mode (Docker Compose on Ubuntu/Debian),
+Include: affected version or image tag, the deployment mode (systemd on Ubuntu/Debian),
 a description of the impact, and reproduction steps. Remove any real credential from the report and
 rotate it immediately — never paste a live token.
 
@@ -31,7 +31,7 @@ rotate it immediately — never paste a live token.
 
 ## Scope notes
 
-This project deploys as a single Docker Compose stack (Next.js app + Redis) behind host Nginx on
+This project deploys as a systemd service behind host Nginx on
 Ubuntu/Debian. The installer verifies every bundled file against its SHA-256 manifest before
 installing, and the application image is published as an immutable, version-tagged artifact in GHCR.
 

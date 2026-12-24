@@ -12,7 +12,7 @@ set -Eeuo pipefail
 REPO="${PORTFOLIO_REPO:-MASolutionExpert/aiStudio-Myportfolio}"
 API="https://api.github.com/repos/$REPO"
 FEED="https://github.com/$REPO/releases.atom"
-DOWNLOAD="https://github.com/$REPO/releases/download"
+DOWNLOAD="${PORTFOLIO_DOWNLOAD:-https://github.com/$REPO/releases/download}"
 RAW="https://raw.githubusercontent.com/$REPO"
 
 APP_ROOT="${APP_ROOT:-/opt/portfolio}"
@@ -39,7 +39,7 @@ NGINX_ENABLED="${NGINX_ENABLED:-/etc/nginx/sites-enabled/$SERVICE_NAME}"
 
 PORT="${PORT:-3000}"
 HOST_BIND="${HOST_BIND:-127.0.0.1}"
-CHANNEL="candidate"
+CHANNEL="stable"
 EXTRA_ARGS=()
 EXTRA_ALLOWED=0
 REQUESTED_TAG=""
@@ -88,7 +88,7 @@ Install and update flags:
   --admin-email=ADDRESS    first administrator email address
   --admin-password=SECRET  first administrator password
   --port=PORT              local application port (default 3000)
-  --channel=candidate|stable    release line to install (default candidate)
+  --channel=candidate|stable    release line to install (default stable)
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
   --unattended             never ask a question (uninstall also requires --yes)
@@ -182,7 +182,8 @@ ensure_service_user(){
 
 ensure_dirs(){
   install -d -m 0755 "$RELEASES_DIR" "$CLI_HOME"
-  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$CONF_DIR" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
+  install -d -m 0750 -o root -g "$SERVICE_USER" "$CONF_DIR"
+  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$DATA_ROOT" "$DB_DIR" "$STORAGE_DIR"
   install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BACKUP_DIR"
 }
 
@@ -209,7 +210,7 @@ latest_candidate_tag(){
   fi
   json="$(curl -fsS --max-time 30 "$API/releases?per_page=20" 2>/dev/null || true)"
   if [ -n "$json" ]; then
-    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | grep -E '^-rc\.' -m1 || true)"
+    tag="$(printf '%s' "$json" | grep -o '"tag_name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | grep -E -m1 '^v[0-9.]+-rc\.[0-9]+$' || true)"
     if [ -z "$tag" ]; then
       tag="$(printf '%s' "$json" | parse_stable_tag_from_json || true)"
     fi
@@ -332,7 +333,7 @@ STORAGE_ROOT=$STORAGE_DIR
 SESSION_SECRET=$secret
 ADMIN_BOOTSTRAP_USERNAME=$ADMIN_USER
 ADMIN_BOOTSTRAP_EMAIL=$ADMIN_EMAIL
-ADMIN_BOOTSTRAP_PASSWORD=\"$password\"
+ADMIN_BOOTSTRAP_PASSWORD="$password"
 AUTO_SEED=true
 CACHE_TTL=300
 UPLOAD_MAX_SIZE=26214400
@@ -356,7 +357,7 @@ Group=$SERVICE_USER
 WorkingDirectory=$CURRENT_LINK/app
 EnvironmentFile=$ENV_FILE
 ExecStart=$CURRENT_LINK/bin/portfolio-start.sh
-Restart=on-failure
+Restart=always
 RestartSec=5
 TimeoutStopSec=30
 KillSignal=SIGTERM
@@ -618,6 +619,7 @@ restore_backup(){
   chown "root:$SERVICE_USER" "$env_stage"
   systemctl stop "$SERVICE_NAME" || { rm -rf "$tmp"; die "could not stop the service safely"; }
   mkdir -p "$DB_DIR" "$CONF_DIR"
+  rm -f "$DB_FILE-wal" "$DB_FILE-shm"
   if ! mv "$db_stage" "$DB_FILE" ||
      ! mv "$env_stage" "$ENV_FILE"; then
     warn "restore file replacement failed; restoring the previous state"
@@ -646,6 +648,7 @@ restore_backup(){
   fi
   warn "restored data did not pass readiness; reverting to the pre-restore state"
   systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+  rm -f "$DB_FILE-wal" "$DB_FILE-shm"
   [ -f "$old_db" ] && cp -f "$old_db" "$DB_FILE"
   [ -f "$old_env" ] && cp -f "$old_env" "$ENV_FILE"
   rm -rf "$STORAGE_DIR"
@@ -664,6 +667,28 @@ prune_releases(){
     rm -rf "${dirs[$i]}"
     info "removed the old release $(basename "${dirs[$i]}")"
   done
+}
+
+check_dns(){
+  getent ahosts "$DOMAIN" >/dev/null 2>&1 \
+    || die "the domain '$DOMAIN' does not resolve. Point its DNS record to this server first."
+}
+
+open_web_ports(){
+  # Only adds allow rules to an already active ufw. It never enables a firewall
+  # and never touches SSH, so it cannot lock the operator out.
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+  if ufw allow 80/tcp >/dev/null && ufw allow 443/tcp >/dev/null; then
+    ok "ports 80 and 443 are allowed in ufw"
+  else
+    warn "could not open ports 80/443 in ufw"
+  fi
+}
+
+clear_bootstrap_password(){
+  # the admin exists in the database once the service is ready
+  sed -i 's/^ADMIN_BOOTSTRAP_PASSWORD=.*/ADMIN_BOOTSTRAP_PASSWORD=/' "$ENV_FILE"
 }
 
 cmd_install(){
@@ -691,11 +716,20 @@ cmd_install(){
   fi
   if [ -z "$ADMIN_USER" ]; then ADMIN_USER="$(ask 'Administrator user name [admin]: ' 'admin')"; fi
   if [ -z "$ADMIN_EMAIL" ]; then ADMIN_EMAIL="$(ask 'Administrator email: ' '')"; fi
-  [ -n "$ADMIN_EMAIL" ] || die "an administrator email is required (--admin-email=ADDRESS)"
+  [[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] \
+    || die "a valid administrator email is required (--admin-email=ADDRESS)"
+  [[ "$ADMIN_USER" =~ ^[A-Za-z0-9._-]{3,60}$ ]] \
+    || die "the administrator user name needs 3-60 letters, digits, dots, underscores or hyphens"
+  if [ -n "$DOMAIN" ]; then
+    [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "invalid domain name: $DOMAIN"
+    check_dns
+  fi
   if [ -z "$ADMIN_PASSWORD" ]; then
-    ADMIN_PASSWORD="$(ask_secret 'Administrator password (empty = generated): ')"
+    ADMIN_PASSWORD="$(ask_secret 'Administrator password, 8+ characters (empty = generated): ')"
     if [ -z "$ADMIN_PASSWORD" ]; then ADMIN_PASSWORD="$(random_password)"; generated="yes"; fi
   fi
+  [ "${#ADMIN_PASSWORD}" -ge 8 ] && [ "${#ADMIN_PASSWORD}" -le 128 ] \
+    || die "the administrator password needs 8 to 128 characters"
   case "$ADMIN_PASSWORD" in
     *\"*|*\\*|*$'\n'*) die "the administrator password must not contain a double quote, a backslash or a newline" ;;
   esac
@@ -728,8 +762,10 @@ cmd_install(){
     die "the application did not become ready - see the journal above"
   fi
   ok "the application is healthy on 127.0.0.1:$PORT"
+  clear_bootstrap_password
   if [ -n "$DOMAIN" ] && command -v nginx >/dev/null 2>&1; then
     step "configuring nginx for $DOMAIN"
+    open_web_ports
     write_nginx_site http
     systemctl enable nginx >/dev/null 2>&1 || true
     systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx
@@ -784,6 +820,9 @@ cmd_update(){
   ln -sfnT "$target" "$CURRENT_LINK"
   if systemctl start "$SERVICE_NAME" && wait_for_health "$HEALTH_TIMEOUT"; then
     ok "the service now runs $tag"
+    if [ -f "$target/app/scripts/portfolio.sh" ]; then
+      install -m 0755 "$target/app/scripts/portfolio.sh" "$CLI_FILE" || warn "could not refresh the portfolio command"
+    fi
     prune_releases 2
   else
     warn "the new release did not become healthy - rolling back to $current"

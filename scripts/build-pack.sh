@@ -49,6 +49,7 @@ APP_PATHS=(
   "prisma"
   "public"
   "scripts/seed.ts"
+  "scripts/portfolio.sh"
   "package.json"
   "package-lock.json"
   "next.config.mjs"

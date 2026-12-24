@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown, HelpCircle } from 'lucide-react';
 import { FaqDTO } from '@/src/modules/content/types';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
@@ -73,16 +72,11 @@ export function FaqAccordion({ faqs, faNote }: FaqAccordionProps) {
                 </div>
               </button>
 
-              <AnimatePresence initial={false}>
                 {isOpen && (
-                  <motion.div
+                  <div
                     id={itemId}
                     role="region"
                     aria-labelledby={buttonId}
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                     className="overflow-hidden"
                   >
                     <div className="px-5 pb-6 sm:px-6 sm:pb-7 flex flex-col gap-4 border-t border-hairline/60 pt-4">
@@ -100,9 +94,8 @@ export function FaqAccordion({ faqs, faNote }: FaqAccordionProps) {
                         </div>
                       )}
                     </div>
-                  </motion.div>
+                  </div>
                 )}
-              </AnimatePresence>
             </div>
           );
         })}

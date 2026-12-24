@@ -38,7 +38,7 @@ Options:
   --admin-email=ADDRESS    first administrator email address
   --admin-password=SECRET  first administrator password
   --port=PORT              local application port (default 3000)
-  --channel=candidate|stable    release line to install (default candidate)
+  --channel=candidate|stable    release line to install (default stable)
   --release=TAG            install one exact release tag
   --no-tls                 serve plain HTTP only
   --unattended             never ask a question

@@ -1,9 +1,5 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import { CursorProvider } from '@/src/shared/components/cursor/CursorProvider';
-import { LenisProvider } from '@/src/shared/components/scroll/LenisProvider';
-import { Preloader } from '@/src/shared/components/preloader/Preloader';
-import { Grain } from '@/src/shared/components/atmosphere/Grain';
 import { SkipLink } from '@/src/shared/components/shell/SkipLink';
 import { SiteNav } from '@/src/shared/components/shell/SiteNav';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
@@ -53,13 +49,9 @@ export default async function RootLayout({
   ]);
 
   return (
-    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
+    <html lang="en" className="scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
       <body className="bg-ink-900 text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
         <SkipLink />
-        <Grain />
-        <Preloader />
-        <CursorProvider>
-          <LenisProvider>
             <SiteNav
               navItems={headerNav}
               ownerName={settings.ownerName}
@@ -71,8 +63,6 @@ export default async function RootLayout({
               {children}
             </div>
             <SiteFooter settings={settings} footerNav={footerNav} />
-          </LenisProvider>
-        </CursorProvider>
       </body>
     </html>
   );

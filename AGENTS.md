@@ -19,6 +19,7 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
      - Cherry Accent: `#D85A78`
      - Cherry Light: `#F8E9ED`
      - Deep Cherry Tint: `#290913`
+   - Performance first: no preloader, custom cursor, JavaScript smooth scrolling or animation library. Use CSS.
    - Hydration safety: Never use `<style jsx>`, locale-dependent `toLocaleString()` without explicit `timeZone: 'UTC'`, or SSR-unsafe `window.matchMedia` reads during render. Use `useSafeReducedMotion()` (`src/shared/motion/useSafeReducedMotion.ts`).
 
 2. **Database — SQLite + Prisma ORM ONLY:**

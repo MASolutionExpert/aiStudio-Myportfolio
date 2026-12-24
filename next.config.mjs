@@ -87,7 +87,6 @@ const nextConfig = {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: buildMediaRemotePatterns(),
   },
-  transpilePackages: ['motion'],
   async headers() {
     const imgSrc = ["'self'", 'data:', 'blob:', 'https://picsum.photos', mediaCdnOrigin]
       .filter(Boolean)

@@ -11,7 +11,7 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: portfolio-${{ github.ref }}
@@ -57,7 +57,6 @@ jobs:
 
   dependency-audit:
     name: Dependency vulnerability audit
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -69,62 +68,10 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Regenerate lockfile with safe transitive overrides
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply non-breaking npm security fixes to the lockfile
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Audit dependency tree (fail on high or critical)
         run: npm audit --audit-level=high
-      - name: Upload regenerated dependency lockfile
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: audited-package-lock
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 7
-
-
-  sync-audited-lockfile:
-    name: Sync the audited lockfile to the PR branch
-    needs: [dependency-audit]
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout the PR head branch
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
-          fetch-depth: 1
-
-      - name: Download the lockfile that passed npm audit
-        uses: actions/download-artifact@v4
-        with:
-          name: audited-package-lock
-          path: ${{ runner.temp }}/audited-lock
-
-      - name: Commit the audited lockfile when it changed
-        env:
-          TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
-        run: |
-          set -euo pipefail
-          test -s "$RUNNER_TEMP/audited-lock/package-lock.json"
-          cp "$RUNNER_TEMP/audited-lock/package-lock.json" package-lock.json
-          if git diff --quiet -- package-lock.json; then
-            echo "The checked-in lockfile already matches the audited lockfile."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          git commit -m "chore(deps): commit audited package lock"
-          git push origin "HEAD:refs/heads/$TARGET_BRANCH"
-
   quality:
     name: Quality gate (x64)
     uses: ./.github/workflows/_quality.yml
@@ -202,16 +149,6 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
-      # PR merge refs are immutable snapshots. The lockfile-sync job may have
-      # committed the audited lockfile after this run's merge ref was created,
-      # so regenerate and audit the lockfile in this build workspace as well.
-      - name: Regenerate and audit the lockfile used by runtime packs
-        run: |
-          set -euo pipefail
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          npm audit fix --package-lock-only --ignore-scripts --no-fund
-          npm audit --audit-level=high
-
       - name: Build the runtime pack
         env:
           TAG: ${{ needs.candidate-version.outputs.tag }}
@@ -226,9 +163,42 @@ jobs:
           path: ${{ runner.temp }}/packs/portfolio-server-${{ needs.candidate-version.outputs.tag }}-${{ matrix.arch }}.tar.gz*
           if-no-files-found: error
 
+  runtime-install-drill:
+    name: Clean-host install, update and recovery (${{ matrix.arch }})
+    needs: [build-pack, candidate-version]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x64
+            runner: ubuntu-latest
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the tested source
+        uses: actions/checkout@v4
+
+      - name: Download the runtime packs
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/packs
+          merge-multiple: true
+
+      - name: Run clean-host runtime lifecycle drill
+        env:
+          TAG: ${{ needs.candidate-version.outputs.tag }}
+          BASE_TAG: v0.6.0
+          PACK_DIR: ${{ runner.temp }}/packs
+        run: bash tests/installer-runtime.sh
+
   publish-candidate:
     name: Publish numbered test candidate
-    needs: [build-pack, candidate-version]
+    needs: [secret-scan, dependency-audit, runtime-install-drill, candidate-version]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
@@ -292,30 +262,3 @@ jobs:
           done
           rm -f "$notes"
           [ "$created" -eq 1 ] || { echo "::error::Could not publish candidate release $TAG after retries."; exit 1; }
-
-  runtime-install-drill:
-    name: Clean-host install, update and recovery (${{ matrix.arch }})
-    needs: [publish-candidate, candidate-version]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message != 'release-approve-stable') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: linux-x64
-            runner: ubuntu-latest
-          - arch: linux-arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout the tested source
-        uses: actions/checkout@v4
-
-      - name: Run clean-host runtime lifecycle drill
-        env:
-          TAG: ${{ needs.candidate-version.outputs.tag }}
-          BASE_TAG: v0.6.0-rc.3
-          COMMIT_SHA: ${{ github.sha }}
-        run: bash tests/installer-runtime.sh

@@ -4,10 +4,16 @@ set -Eeuo pipefail
 
 : "${TAG:?candidate release tag is required}"
 : "${GITHUB_REPOSITORY:?repository name is required}"
-BASE_TAG="${BASE_TAG:-v0.6.0-rc.3}"
+BASE_TAG="${BASE_TAG:-v0.6.0}"
+: "${PACK_DIR:?directory with the freshly built runtime packs is required}"
+ADMIN_PASSWORD='CI-only-Temporary-Password-Not-For-Production-2026'
+# The candidate is not published yet: serve it to the updater from disk.
+LOCAL_RELEASES="$(mktemp -d)"
+mkdir -p "$LOCAL_RELEASES/$TAG"
+cp "$PACK_DIR"/portfolio-server-"$TAG"-* "$LOCAL_RELEASES/$TAG/"
 DOMAIN="portfolio.test"
 PORT="43127"
-CLI_URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${COMMIT_SHA}/scripts/portfolio.sh"
+CLI_URL="file://$PWD/scripts/portfolio.sh"
 
 echo "==> Mapping ${DOMAIN} to the disposable runner"
 echo "127.0.0.1 ${DOMAIN}" | sudo tee -a /etc/hosts >/dev/null
@@ -17,24 +23,33 @@ sudo env PORTFOLIO_CLI_URL="${CLI_URL}" bash install.sh \
   --domain="${DOMAIN}" --port="${PORT}" --no-tls --unattended \
   --release="${BASE_TAG}" --admin-user=ci-admin \
   --admin-email=ci-admin@example.invalid \
-  --admin-password='CI-only-Temporary-Password-Not-For-Production-2026'
+  --admin-password="${ADMIN_PASSWORD}"
 
 assert_status_ready(){
   local output
   output="$(sudo portfolio status)"
-  printf '%s\\n' "$output"
-  printf '%s\\n' "$output" | grep -Eq 'readiness[[:space:]]*:[[:space:]]*\\{"status":"ready"'
+  printf '%s\n' "$output"
+  printf '%s\n' "$output" | grep -Eq 'readiness[[:space:]]*:[[:space:]]*\{"status":"ready"'
+}
+
+assert_login(){
+  curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
+    -H "Origin: http://${DOMAIN}" -H 'Content-Type: application/json' \
+    --data "{\"identifier\":\"ci-admin\",\"password\":\"${ADMIN_PASSWORD}\"}" \
+    "http://${DOMAIN}/api/admin/auth/login" | grep -q '"ok":true'
 }
 
 assert_status_ready
+assert_login
 sudo portfolio doctor
 curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
   "http://${DOMAIN}/api/readyz" | grep -q '"status":"ready"'
 
 echo "==> Updating to tested candidate ${TAG}"
-sudo portfolio update --release="${TAG}"
+sudo env PORTFOLIO_DOWNLOAD="file://${LOCAL_RELEASES}" portfolio update --release="${TAG}"
 sudo portfolio version | grep -F "installed release: ${TAG}"
 assert_status_ready
+assert_login
 sudo portfolio doctor
 curl --fail --silent --show-error --resolve "${DOMAIN}:80:127.0.0.1" \
   "http://${DOMAIN}/api/readyz" | grep -q '"status":"ready"'
