@@ -726,6 +726,16 @@ clear_bootstrap_password(){
   sed -i 's/^ADMIN_BOOTSTRAP_PASSWORD=.*/ADMIN_BOOTSTRAP_PASSWORD=/' "$ENV_FILE"
 }
 
+wait_for_proxy(){
+  # "systemctl reload" returns before nginx serves the new site
+  local i
+  for i in $(seq 1 20); do
+    curl -fs -o /dev/null --max-time 3 -H "Host: $DOMAIN" http://127.0.0.1/api/healthz && return 0
+    sleep 1
+  done
+  warn "nginx does not answer for $DOMAIN yet - check: nginx -T and portfolio doctor"
+}
+
 cmd_apply_config(){
   # Rewrite the unit and the nginx site, so server settings ship with a release.
   require_root
@@ -852,6 +862,7 @@ cmd_install(){
         die "TLS certificate issuance failed. The installation is incomplete; the site must not be treated as HTTPS-ready. Check DNS and ports 80/443, then retry certbot."
       fi
     fi
+    wait_for_proxy
   elif [ -n "$DOMAIN" ]; then
     warn "nginx is not available; the application is reachable on port $PORT only"
   fi
