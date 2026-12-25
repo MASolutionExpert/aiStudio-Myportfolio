@@ -105,3 +105,13 @@ EXTRA_ARGS=(--yes --purge)
 cmd_uninstall >/dev/null
 [ ! -e "$APP_ROOT" ] && [ ! -e "$DATA_ROOT" ] && [ ! -e "$CONF_DIR" ] || fail "confirmed purge did not remove all deployment data"
 pass "confirmed purge removes application, data and configuration"
+
+# Both site variants trust the Cloudflare visitor header from Cloudflare ranges only.
+DOMAIN=example.test PORT=3000
+for mode in http tls; do
+  (write_nginx_site "$mode" >/dev/null 2>&1) || true
+  [ "$(grep -c 'real_ip_header CF-Connecting-IP;' "$NGINX_AVAILABLE")" -eq 1 ] || fail "$mode site lost the Cloudflare visitor header"
+  grep -q 'set_real_ip_from 173.245.48.0/20;' "$NGINX_AVAILABLE" || fail "$mode site lost the Cloudflare ranges"
+  ! grep -q '__REALIP__' "$NGINX_AVAILABLE" || fail "$mode site kept a placeholder"
+done
+pass "nginx site restores the visitor address behind Cloudflare"
