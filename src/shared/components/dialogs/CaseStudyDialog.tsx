@@ -117,7 +117,7 @@ export function CaseStudyDialog({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="relative z-10 w-full max-w-5xl rounded-3xl border border-hairline bg-ink-900/95 p-6 sm:p-10 shadow-[0_20px_80px_rgba(0,0,0,0.8)] outline-none overflow-hidden my-auto max-h-[92vh] flex flex-col"
+          className="relative z-10 w-full max-w-5xl rounded-3xl border border-hairline bg-ink-900/95 p-6 sm:p-10 shadow-[0_20px_80px_color-mix(in_srgb,var(--c-shadow)_80%,transparent)] outline-none overflow-hidden my-auto max-h-[92vh] flex flex-col"
         >
           {/* Header Bar */}
           <div className="flex items-center justify-between border-b border-hairline pb-6">
@@ -136,7 +136,7 @@ export function CaseStudyDialog({
               onClick={handleClose}
               data-cursor="link"
               aria-label="Close dialog"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-800 text-bone hover:border-crimson-500 hover:text-white transition-all"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-800 text-bone hover:border-crimson-500 hover:text-bone-pure transition-all"
             >
               <X className="h-5 w-5" />
             </button>
@@ -156,7 +156,7 @@ export function CaseStudyDialog({
 
             {/* Gallery Showcase */}
             {gallery.length > 0 && (
-              <div className="relative h-[260px] sm:h-[420px] w-full rounded-2xl border border-hairline overflow-hidden bg-ink-950">
+              <div className="theme-dark relative h-[260px] sm:h-[420px] w-full rounded-2xl border border-hairline overflow-hidden bg-ink-950">
                 <Image
                   src={gallery[activeImageIdx]}
                   alt={`${project.title} preview ${activeImageIdx + 1}`}
@@ -192,7 +192,7 @@ export function CaseStudyDialog({
                           key={i}
                           onClick={() => setActiveImageIdx(i)}
                           className={`h-2 rounded-full transition-all ${
-                            i === activeImageIdx ? 'w-6 bg-crimson-500' : 'w-2 bg-white/30'
+                            i === activeImageIdx ? 'w-6 bg-crimson-500' : 'w-2 bg-line/30'
                           }`}
                           aria-label={`Slide ${i + 1}`}
                         />
@@ -295,7 +295,7 @@ export function CaseStudyDialog({
                     target="_blank"
                     rel="noopener noreferrer"
                     data-cursor="link"
-                    className="inline-flex items-center gap-2 rounded-full bg-crimson-600 px-5 py-2 font-display text-xs font-bold text-white hover:bg-crimson-500 shadow-[0_0_20px_rgba(179,38,74,0.3)]"
+                    className="inline-flex items-center gap-2 rounded-full bg-crimson-600 px-5 py-2 font-display text-xs font-bold text-white hover:bg-crimson-500 shadow-[0_0_20px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
                   >
                     <span>Inspect Live</span>
                     <ArrowUpRight className="h-4 w-4" />

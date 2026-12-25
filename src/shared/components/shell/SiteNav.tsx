@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import { SectionLabel } from '@/src/shared/motion/SectionLabel';
 import { OWNER } from '@/src/core/config/owner';
+import { ThemeToggle } from './ThemeToggle';
 import type { NavigationItemDTO } from '@/src/modules/navigation/types';
 
 interface NavLink {
@@ -148,7 +149,7 @@ export function SiteNav({
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           isScrolled
-            ? 'border-b border-hairline bg-ink-950/85 backdrop-blur-xl py-3.5 shadow-[0_4px_30px_rgba(0,0,0,0.5)]'
+            ? 'border-b border-hairline bg-ink-950/85 backdrop-blur-xl py-3.5 shadow-[0_4px_30px_color-mix(in_srgb,var(--c-shadow)_50%,transparent)]'
             : 'bg-transparent py-5'
         }`}
       >
@@ -160,13 +161,13 @@ export function SiteNav({
             className="group flex items-center gap-3.5 focus-visible:ring-2 focus-visible:ring-crimson-500 rounded-lg p-1 active:scale-[0.97] transition-transform"
             aria-label={`${ownerName} — Home`}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 transition-all duration-300 group-hover:border-crimson-500/50 group-hover:shadow-[0_0_20px_rgba(179,38,74,0.28)]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-ink-900/90 transition-all duration-300 group-hover:border-crimson-500/50 group-hover:shadow-[0_0_20px_color-mix(in_srgb,var(--accent)_28%,transparent)]">
               <span className="font-display text-sm font-extrabold tracking-wider text-bone">
                 MA
               </span>
             </div>
             <div className="hidden flex-col sm:flex">
-              <span className="font-display text-xs font-semibold text-bone tracking-wide group-hover:text-white transition-colors">
+              <span className="font-display text-xs font-semibold text-bone tracking-wide group-hover:text-bone-pure transition-colors">
                 {ownerName}
               </span>
               <span className="font-mono text-[9px] uppercase tracking-widest text-muted">
@@ -207,6 +208,8 @@ export function SiteNav({
             })}
           </nav>
 
+          <div className="flex items-center gap-3">
+          <ThemeToggle />
           <button
             onClick={toggleMenu}
             data-cursor="link"
@@ -216,6 +219,7 @@ export function SiteNav({
           >
             {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
+          </div>
         </div>
       </header>
 

@@ -28,7 +28,8 @@ export function TechLogo({ iconKey, name, size = 15, className = '' }: TechLogoP
       viewBox="0 0 24 24"
       width={size}
       height={size}
-      fill={meta.color}
+      // The near-white stand-in for dark logos follows the theme.
+      fill={meta.color === '#EDEAE6' ? 'var(--c-bone)' : meta.color}
       className={`shrink-0 transition-transform duration-300 group-hover:scale-110 ${className}`}
     >
       <path d={meta.path} />

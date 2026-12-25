@@ -92,7 +92,7 @@ export function ServerRackVisual() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="h-1.5 w-20 rounded-full bg-white/5 overflow-hidden">
+            <div className="h-1.5 w-20 rounded-full bg-line/5 overflow-hidden">
               <div
                 className="h-full bg-crimson-500 rounded-full"
                 style={{ width: `${rack * 30 + 15}%` }}
@@ -120,18 +120,18 @@ export function GlobeVisual() {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <circle cx="50" cy="50" r="44" stroke="rgba(179, 38, 74, 0.25)" strokeWidth="1" strokeDasharray="3 3" />
-        <ellipse cx="50" cy="50" rx="44" ry="18" stroke="rgba(255, 255, 255, 0.2)" strokeWidth="1" />
-        <ellipse cx="50" cy="50" rx="18" ry="44" stroke="rgba(179, 38, 74, 0.4)" strokeWidth="1" />
-        <line x1="6" y1="50" x2="94" y2="50" stroke="rgba(255, 255, 255, 0.15)" strokeWidth="1" />
-        <line x1="50" y1="6" x2="50" y2="94" stroke="rgba(179, 38, 74, 0.2)" strokeWidth="1" />
+        <circle cx="50" cy="50" r="44" stroke="color-mix(in_srgb,var(--accent)_25%,transparent)" strokeWidth="1" strokeDasharray="3 3" />
+        <ellipse cx="50" cy="50" rx="44" ry="18" stroke="var(--c-hairline-bright)" strokeWidth="1" />
+        <ellipse cx="50" cy="50" rx="18" ry="44" stroke="color-mix(in_srgb,var(--accent)_40%,transparent)" strokeWidth="1" />
+        <line x1="6" y1="50" x2="94" y2="50" stroke="var(--c-hairline-bright)" strokeWidth="1" />
+        <line x1="50" y1="6" x2="50" y2="94" stroke="color-mix(in_srgb,var(--accent)_20%,transparent)" strokeWidth="1" />
         
         {/* Network Active Nodes */}
-        <circle cx="28" cy="36" r="2.5" fill="#B3264A" />
-        <circle cx="72" cy="64" r="2.5" fill="#EDEAE6" />
-        <circle cx="50" cy="50" r="3" fill="#D85A78" />
-        <circle cx="68" cy="30" r="2" fill="#B3264A" />
-        <circle cx="32" cy="68" r="2" fill="#EDEAE6" />
+        <circle cx="28" cy="36" r="2.5" fill="var(--accent)" />
+        <circle cx="72" cy="64" r="2.5" fill="var(--c-bone)" />
+        <circle cx="50" cy="50" r="3" fill="var(--accent-light)" />
+        <circle cx="68" cy="30" r="2" fill="var(--accent)" />
+        <circle cx="32" cy="68" r="2" fill="var(--c-bone)" />
       </svg>
 
       <div className="absolute bottom-2 left-3 font-mono text-[9px] uppercase tracking-wider text-muted">
