@@ -271,6 +271,16 @@ rm -rf "$APP_DIR"/node_modules/playwright "$APP_DIR"/node_modules/playwright-cor
 log "Regenerating the Prisma client for the production tree"
 npx prisma generate
 
+# Source maps, type declarations, the Studio web UI, an embedded Postgres and
+# the query compilers for other databases are never loaded by this app.
+find "$APP_DIR/node_modules" -type f \
+  \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
+find "$APP_DIR/node_modules/@prisma/client/runtime" "$APP_DIR/node_modules/prisma/build" \
+  -type f -name 'query_compiler_*' ! -name '*sqlite*' -delete
+rm -rf "$APP_DIR"/node_modules/@prisma/studio-core/dist/ui "$APP_DIR"/node_modules/@electric-sql \
+  "$APP_DIR"/node_modules/elkjs "$APP_DIR"/node_modules/@visx "$APP_DIR"/node_modules/next/dist/docs \
+  "$APP_DIR"/node_modules/better-sqlite3/{deps,src}
+
 [ -x "$APP_DIR/node_modules/.bin/next" ]   || die "node_modules/.bin/next is missing"
 [ -x "$APP_DIR/node_modules/.bin/prisma" ] || die "node_modules/.bin/prisma is missing"
 [ -x "$APP_DIR/node_modules/.bin/tsx" ]    || die "node_modules/.bin/tsx is missing"
