@@ -10,7 +10,7 @@
 #   portfolio/
 #     VERSION              the release tag
 #     ARCH                 linux-x64 | linux-arm64
-#     node/                Node.js 22 LTS runtime (bin/node, lib/, ...)
+#     node/                Node.js 24 LTS runtime (bin/node, lib/, ...)
 #     app/                 application tree + .next build + production node_modules
 #     bin/portfolio-start.sh  migrate -> (optional seed) -> exec next start
 #
@@ -20,7 +20,7 @@
 # Cross-architecture note:
 #   The JavaScript runtime (node/) is architecture independent - it is simply
 #   downloaded for the requested target. The native modules are NOT: the
-#   Prisma query engines and @node-rs/argon2 are compiled for the machine that
+#   Prisma schema engine, better-sqlite3 and @node-rs/argon2 are compiled for the machine that
 #   runs npm ci. Therefore a linux-arm64 pack MUST be built on an arm64
 #   machine (the CI matrix does exactly that); building it on x64 produces a
 #   pack whose native modules cannot load on the target.
@@ -29,10 +29,10 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 # Defaults / constants
 # ---------------------------------------------------------------------------
-# Pinned Node.js 22 LTS ("Jod"). The variable is deliberately NOT called
+# Pinned Node.js 24 LTS ("Krypton"). The variable is deliberately NOT called
 # NODE_VERSION: that name is already used by several CI images and would
 # silently override the pin.
-NODE_VERSION="${PACK_NODE_VERSION:-v22.24.0}"
+NODE_VERSION="${PACK_NODE_VERSION:-v24.24.0}"
 NODE_VERSION="v${NODE_VERSION#v}"        # always v<major>.<minor>.<patch>
 NODE_DIST="https://nodejs.org/dist"
 
@@ -47,6 +47,7 @@ APP_PATHS=(
   "app"
   "src"
   "prisma"
+  "prisma.config.ts"
   "public"
   "scripts/seed.ts"
   "scripts/portfolio.sh"
@@ -77,7 +78,7 @@ Usage: bash scripts/build-pack.sh --version <tag> --arch linux-x64|linux-arm64 -
   --help            show this help
 
 Environment:
-  PACK_NODE_VERSION   Node.js version to bundle (default: v22.24.0)
+  PACK_NODE_VERSION   Node.js version to bundle (default: v24.24.0)
 USAGE
 }
 
@@ -154,6 +155,12 @@ if [ "$HOST_ARCH" != "$ARCH" ]; then
   info "a $ARCH pack MUST be built on a $ARCH machine - CI builds it there."
 fi
 
+# better-sqlite3 is compiled against one Node major, so the build host must use
+# the same major that the pack ships.
+BUILD_NODE="$(node --version)"
+[ "${BUILD_NODE%%.*}" = "${NODE_VERSION%%.*}" ] \
+  || die "build with Node ${NODE_VERSION%%.*} (this host runs $BUILD_NODE)"
+
 # ---------------------------------------------------------------------------
 # 1. Copy the application tree
 # ---------------------------------------------------------------------------
@@ -207,7 +214,7 @@ else
   info "source: fallback copy (git not available)"
 fi
 
-for required in package.json package-lock.json next.config.mjs prisma/schema.prisma app src scripts/seed.ts; do
+for required in package.json package-lock.json next.config.mjs prisma/schema.prisma prisma.config.ts app src scripts/seed.ts; do
   [ -e "$APP_DIR/$required" ] || die "the application tree is incomplete: $required is missing"
 done
 

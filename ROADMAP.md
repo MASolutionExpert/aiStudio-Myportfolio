@@ -15,4 +15,4 @@
 - Editable counters, a Persian font, two-factor login.
 - Security review of authentication, rate limiting and uploads.
 - Measure TTFB, LCP and INP on the live site.
-- Evaluate Prisma 7 separately.
+- Move to Prisma 8, TypeScript 7 and ESLint 10 once the ecosystem supports them.

@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/MASolutionExpert/aiStudio-Myportfolio?color=B3264A&label=stable)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)
 [![CI](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml)
-![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
 ![SQLite](https://img.shields.io/badge/SQLite-Prisma-003B57?logo=sqlite)
 ![Platform](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x64%20%7C%20arm64-E95420?logo=ubuntu&logoColor=white)
 
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 flowchart LR
     U[Visitor] -->|HTTPS| N[nginx]
     N -->|static files| F[(Release files)]
-    N --> A[Next.js 15<br/>systemd service]
+    N --> A[Next.js 16<br/>systemd service]
     A --> D[(SQLite + Prisma)]
     A --> M[(Media storage)]
 ```

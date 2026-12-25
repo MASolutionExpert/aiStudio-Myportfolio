@@ -52,7 +52,7 @@ stable release and does not authorize production deployment.
 portfolio/
   VERSION            # the release tag, e.g. v0.5.3-rc.37
   ARCH               # linux-x64 | linux-arm64
-  node/              # Node.js 22 runtime for the target architecture
+  node/              # Node.js 24 runtime for the target architecture
   app/               # .next/ (production build), node_modules/ (production dependencies),
                      # app/ src/ prisma/ public/ scripts/seed.ts, package.json, …
   bin/

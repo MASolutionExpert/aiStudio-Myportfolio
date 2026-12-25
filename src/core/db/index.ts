@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { env, getSqliteFilePath } from '@/src/core/config';
 import { logger } from '@/src/core/logging';
@@ -24,7 +25,11 @@ const globalForPrisma = globalThis as unknown as {
 export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
-    datasourceUrl: resolvedDatabaseUrl,
+    // unixepoch-ms keeps dates in the format existing databases already use.
+    adapter: new PrismaBetterSqlite3(
+      { url: resolvedDatabaseUrl },
+      { timestampFormat: 'unixepoch-ms' }
+    ),
     log: [],
   });
 

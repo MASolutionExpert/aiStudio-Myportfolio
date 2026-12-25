@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-25
+
+### Changed
+- Node.js 24 LTS, Next.js 16, Prisma 7 (better-sqlite3 adapter), TypeScript 6 and newest compatible minor versions.
+- GitHub Actions on their current majors; gitleaks 8.30.1.
+
+### Notes
+- Existing databases keep working: dates stay in the same format.
+- Held back: Prisma 8, TypeScript 7, ESLint 10 (not yet supported by the toolchain) and lucide-react 1.x (drops brand icons).
+
 ## [0.8.1] - 2026-12-25
 
 ### Changed

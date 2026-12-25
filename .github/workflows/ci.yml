@@ -25,13 +25,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install Gitleaks
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
       - name: Scan full Git history and working tree for secrets
         id: gitleaks
         run: |
@@ -48,7 +48,7 @@ jobs:
           exit "$scan_status"
       - name: Upload redacted Gitleaks finding metadata
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gitleaks-redacted-findings
           path: gitleaks-findings.json
@@ -62,11 +62,11 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/checkout@v7
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -95,7 +95,7 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
       - name: Calculate next candidate version
@@ -141,12 +141,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Build the runtime pack
@@ -157,7 +157,7 @@ jobs:
           bash scripts/build-pack.sh --version "$TAG" --arch "${{ matrix.arch }}" --out "$RUNNER_TEMP/packs"
 
       - name: Upload the runtime pack
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pack-${{ matrix.arch }}
           path: ${{ runner.temp }}/packs/portfolio-server-${{ needs.candidate-version.outputs.tag }}-${{ matrix.arch }}.tar.gz*
@@ -181,10 +181,10 @@ jobs:
       contents: read
     steps:
       - name: Checkout the tested source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download the runtime packs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/packs
           merge-multiple: true
@@ -205,10 +205,10 @@ jobs:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download the runtime packs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/packs
           merge-multiple: true

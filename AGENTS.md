@@ -90,7 +90,7 @@ change that breaks one of them is not releasable.
      Tailwind plugins, Vitest, Playwright and `@types/*` stay in `devDependencies` and MUST
      never be imported from runtime code or from the start script.
    - Native modules (`@node-rs/argon2`, the Prisma engines) MUST stay compatible with the
-     bundled Node 22 runtime (glibc + OpenSSL) without a compiler on the server.
+     bundled Node 24 runtime (glibc + OpenSSL) without a compiler on the server.
    - Keep `"postinstall": "prisma generate"` and `"build": "prisma generate && next build"` in
      `package.json`.
 

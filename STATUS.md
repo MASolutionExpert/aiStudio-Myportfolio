@@ -2,8 +2,8 @@
 
 ## Stable: v0.8.0
 
-## Candidate: 0.8.1
-Cleanup only: no visible change to the site. Smaller runtime pack, unused files and code removed.
+## Candidate: 0.9.0
+Includes the 0.8.1 cleanup and the dependency upgrade (Node 24, Next 16, Prisma 7).
 
 ## Not verified
 - TLS issuance and a real server.
