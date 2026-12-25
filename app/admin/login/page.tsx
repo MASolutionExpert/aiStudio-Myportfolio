@@ -37,12 +37,12 @@ export default async function AdminLoginPage({
   const isFirstRunSetup = !bootstrapState.hasAdmin && !bootstrapState.envConfigured;
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#FAFAFA] flex flex-col items-center justify-center p-4 selection:bg-[#B3264A]/35 relative overflow-hidden">
+    <div className="min-h-screen bg-ink-950 text-bone-pure flex flex-col items-center justify-center p-4 selection:bg-cherry/35 relative overflow-hidden">
       <div
         className="absolute inset-0 pointer-events-none opacity-20"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(179,38,74,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(179,38,74,0.12) 1px, transparent 1px)',
+            'linear-gradient(to right, color-mix(in_srgb,var(--accent)_12%,transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in_srgb,var(--accent)_12%,transparent) 1px, transparent 1px)',
           backgroundSize: '48px 48px',
         }}
       />
@@ -51,20 +51,20 @@ export default async function AdminLoginPage({
         <div className="mb-6 flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-xs font-mono text-[#888888] hover:text-[#FAFAFA] transition-colors"
+            className="inline-flex items-center gap-2 text-xs font-mono text-muted hover:text-bone-pure transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>RETURN TO PUBLIC PORTAL</span>
           </Link>
         </div>
 
-        <div className="rounded-xl border border-white/10 bg-[#0A0A0A]/90 p-8 shadow-2xl backdrop-blur-md relative">
+        <div className="rounded-xl border border-line/10 bg-ink-900/90 p-8 shadow-2xl backdrop-blur-md relative">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-lg bg-[#B3264A]/15 border border-[#B3264A]/40 flex items-center justify-center text-[#D85A78]">
+            <div className="w-10 h-10 rounded-lg bg-cherry/15 border border-cherry/40 flex items-center justify-center text-crimson-400">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-white">Portfolio Admin CMS</h1>
+              <h1 className="text-lg font-semibold tracking-tight text-bone-pure">Portfolio Admin CMS</h1>
               <p className="text-xs text-zinc-400">
                 {isFirstRunSetup
                   ? 'Initial Setup — Create First Administrator Account'

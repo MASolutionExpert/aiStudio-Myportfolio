@@ -389,6 +389,18 @@ WantedBy=multi-user.target
 UNIT
 }
 
+# Published at https://www.cloudflare.com/ips/ (last changed 2023-09-28).
+CLOUDFLARE_RANGES="103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 104.16.0.0/13 104.24.0.0/14 108.162.192.0/18 131.0.72.0/22 141.101.64.0/18 162.158.0.0/15 172.64.0.0/13 173.245.48.0/20 188.114.96.0/20 190.93.240.0/20 197.234.240.0/22 198.41.128.0/17 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32"
+
+cloudflare_realip(){
+  # Behind the Cloudflare proxy, take the visitor address from CF-Connecting-IP.
+  # nginx believes that header only when the connection comes from these ranges,
+  # so it changes nothing for a site that does not use Cloudflare.
+  local range
+  for range in $CLOUDFLARE_RANGES; do printf '    set_real_ip_from %s;\n' "$range"; done
+  printf '    real_ip_header CF-Connecting-IP;\n'
+}
+
 render_nginx_site(){
   # render_nginx_site <http|tls>
   if [ "${1:-http}" = "tls" ]; then
@@ -421,6 +433,8 @@ server {
     ssl_session_timeout 1d;
 
     client_max_body_size 26m;
+
+__REALIP__
 
     gzip on;
     gzip_comp_level 5;
@@ -460,6 +474,8 @@ server {
     server_name __DOMAIN__;
 
     client_max_body_size 26m;
+
+__REALIP__
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -502,7 +518,7 @@ write_nginx_site(){
   # write_nginx_site <http|tls>
   local mode="${1:-http}" target="$NGINX_AVAILABLE"
   mkdir -p "$(dirname "$target")" "$(dirname "$NGINX_ENABLED")"
-  render_nginx_site "$mode" | sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__PORT__|$PORT|g" -e "s|__CURRENT__|$CURRENT_LINK|g" > "$target"
+  render_nginx_site "$mode" | awk -v realip="$(cloudflare_realip)" '$0 == "__REALIP__" { print realip; next } { print }' | sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__PORT__|$PORT|g" -e "s|__CURRENT__|$CURRENT_LINK|g" > "$target"
   chmod 0644 "$target"
   ln -sfn "$target" "$NGINX_ENABLED"
   nginx -t >/dev/null 2>&1 || die "the generated nginx configuration is invalid"

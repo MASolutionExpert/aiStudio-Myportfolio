@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/MASolutionExpert/aiStudio-Myportfolio?color=B3264A&label=stable)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)
 [![CI](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml)
-![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
 ![SQLite](https://img.shields.io/badge/SQLite-Prisma-003B57?logo=sqlite)
 ![Platform](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x64%20%7C%20arm64-E95420?logo=ubuntu&logoColor=white)
 
@@ -64,6 +64,17 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 
 <div dir="rtl">
 
+## ☁️ استفاده از Cloudflare (اختیاری)
+
+سایت روی سرور خودتان اجرا می‌شود و Cloudflare جلوی آن قرار می‌گیرد (CDN و پنهان‌شدن IP سرور). این پروژه روی Cloudflare Workers یا Pages اجرا **نمی‌شود**، چون به دیسک سرور (SQLite و فایل‌ها) و کتابخانه‌های بومی Node نیاز دارد.
+
+1. ابتدا سایت را بدون پروکسی نصب کنید (ابر خاکستری، **DNS only**) تا گواهی SSL صادر شود.
+2. بعد رکورد دامنه را روی **Proxied** (ابر نارنجی) بگذارید.
+3. در بخش **SSL/TLS** حالت **Full (strict)** را انتخاب کنید.
+4. گزینهٔ **Rocket Loader** را خاموش بگذارید و برای `/admin` و `/api` قانون کش نسازید.
+
+نصب‌کننده IP واقعی بازدیدکننده را از Cloudflare می‌خواند تا محدودیت تلاش ورود برای هر کاربر جدا باشد. اگر از Cloudflare استفاده نکنید، این تنظیم اثری ندارد.
+
 ## 🧰 مدیریت سرور
 
 | دستور | کار |
@@ -101,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 flowchart LR
     U[Visitor] -->|HTTPS| N[nginx]
     N -->|static files| F[(Release files)]
-    N --> A[Next.js 15<br/>systemd service]
+    N --> A[Next.js 16<br/>systemd service]
     A --> D[(SQLite + Prisma)]
     A --> M[(Media storage)]
 ```

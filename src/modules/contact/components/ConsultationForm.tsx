@@ -64,7 +64,7 @@ export function ConsultationForm() {
   };
 
   return (
-    <div className="relative rounded-3xl border border-hairline bg-ink-950/70 p-6 sm:p-10 shadow-[0_0_60px_rgba(0,0,0,0.6)] backdrop-blur-xl">
+    <div className="relative rounded-3xl border border-hairline bg-ink-950/70 p-6 sm:p-10 shadow-[0_0_60px_color-mix(in_srgb,var(--c-shadow)_60%,transparent)] backdrop-blur-xl">
       {submittedCode ? (
         <div
           className="flex flex-col items-center text-center gap-6 py-8"
@@ -117,7 +117,7 @@ export function ConsultationForm() {
             type="button"
             onClick={handleResetForm}
             data-cursor="link"
-            className="mt-2 inline-flex items-center gap-2 rounded-full border border-hairline bg-ink-900 px-6 py-3 font-mono text-xs uppercase tracking-wider text-bone hover:border-crimson-500 hover:text-white transition-all active:scale-[0.97]"
+            className="mt-2 inline-flex items-center gap-2 rounded-full border border-hairline bg-ink-900 px-6 py-3 font-mono text-xs uppercase tracking-wider text-bone hover:border-crimson-500 hover:text-bone-pure transition-all active:scale-[0.97]"
           >
             <span>Submit Another Inquiry</span>
           </button>
@@ -285,7 +285,7 @@ export function ConsultationForm() {
             type="submit"
             disabled={isSubmitting}
             data-cursor="link"
-            className="group relative flex w-full items-center justify-center gap-3 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-white shadow-[0_0_35px_rgba(179,38,74,0.35)] transition-all duration-300 hover:shadow-[0_0_55px_rgba(179,38,74,0.6)] hover:border-crimson-400 active:scale-[0.97] disabled:opacity-60 disabled:cursor-not-allowed"
+            className="group relative flex w-full items-center justify-center gap-3 rounded-full border border-crimson-500/40 bg-gradient-to-r from-crimson-600 via-crimson-500 to-crimson-600 px-8 py-4 font-display text-sm sm:text-base font-bold text-bone-pure shadow-[0_0_35px_color-mix(in_srgb,var(--accent)_35%,transparent)] transition-all duration-300 hover:shadow-[0_0_55px_color-mix(in_srgb,var(--accent)_60%,transparent)] hover:border-crimson-400 active:scale-[0.97] disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>

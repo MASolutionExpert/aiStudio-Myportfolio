@@ -9,7 +9,7 @@ import {
   requireAdmin,
   verifyPassword,
 } from '@/src/core/auth';
-import { db } from '@/src/lib/db';
+import { db } from '@/src/core/db';
 import {
   hmacDigest,
   safeEqual,

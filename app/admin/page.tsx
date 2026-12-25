@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { ADMIN_SESSION_COOKIE, requireAdmin } from '@/src/core/auth';
-import { db, checkDatabaseHealth } from '@/src/lib/db';
+import { db, checkDatabaseHealth } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
 import { getSiteSettings } from '@/src/modules/settings/repository';
 import { getPublicMediaUrl } from '@/src/core/storage/media-url';

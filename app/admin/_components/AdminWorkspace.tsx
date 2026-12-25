@@ -31,11 +31,13 @@ import {
   Phone,
   Quote,
 } from 'lucide-react';
+import { ACCENT_THEMES } from '@/src/modules/settings/themes';
 import { TestimonialsPanel, type TestimonialRow } from './TestimonialsPanel';
 import {
   logoutEverywhereAction,
   changeAdminCredentialsAction,
   updateSiteSettingsAction,
+  updateThemeAccentAction,
   upsertProjectAction,
   deleteProjectAction,
   upsertStackItemAction,
@@ -231,6 +233,22 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [isPending, startTransition] = useTransition();
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [accent, setAccent] = useState<string>(props.settings.themeAccent);
+
+  const changeAccent = (next: string) => {
+    const previous = accent;
+    setAccent(next);
+    document.documentElement.dataset.accent = next;
+    startTransition(async () => {
+      const res = await updateThemeAccentAction(next);
+      if (!res.ok) {
+        setAccent(previous);
+        document.documentElement.dataset.accent = previous;
+      }
+      setToast(res.ok ? { type: 'ok', text: res.message ?? 'Saved.' } : { type: 'err', text: res.error ?? 'Save failed.' });
+    });
+  };
 
   // Settings Form State
   const [settingsForm, setSettingsForm] = useState({
@@ -469,22 +487,22 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
   };
 
   const inputClass =
-    'w-full rounded-lg border border-white/10 bg-[#111111] px-3 py-2 text-sm text-white placeholder-zinc-600 focus:border-[#B3264A] focus:outline-none transition-colors';
+    'w-full rounded-lg border border-line/10 bg-ink-850 px-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:border-cherry focus:outline-none transition-colors';
   const labelClass = 'block font-mono text-[11px] uppercase tracking-wider text-zinc-400 mb-1.5';
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#FAFAFA] flex flex-col">
+    <div className="min-h-screen bg-ink-950 text-bone-pure flex flex-col">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-line/10 bg-ink-900/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="shrink-0 w-8 h-8 rounded-lg bg-[#B3264A]/20 border border-[#B3264A]/50 flex items-center justify-center text-[#D85A78]">
+            <div className="shrink-0 w-8 h-8 rounded-lg bg-cherry/20 border border-cherry/50 flex items-center justify-center text-crimson-400">
               <Shield className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-white">Portfolio CMS</span>
-                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#B3264A]/20 border border-[#B3264A]/40 text-[#F8E9ED]">
+                <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-bone-pure">Portfolio CMS</span>
+                <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-cherry/20 border border-cherry/40 text-crimson-300">
                   ADMIN
                 </span>
               </div>
@@ -503,7 +521,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   notify(await flushPublicCacheAction());
                 })
               }
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line/10 bg-line/5 hover:border-cherry/60 text-xs font-mono text-zinc-300 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isPending ? 'animate-spin' : ''}`} />
               <span>Flush Cache</span>
@@ -511,7 +529,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
 
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 hover:border-white/25 text-xs font-mono text-zinc-300 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line/10 hover:border-line/25 text-xs font-mono text-zinc-300 transition-colors"
             >
               <span className="sr-only sm:not-sr-only">Public Site</span>
               <ExternalLink className="w-4 h-4 sm:w-3 sm:h-3" />
@@ -526,7 +544,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   window.location.assign('/admin/login');
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B3264A]/20 hover:bg-[#B3264A]/35 border border-[#B3264A]/40 text-xs font-mono text-[#F8E9ED] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cherry/20 hover:bg-cherry/35 border border-cherry/40 text-xs font-mono text-crimson-300 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="sr-only sm:not-sr-only">Sign Out</span>
@@ -539,7 +557,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
       <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Sidebar Nav */}
         <aside className="lg:col-span-3">
-          <nav className="rounded-xl border border-white/10 bg-[#0A0A0A] p-2 flex lg:flex-col gap-1 overflow-x-auto">
+          <nav className="rounded-xl border border-line/10 bg-ink-900 p-2 flex lg:flex-col gap-1 overflow-x-auto">
             {tabs.map((tab) => {
               const active = activeTab === tab.key;
               return (
@@ -552,16 +570,16 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   }}
                   className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-xs font-mono whitespace-nowrap transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#B3264A]/20 border border-[#B3264A]/50 text-white'
-                      : 'border border-transparent text-zinc-400 hover:text-white hover:bg-white/5'
+                      ? 'bg-cherry/20 border border-cherry/50 text-bone-pure'
+                      : 'border border-transparent text-zinc-400 hover:text-bone-pure hover:bg-line/5'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <span className={active ? 'text-[#D85A78]' : 'text-zinc-500'}>{tab.icon}</span>
+                    <span className={active ? 'text-crimson-400' : 'text-zinc-500'}>{tab.icon}</span>
                     <span>{tab.label}</span>
                   </span>
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-zinc-200">
+                    <span className="px-1.5 py-0.5 rounded bg-line/10 text-[10px] text-zinc-200">
                       {tab.badge}
                     </span>
                   )}
@@ -579,13 +597,13 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               className={`flex items-center gap-2.5 rounded-xl border p-3.5 text-xs font-mono ${
                 toast.type === 'ok'
                   ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
-                  : 'border-[#B3264A]/50 bg-[#290913]/80 text-[#F8E9ED]'
+                  : 'border-cherry/50 bg-crimson-950/80 text-crimson-300'
               }`}
             >
               {toast.type === 'ok' ? (
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               ) : (
-                <AlertCircle className="w-4 h-4 text-[#D85A78] shrink-0" />
+                <AlertCircle className="w-4 h-4 text-crimson-400 shrink-0" />
               )}
               <span>{toast.text}</span>
             </div>
@@ -595,56 +613,85 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                <div className="rounded-xl border border-line/10 bg-ink-900 p-4">
                   <div className="text-[11px] font-mono uppercase text-zinc-400">Projects</div>
                   <div className="text-2xl font-bold mt-1">{props.projects.length}</div>
-                  <div className="text-[11px] font-mono text-[#D85A78] mt-1">
+                  <div className="text-[11px] font-mono text-crimson-400 mt-1">
                     {props.projects.filter((p) => p.status === 'PUBLISHED').length} Published
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                <div className="rounded-xl border border-line/10 bg-ink-900 p-4">
                   <div className="text-[11px] font-mono uppercase text-zinc-400">CMS Pages</div>
                   <div className="text-2xl font-bold mt-1">{props.pages.length}</div>
                   <div className="text-[11px] font-mono text-zinc-400 mt-1">
                     {props.pages.filter((p) => p.status === 'PUBLISHED').length} Live
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                <div className="rounded-xl border border-line/10 bg-ink-900 p-4">
                   <div className="text-[11px] font-mono uppercase text-zinc-400">Media Assets</div>
                   <div className="text-2xl font-bold mt-1">{mediaItems.length}</div>
                   <div className="text-[11px] font-mono text-zinc-400 mt-1">
                     {formatBytes(mediaItems.reduce((sum, m) => sum + m.sizeBytes, 0))}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-4">
+                <div className="rounded-xl border border-line/10 bg-ink-900 p-4">
                   <div className="text-[11px] font-mono uppercase text-zinc-400">Inquiries</div>
                   <div className="text-2xl font-bold mt-1">{props.consultations.length}</div>
-                  <div className="text-[11px] font-mono text-[#D85A78] mt-1">
+                  <div className="text-[11px] font-mono text-crimson-400 mt-1">
                     {props.consultations.filter((c) => c.status === 'NEW').length} Unread
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5">
+              <div className="rounded-xl border border-line/10 bg-ink-900 p-5">
                 <h2 className="text-sm font-semibold mb-4">Runtime Infrastructure</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
-                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
+                  <div className="rounded-lg border border-line/10 bg-ink-850 p-3">
                     <div className="text-zinc-500">DATABASE ENGINE</div>
-                    <div className="text-white mt-1">
+                    <div className="text-bone-pure mt-1">
                       SQLite ({props.systemHealth.journalMode.toUpperCase()})
                     </div>
                   </div>
-                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
+                  <div className="rounded-lg border border-line/10 bg-ink-850 p-3">
                     <div className="text-zinc-500">CACHE LAYER</div>
-                    <div className="text-white mt-1">
+                    <div className="text-bone-pure mt-1">
                       In-memory cache
                     </div>
                   </div>
-                  <div className="rounded-lg border border-white/10 bg-[#111111] p-3">
-                    <div className="text-zinc-500">THEME ACCENT</div>
+                  <div className="rounded-lg border border-line/10 bg-ink-850 p-3">
+                    <label htmlFor="theme-accent" className="text-zinc-500">THEME ACCENT</label>
                     <div className="mt-1 flex items-center gap-2">
-                      <span className="inline-block w-3 h-3 rounded-full bg-[#B3264A]" />
-                      <span>Cherry (#B3264A)</span>
+                      <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-full bg-cherry" />
+                      <select
+                        id="theme-accent"
+                        value={accent}
+                        disabled={isPending}
+                        onChange={(e) => changeAccent(e.target.value)}
+                        className="w-full cursor-pointer rounded-md border border-line/10 bg-ink-900 px-2 py-1 text-bone focus:border-cherry focus:outline-none"
+                      >
+                        {ACCENT_THEMES.map((theme) => (
+                          <option key={theme.id} value={theme.id}>
+                            {theme.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      {ACCENT_THEMES.map((theme) => (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          title={theme.label}
+                          aria-label={theme.label}
+                          aria-pressed={accent === theme.id}
+                          disabled={isPending}
+                          onClick={() => changeAccent(theme.id)}
+                          style={{ backgroundColor: theme.color }}
+                          className={`h-5 w-5 cursor-pointer rounded-full transition-transform hover:scale-110 ${
+                            accent === theme.id ? 'ring-2 ring-line ring-offset-2 ring-offset-ink-850' : ''
+                          }`}
+                        />
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -653,13 +700,13 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
           )}
 
           {activeTab === 'contact' && (
-            <form onSubmit={saveSettings} className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6">
-              <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+            <form onSubmit={saveSettings} className="space-y-6 rounded-xl border border-line/10 bg-ink-900 p-6">
+              <div className="flex items-center justify-between gap-4 border-b border-line/10 pb-4">
                 <div>
                   <h2 className="text-base font-semibold">Contact</h2>
                   <p className="text-xs text-zinc-400">Contact details and the /contact page. Empty fields are hidden.</p>
                 </div>
-                <button type="submit" disabled={isPending} className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer">
+                <button type="submit" disabled={isPending} className="inline-flex items-center gap-2 rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer">
                   <Save className="w-3.5 h-3.5" />
                   <span>{isPending ? 'Saving...' : 'Save'}</span>
                 </button>
@@ -678,7 +725,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   </div>
                 ))}
               </div>
-              <div className="space-y-4 border-t border-white/10 pt-4">
+              <div className="space-y-4 border-t border-line/10 pt-4">
                 {CONTACT_TEXTS.map(([key, label]) => (
                   <div key={key}>
                     <label className={labelClass} htmlFor={`contact-page-${key}`}>{label}</label>
@@ -714,9 +761,9 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
           {activeTab === 'settings' && (
             <form
               onSubmit={saveSettings}
-              className="space-y-6 rounded-xl border border-white/10 bg-[#0A0A0A] p-6"
+              className="space-y-6 rounded-xl border border-line/10 bg-ink-900 p-6"
             >
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center justify-between border-b border-line/10 pb-4">
                 <div>
                   <h2 className="text-base font-semibold">Homepage &amp; Global Site Settings</h2>
                   <p className="text-xs text-zinc-400">
@@ -726,7 +773,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono font-medium text-white cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{isPending ? 'Saving...' : 'Save Settings'}</span>
@@ -858,7 +905,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </div>
               </div>
 
-              <fieldset className="space-y-4 rounded-lg border border-white/10 p-4">
+              <fieldset className="space-y-4 rounded-lg border border-line/10 p-4">
                 <legend className="px-2 text-sm font-semibold">Footer</legend>
                 <p className="text-xs text-zinc-400">
                   Leave a field empty to hide it. Use {'{year}'} in the copyright line for the current year.
@@ -907,7 +954,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               </div>
 
               {/* Network Channels (Footer Social & Direct Contact Links) */}
-              <div className="border-t border-white/10 pt-5 space-y-3">
+              <div className="border-t border-line/10 pt-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300">
@@ -934,7 +981,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                         },
                       ]);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#B3264A]/50 bg-[#B3264A]/15 hover:bg-[#B3264A]/30 px-3 py-1.5 text-xs font-mono text-[#F8E9ED] cursor-pointer disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-cherry/50 bg-cherry/15 hover:bg-cherry/30 px-3 py-1.5 text-xs font-mono text-crimson-300 cursor-pointer disabled:opacity-40"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Channel</span>
@@ -942,7 +989,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </div>
 
                 {socials.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-white/10 bg-[#111111]/60 p-4 text-xs font-mono text-zinc-500">
+                  <div className="rounded-lg border border-dashed border-line/10 bg-ink-850/60 p-4 text-xs font-mono text-zinc-500">
                     No Network Channels configured yet. Click &ldquo;Add Channel&rdquo; to add GitHub, Telegram, Email, Phone, or other channels.
                   </div>
                 ) : (
@@ -954,11 +1001,11 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       return (
                         <div
                           key={`${item.iconKey}-${idx}`}
-                          className="rounded-lg border border-white/10 bg-[#111111] p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center"
+                          className="rounded-lg border border-line/10 bg-ink-850 p-3 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center"
                         >
                           <div className="md:col-span-3 flex items-center gap-2">
                             <span
-                              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#050505]"
+                              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line/10 bg-ink-950"
                               style={{ color: currentOpt.brandColor }}
                             >
                               <SocialChannelIcon
@@ -1042,7 +1089,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                                 [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
                                 setSocials(next);
                               }}
-                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:border-white/25 disabled:opacity-30 cursor-pointer"
+                              className="p-2 rounded-lg border border-line/10 text-zinc-400 hover:text-bone-pure hover:border-line/25 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
                             </button>
@@ -1057,7 +1104,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                                 [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
                                 setSocials(next);
                               }}
-                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-white hover:border-white/25 disabled:opacity-30 cursor-pointer"
+                              className="p-2 rounded-lg border border-line/10 text-zinc-400 hover:text-bone-pure hover:border-line/25 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
                             </button>
@@ -1068,7 +1115,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                               onClick={() => {
                                 setSocials(socials.filter((_, i) => i !== idx));
                               }}
-                              className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-red-400 hover:border-red-500/40 cursor-pointer"
+                              className="p-2 rounded-lg border border-line/10 text-zinc-400 hover:text-red-400 hover:border-red-500/40 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1081,7 +1128,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
               </div>
 
               {/* Homepage Sections Visibility & Order */}
-              <div className="border-t border-white/10 pt-5">
+              <div className="border-t border-line/10 pt-5">
                 <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-300 mb-3">
                   Homepage Section Visibility &amp; Ordering
                 </h3>
@@ -1089,7 +1136,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   {sectionConfig.map((sec, idx) => (
                     <div
                       key={sec.key}
-                      className="flex items-center justify-between rounded-lg border border-white/10 bg-[#111111] px-3 py-2"
+                      className="flex items-center justify-between rounded-lg border border-line/10 bg-ink-850 px-3 py-2"
                     >
                       <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer">
                         <input
@@ -1100,7 +1147,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                             next[idx] = { ...sec, visible: e.target.checked };
                             setSectionConfig(next);
                           }}
-                          className="accent-[#B3264A]"
+                          className="accent-cherry"
                         />
                         <span>{sec.label}</span>
                       </label>
@@ -1112,7 +1159,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                           next[idx] = { ...sec, order: Number(e.target.value) || 0 };
                           setSectionConfig(next);
                         }}
-                        className="w-14 rounded border border-white/10 bg-[#050505] px-2 py-1 text-center font-mono text-xs text-zinc-300"
+                        className="w-14 rounded border border-line/10 bg-ink-950 px-2 py-1 text-center font-mono text-xs text-zinc-300"
                       />
                     </div>
                   ))}
@@ -1134,7 +1181,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => setEditingProject(emptyProject)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-cherry hover:bg-cherry-dark px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New Project</span>
@@ -1154,16 +1201,16 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       if (res.ok) setEditingProject(null);
                     });
                   }}
-                  className="rounded-xl border border-[#B3264A]/40 bg-[#0A0A0A] p-5 space-y-4"
+                  className="rounded-xl border border-cherry/40 bg-ink-900 p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <span className="font-mono text-xs uppercase text-[#D85A78]">
+                  <div className="flex items-center justify-between border-b border-line/10 pb-3">
+                    <span className="font-mono text-xs uppercase text-crimson-400">
                       {editingProject.id ? 'Edit Project' : 'Create Project'}
                     </span>
                     <button
                       type="button"
                       onClick={() => setEditingProject(null)}
-                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                      className="text-xs font-mono text-zinc-400 hover:text-bone-pure cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1335,14 +1382,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                         onChange={(e) =>
                           setEditingProject({ ...editingProject, featured: e.target.checked })
                         }
-                        className="accent-[#B3264A]"
+                        className="accent-cherry"
                       />
                       <span>Featured on Homepage</span>
                     </label>
                     <button
                       type="submit"
                       disabled={isPending}
-                      className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                      className="rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer"
                     >
                       {isPending ? 'Saving...' : 'Save Project'}
                     </button>
@@ -1350,7 +1397,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </form>
               )}
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+              <div className="rounded-xl border border-line/10 bg-ink-900 divide-y divide-line/5">
                 {props.projects.map((p) => (
                   <div
                     key={p.id}
@@ -1358,12 +1405,12 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-white text-sm">{p.title}</span>
-                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-300">
+                        <span className="font-medium text-bone-pure text-sm">{p.title}</span>
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-line/5 border border-line/10 text-zinc-300">
                           {p.status}
                         </span>
                         {p.featured && (
-                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78]">
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-cherry/20 text-crimson-400">
                             FEATURED
                           </span>
                         )}
@@ -1374,7 +1421,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       <button
                         type="button"
                         onClick={() => setEditingProject(p)}
-                        className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-line/10 hover:border-cherry/60 text-xs font-mono text-zinc-300 cursor-pointer"
                       >
                         Edit
                       </button>
@@ -1385,7 +1432,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                             notify(await deleteProjectAction(p.id));
                           })
                         }
-                        className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                        className="p-1.5 rounded-lg border border-line/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
                         aria-label={`Delete ${p.title}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1417,7 +1464,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     }
                   });
                 }}
-                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 space-y-4"
+                className="rounded-xl border border-line/10 bg-ink-900 p-5 space-y-4"
               >
                 <div className="flex items-center justify-between">
                   <div>
@@ -1440,7 +1487,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                           visible: true,
                         })
                       }
-                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                      className="text-xs font-mono text-zinc-400 hover:text-bone-pure cursor-pointer"
                     >
                       Cancel Edit
                     </button>
@@ -1478,7 +1525,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   <div>
                     <label className={labelClass}>Official Brand Logo</label>
                     <div className="flex items-center gap-2">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#111111]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line/10 bg-ink-850">
                         <TechLogo iconKey={stackForm.iconKey} name={stackForm.name || stackForm.iconKey} size={16} />
                       </span>
                       <select
@@ -1511,14 +1558,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       type="checkbox"
                       checked={stackForm.visible}
                       onChange={(e) => setStackForm({ ...stackForm, visible: e.target.checked })}
-                      className="accent-[#B3264A]"
+                      className="accent-cherry"
                     />
                     <span>Visible on homepage</span>
                   </label>
                   <button
                     type="submit"
                     disabled={isPending}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{stackForm.id ? 'Update Technology' : 'Add Technology'}</span>
@@ -1526,20 +1573,20 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </div>
               </form>
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+              <div className="rounded-xl border border-line/10 bg-ink-900 divide-y divide-line/5">
                 {props.stackItems.map((item) => (
                   <div key={item.id} className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 font-mono text-xs">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-[#111111]">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full border border-line/10 bg-ink-850">
                         <TechLogo iconKey={item.iconKey} name={item.name} size={14} />
                       </span>
-                      <span className="text-white font-semibold">{item.name}</span>
-                      <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                      <span className="text-bone-pure font-semibold">{item.name}</span>
+                      <span className="px-2 py-0.5 rounded bg-cherry/20 text-crimson-400 text-[10px]">
                         {item.category}
                       </span>
                       <span className="text-zinc-500">#{item.order}</span>
                       {!item.visible && (
-                        <span className="px-1.5 py-0.5 rounded bg-white/5 text-zinc-500 text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded bg-line/5 text-zinc-500 text-[10px]">
                           HIDDEN
                         </span>
                       )}
@@ -1557,7 +1604,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                             visible: item.visible,
                           })
                         }
-                        className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-line/10 hover:border-cherry/60 text-xs font-mono text-zinc-300 cursor-pointer"
                       >
                         Edit
                       </button>
@@ -1568,7 +1615,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                             notify(await deleteStackItemAction(item.id));
                           })
                         }
-                        className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                        className="p-1.5 rounded-lg border border-line/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
                         aria-label={`Delete ${item.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1593,7 +1640,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => setEditingPage(emptyPage)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-cherry hover:bg-cherry-dark px-3.5 py-2 text-xs font-mono text-white cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New Page</span>
@@ -1613,16 +1660,16 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       if (res.ok) setEditingPage(null);
                     });
                   }}
-                  className="rounded-xl border border-[#B3264A]/40 bg-[#0A0A0A] p-5 space-y-4"
+                  className="rounded-xl border border-cherry/40 bg-ink-900 p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <span className="font-mono text-xs uppercase text-[#D85A78]">
+                  <div className="flex items-center justify-between border-b border-line/10 pb-3">
+                    <span className="font-mono text-xs uppercase text-crimson-400">
                       {editingPage.id ? 'Edit Page' : 'Create Page'}
                     </span>
                     <button
                       type="button"
                       onClick={() => setEditingPage(null)}
-                      className="text-xs font-mono text-zinc-400 hover:text-white cursor-pointer"
+                      className="text-xs font-mono text-zinc-400 hover:text-bone-pure cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1720,7 +1767,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     <button
                       type="submit"
                       disabled={isPending}
-                      className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                      className="rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer"
                     >
                       {isPending ? 'Saving...' : 'Save Page'}
                     </button>
@@ -1728,7 +1775,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </form>
               )}
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+              <div className="rounded-xl border border-line/10 bg-ink-900 divide-y divide-line/5">
                 {props.pages.length === 0 ? (
                   <div className="p-6 text-xs font-mono text-zinc-500 text-center">
                     No CMS pages created yet. Click &quot;New Page&quot; to publish a page.
@@ -1741,9 +1788,9 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     >
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-white text-sm">{pg.title}</span>
-                          <span className="font-mono text-[11px] text-[#D85A78]">/{pg.slug}</span>
-                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-zinc-300">
+                          <span className="font-medium text-bone-pure text-sm">{pg.title}</span>
+                          <span className="font-mono text-[11px] text-crimson-400">/{pg.slug}</span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-line/5 border border-line/10 text-zinc-300">
                             {pg.status}
                           </span>
                         </div>
@@ -1753,7 +1800,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                         {pg.status === 'PUBLISHED' && (
                           <Link
                             href={`/${pg.slug}`}
-                            className="px-2.5 py-1.5 rounded-lg border border-white/10 text-xs font-mono text-zinc-300 hover:border-white/30"
+                            className="px-2.5 py-1.5 rounded-lg border border-line/10 text-xs font-mono text-zinc-300 hover:border-line/30"
                           >
                             View
                           </Link>
@@ -1761,7 +1808,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                         <button
                           type="button"
                           onClick={() => setEditingPage(pg)}
-                          className="px-3 py-1.5 rounded-lg border border-white/10 hover:border-[#B3264A]/60 text-xs font-mono text-zinc-300 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg border border-line/10 hover:border-cherry/60 text-xs font-mono text-zinc-300 cursor-pointer"
                         >
                           Edit
                         </button>
@@ -1772,7 +1819,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                               notify(await deletePageAction(pg.id));
                             })
                           }
-                          className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                          className="p-1.5 rounded-lg border border-line/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
                           aria-label={`Delete ${pg.title}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1806,7 +1853,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     }
                   });
                 }}
-                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 space-y-4"
+                className="rounded-xl border border-line/10 bg-ink-900 p-5 space-y-4"
               >
                 <h2 className="text-sm font-semibold">Add Header or Footer Link</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -1859,14 +1906,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       type="checkbox"
                       checked={navForm.isExternal}
                       onChange={(e) => setNavForm({ ...navForm, isExternal: e.target.checked })}
-                      className="accent-[#B3264A]"
+                      className="accent-cherry"
                     />
                     <span>Open in new tab (external)</span>
                   </label>
                   <button
                     type="submit"
                     disabled={isPending}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Save Link</span>
@@ -1874,14 +1921,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                 </div>
               </form>
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] divide-y divide-white/5">
+              <div className="rounded-xl border border-line/10 bg-ink-900 divide-y divide-line/5">
                 {props.navItems.map((item) => (
                   <div key={item.id} className="p-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 font-mono text-xs">
-                      <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-cherry/20 text-crimson-400 text-[10px]">
                         {item.location}
                       </span>
-                      <span className="text-white font-semibold">{item.label}</span>
+                      <span className="text-bone-pure font-semibold">{item.label}</span>
                       <span className="text-zinc-500">{item.href}</span>
                       <span className="text-zinc-600">#{item.order}</span>
                     </div>
@@ -1892,7 +1939,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                           notify(await deleteNavigationItemAction(item.id));
                         })
                       }
-                      className="p-1.5 rounded-lg border border-white/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
+                      className="p-1.5 rounded-lg border border-line/10 hover:border-red-500/50 text-zinc-400 hover:text-red-400 cursor-pointer"
                       aria-label={`Delete ${item.label}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1906,14 +1953,14 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
           {/* TAB 6: MEDIA LIBRARY */}
           {activeTab === 'media' && (
             <div className="space-y-5">
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="rounded-xl border border-line/10 bg-ink-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-base font-semibold">Media Library &amp; Storage</h2>
                   <p className="text-xs text-zinc-400">
                     Magic-byte verified uploads stored under persistent <code>STORAGE_ROOT</code> with CDN-ready URLs.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-2 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer shrink-0">
+                <label className="inline-flex items-center gap-2 rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer shrink-0">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploading ? 'Uploading...' : 'Upload Media'}</span>
                   <input
@@ -1949,8 +1996,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     }}
                     className={`px-3 py-2 rounded-lg text-xs font-mono border cursor-pointer ${
                       mediaCategory === cat
-                        ? 'border-[#B3264A] bg-[#B3264A]/20 text-white'
-                        : 'border-white/10 bg-[#0A0A0A] text-zinc-400 hover:text-white'
+                        ? 'border-cherry bg-cherry/20 text-bone-pure'
+                        : 'border-line/10 bg-ink-900 text-zinc-400 hover:text-bone-pure'
                     }`}
                   >
                     {cat}
@@ -1960,16 +2007,16 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {mediaItems.length === 0 ? (
-                  <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-white/10 bg-[#0A0A0A] p-8 text-center text-xs font-mono text-zinc-500">
+                  <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-line/10 bg-ink-900 p-8 text-center text-xs font-mono text-zinc-500">
                     No media assets found. Upload an image, MP4/WebM video, or PDF document.
                   </div>
                 ) : (
                   mediaItems.map((asset) => (
                     <div
                       key={asset.id}
-                      className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden flex flex-col"
+                      className="rounded-xl border border-line/10 bg-ink-900 overflow-hidden flex flex-col"
                     >
-                      <div className="h-36 bg-[#111111] flex items-center justify-center overflow-hidden relative">
+                      <div className="h-36 bg-ink-850 flex items-center justify-center overflow-hidden relative">
                         {asset.category === 'IMAGE' ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -1986,7 +2033,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                           />
                         ) : (
                           <div className="flex flex-col items-center gap-2 text-zinc-400">
-                            <FileIcon className="w-8 h-8 text-[#D85A78]" />
+                            <FileIcon className="w-8 h-8 text-crimson-400" />
                             <span className="font-mono text-[10px]">{asset.mime}</span>
                           </div>
                         )}
@@ -1996,25 +2043,25 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                           </span>
                         )}
                         {asset.category === 'VIDEO' && (
-                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 border border-white/10 font-mono text-[9px] text-zinc-200 flex items-center gap-1">
-                            <Film className="w-3 h-3 text-[#D85A78]" /> RANGE
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 border border-line/10 font-mono text-[9px] text-zinc-200 flex items-center gap-1">
+                            <Film className="w-3 h-3 text-crimson-400" /> RANGE
                           </span>
                         )}
                       </div>
                       <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
                         <div>
-                          <div className="text-xs font-medium text-white truncate">
+                          <div className="text-xs font-medium text-bone-pure truncate">
                             {asset.originalName}
                           </div>
                           <div className="font-mono text-[10px] text-zinc-500 truncate mt-0.5">
                             {asset.key} · {formatBytes(asset.sizeBytes)}
                           </div>
                         </div>
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-line/5">
                           <button
                             type="button"
                             onClick={() => void copyMediaUrl(asset.key)}
-                            className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-300 hover:text-[#D85A78] cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-300 hover:text-crimson-400 cursor-pointer"
                           >
                             {copiedKey === asset.key ? (
                               <>
@@ -2045,11 +2092,11 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
 
           {/* TAB 7: CONSULTATION INBOX */}
           {activeTab === 'inquiries' && (
-            <div className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden">
-              <div className="p-4 border-b border-white/10">
+            <div className="rounded-xl border border-line/10 bg-ink-900 overflow-hidden">
+              <div className="p-4 border-b border-line/10">
                 <h2 className="text-base font-semibold">Consultation Inquiries</h2>
               </div>
-              <div className="divide-y divide-white/5">
+              <div className="divide-y divide-line/5">
                 {props.consultations.length === 0 ? (
                   <div className="p-8 text-center text-xs font-mono text-zinc-500">
                     No consultation inquiries recorded yet.
@@ -2059,8 +2106,8 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     <div key={req.id} className="p-4 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 font-mono text-xs">
-                          <span className="font-bold text-[#D85A78]">{req.code}</span>
-                          <span className="text-white">{req.name}</span>
+                          <span className="font-bold text-crimson-400">{req.code}</span>
+                          <span className="text-bone-pure">{req.name}</span>
                           <span className="text-zinc-500">({req.email})</span>
                         </div>
                         <select
@@ -2075,7 +2122,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                               );
                             })
                           }
-                          className="rounded-lg border border-white/10 bg-[#111111] px-2.5 py-1 font-mono text-xs text-zinc-200 focus:border-[#B3264A] focus:outline-none"
+                          className="rounded-lg border border-line/10 bg-ink-850 px-2.5 py-1 font-mono text-xs text-zinc-200 focus:border-cherry focus:outline-none"
                         >
                           <option value="NEW">NEW</option>
                           <option value="READ">READ</option>
@@ -2117,9 +2164,9 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                     }
                   });
                 }}
-                className="rounded-xl border border-white/10 bg-[#0A0A0A] p-6 space-y-4"
+                className="rounded-xl border border-line/10 bg-ink-900 p-6 space-y-4"
               >
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center justify-between border-b border-line/10 pb-3">
                   <div>
                     <h2 className="text-base font-semibold">Admin Account &amp; Password Rotation</h2>
                     <p className="text-xs text-zinc-400">
@@ -2186,22 +2233,22 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                   <button
                     type="submit"
                     disabled={isPending}
-                    className="rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] px-4 py-2 text-xs font-mono text-white cursor-pointer"
+                    className="rounded-lg bg-cherry hover:bg-cherry-dark px-4 py-2 text-xs font-mono text-white cursor-pointer"
                   >
                     {isPending ? 'Updating...' : 'Update Credentials'}
                   </button>
                 </div>
               </form>
 
-              <div className="rounded-xl border border-white/10 bg-[#0A0A0A] overflow-hidden">
-                <div className="p-4 border-b border-white/10">
+              <div className="rounded-xl border border-line/10 bg-ink-900 overflow-hidden">
+                <div className="p-4 border-b border-line/10">
                   <h3 className="text-sm font-semibold">Recent Security &amp; CMS Audit Trail</h3>
                 </div>
-                <div className="divide-y divide-white/5 font-mono text-xs">
+                <div className="divide-y divide-line/5 font-mono text-xs">
                   {props.auditEvents.map((ev) => (
                     <div key={ev.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <span className="px-2 py-0.5 rounded bg-[#B3264A]/20 text-[#D85A78] text-[10px]">
+                        <span className="px-2 py-0.5 rounded bg-cherry/20 text-crimson-400 text-[10px]">
                           {ev.action}
                         </span>
                         <span className="text-zinc-300">{ev.entity}</span>

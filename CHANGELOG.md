@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-25
+
+### Added
+- Six accent colours, chosen in the admin Overview and applied across the whole site and admin panel.
+- Dark/light switch for visitors; dark stays the default.
+- Behind the Cloudflare proxy, nginx now passes the real visitor address to the app (login limits per visitor); README explains the setup.
+
+## [0.9.0] - 2026-12-25
+
+### Changed
+- Node.js 24 LTS, Next.js 16, Prisma 7 (better-sqlite3 adapter), TypeScript 6 and newest compatible minor versions.
+- GitHub Actions on their current majors; gitleaks 8.30.1.
+
+### Notes
+- Existing databases keep working: dates stay in the same format.
+- Held back: Prisma 8, TypeScript 7, ESLint 10 (not yet supported by the toolchain) and lucide-react 1.x (drops brand icons).
+
+## [0.8.1] - 2026-12-25
+
+### Changed
+- Smaller runtime pack: npm, Node headers and unused packages are no longer shipped.
+- One database module; monthly grouped Dependabot updates.
+
+### Removed
+- Issue and pull request templates, CODEOWNERS, the version bump script and dead exports.
+
 ## [0.8.0] — 2026-12-25
 
 ### Added

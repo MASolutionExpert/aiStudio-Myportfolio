@@ -55,7 +55,16 @@ export default async function RootLayout({
   ]);
 
   return (
-    <html lang="en" className="scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
+    <html lang="en" data-accent={settings.themeAccent} className="scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        {/* Runs before the first paint, so a visitor who chose light never sees a dark flash. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(!location.pathname.startsWith('/admin')&&localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}",
+          }}
+        />
+      </head>
       <body className="bg-ink-900 text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
         <SkipLink />
             <PublicChrome>
