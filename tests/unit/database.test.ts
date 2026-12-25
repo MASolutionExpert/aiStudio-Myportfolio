@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { db, checkDatabaseHealth, withTransaction } from '@/src/lib/db';
+import { db, checkDatabaseHealth, withTransaction } from '@/src/core/db';
 
 describe('SQLite + Prisma ORM Integration', () => {
   it('connects to SQLite in WAL mode via checkDatabaseHealth()', async () => {

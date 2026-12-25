@@ -1,4 +1,4 @@
-import { prisma, ensureSqlitePragmas } from '../src/lib/db';
+import { prisma, ensureSqlitePragmas } from '../src/core/db';
 import { ensureBootstrapAdmin } from '../src/core/auth';
 import { DEFAULT_SITE_SETTINGS, DEFAULT_SECTION_CONFIG } from '../src/modules/settings/repository';
 import { DEFAULT_PROJECTS } from '../src/modules/projects/repository';
