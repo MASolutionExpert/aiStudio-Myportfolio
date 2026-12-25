@@ -33,7 +33,7 @@ export function PhilosophyFilmSection({
         <div
           data-cursor="view"
           data-cursor-label="PLAY"
-          className="relative h-[340px] sm:h-[520px] w-full max-w-4xl rounded-3xl border border-hairline overflow-hidden bg-ink-950 shadow-[0_0_80px_rgba(179,38,74,0.15)] group"
+          className="theme-dark relative h-[340px] sm:h-[520px] w-full max-w-4xl rounded-3xl border border-hairline overflow-hidden bg-ink-950 shadow-[0_0_80px_color-mix(in_srgb,var(--accent)_15%,transparent)] group"
         >
           {!isPlaying ? (
             <div
@@ -51,8 +51,8 @@ export function PhilosophyFilmSection({
 
               {/* Pulsing Play Button */}
               <div className="absolute inset-0 flex items-center justify-center">
-                <div className="flex h-20 w-20 items-center justify-center rounded-full border border-crimson-500/60 bg-crimson-600/90 text-white shadow-[0_0_40px_rgba(179,38,74,0.6)] transition-all duration-300 group-hover:scale-110 group-hover:bg-crimson-500">
-                  <Play className="h-8 w-8 ml-1 fill-white" />
+                <div className="flex h-20 w-20 items-center justify-center rounded-full border border-crimson-500/60 bg-crimson-600/90 text-white shadow-[0_0_40px_color-mix(in_srgb,var(--accent)_60%,transparent)] transition-all duration-300 group-hover:scale-110 group-hover:bg-crimson-500">
+                  <Play className="h-8 w-8 ml-1 fill-bone-pure" />
                 </div>
               </div>
 

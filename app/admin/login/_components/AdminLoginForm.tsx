@@ -94,11 +94,11 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
   return (
     <>
       {isFirstRunSetup && (
-        <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs text-zinc-300 leading-relaxed">
-          <Sparkles className="w-4 h-4 text-[#D85A78] shrink-0 mt-0.5" />
+        <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-line/10 bg-line/[0.03] p-3 text-xs text-zinc-300 leading-relaxed">
+          <Sparkles className="w-4 h-4 text-crimson-400 shrink-0 mt-0.5" />
           <span>
             No administrator account exists yet and{' '}
-            <code className="font-mono text-[#F8E9ED]">ADMIN_BOOTSTRAP_PASSWORD</code> is not
+            <code className="font-mono text-crimson-300">ADMIN_BOOTSTRAP_PASSWORD</code> is not
             configured. Create your initial administrator password below (this setup locks
             permanently once claimed).
           </span>
@@ -108,9 +108,9 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
       {errorMessage && (
         <div
           role="alert"
-          className="mb-5 flex items-start gap-2.5 rounded-lg border border-[#B3264A]/50 bg-[#290913]/80 p-3 text-xs text-[#F8E9ED]"
+          className="mb-5 flex items-start gap-2.5 rounded-lg border border-cherry/50 bg-crimson-950/80 p-3 text-xs text-crimson-300"
         >
-          <AlertTriangle className="w-4 h-4 text-[#D85A78] shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-crimson-400 shrink-0 mt-0.5" />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -135,7 +135,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
               />
             </div>
           </div>
@@ -160,7 +160,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                   maxLength={60}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                  className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
                 />
               </div>
             </div>
@@ -182,7 +182,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                  className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
                 />
               </div>
             </div>
@@ -208,7 +208,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                 placeholder="At least 12 characters"
                 value={setupPassword}
                 onChange={(e) => setSetupPassword(e.target.value)}
-                className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
               />
             </div>
           </div>
@@ -233,7 +233,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                 placeholder="Repeat password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
               />
             </div>
           </div>
@@ -241,7 +241,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
           <button
             type="submit"
             disabled={submitting}
-            className="w-full mt-2 py-2.5 px-4 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] disabled:opacity-60 text-white font-mono text-xs font-medium uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_25px_rgba(179,38,74,0.3)]"
+            className="w-full mt-2 py-2.5 px-4 rounded-lg bg-cherry hover:bg-cherry-dark disabled:opacity-60 text-white font-mono text-xs font-medium uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_25px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
           >
             {submitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -271,7 +271,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                 placeholder="admin"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
               />
             </div>
           </div>
@@ -294,7 +294,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
                 placeholder="••••••••••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#111111] border border-white/10 rounded-lg pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-[#B3264A] transition-colors font-mono"
+                className="w-full bg-ink-850 border border-line/10 rounded-lg pl-9 pr-3 py-2 text-sm text-bone-pure placeholder-zinc-600 focus:outline-none focus:border-cherry transition-colors font-mono"
               />
             </div>
           </div>
@@ -302,7 +302,7 @@ export function AdminLoginForm({ isFirstRunSetup, initialError }: AdminLoginForm
           <button
             type="submit"
             disabled={submitting}
-            className="w-full mt-2 py-2.5 px-4 rounded-lg bg-[#B3264A] hover:bg-[#8F1D3A] disabled:opacity-60 text-white font-mono text-xs font-medium uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_25px_rgba(179,38,74,0.3)]"
+            className="w-full mt-2 py-2.5 px-4 rounded-lg bg-cherry hover:bg-cherry-dark disabled:opacity-60 text-white font-mono text-xs font-medium uppercase tracking-wider transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_25px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
           >
             {submitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />

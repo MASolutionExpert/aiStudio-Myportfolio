@@ -24,7 +24,7 @@ export function ExperienceTimelineSection({
               <div className="flex flex-col gap-4">
                 <SectionLabel text="EXPERIENCE" color="crimson" />
                 <h2 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-bone leading-[1.08]">
-                  Professional <span className="text-white">Milestones</span> &amp; Impact
+                  Professional <span className="text-bone-pure">Milestones</span> &amp; Impact
                 </h2>
                 {faNote && (
                   <div dir="rtl" className="font-persian text-sm text-muted leading-relaxed bidi-isolate">

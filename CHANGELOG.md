@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-25
+
+### Added
+- Six accent colours, chosen in the admin Overview and applied across the whole site and admin panel.
+- Dark/light switch for visitors; dark stays the default.
+
 ## [0.9.0] - 2026-12-25
 
 ### Changed

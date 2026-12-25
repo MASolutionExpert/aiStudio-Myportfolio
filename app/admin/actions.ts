@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { contactSchema } from '@/src/modules/settings/contact';
+import { ACCENT_THEMES } from '@/src/modules/settings/themes';
 import { footerSchema } from '@/src/modules/settings/footer';
 import {
   ADMIN_SESSION_COOKIE,
@@ -265,6 +266,32 @@ const projectSchema = z.object({
   order: z.coerce.number().int().default(0),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).default('PUBLISHED'),
 });
+
+export async function updateThemeAccentAction(accent: string): Promise<ActionResult> {
+  const { session, ipHash } = await assertAdminMutation();
+  if (!ACCENT_THEMES.some((theme) => theme.id === accent)) {
+    return { ok: false, error: 'Unknown accent colour.' };
+  }
+
+  await db.siteSettings.upsert({
+    where: { id: 'default' },
+    create: { id: 'default', themeAccent: accent },
+    update: { themeAccent: accent },
+  });
+  await logAuditEvent({
+    actorId: session.adminId,
+    actorLabel: `Admin:${session.username}`,
+    action: 'SITE_SETTINGS_UPDATED',
+    entity: 'SiteSettings',
+    entityId: 'default',
+    after: { themeAccent: accent },
+    ip: ipHash,
+  });
+
+  await cacheService.invalidateNamespace('settings');
+  revalidatePath('/', 'layout');
+  return { ok: true, message: 'Accent colour saved.' };
+}
 
 export async function upsertProjectAction(raw: unknown): Promise<ActionResult> {
   const { session, ipHash } = await assertAdminMutation();

@@ -1,3 +1,4 @@
+import type { AccentId } from './themes';
 import type { ContactContent } from './contact';
 import type { FooterContent } from './footer';
 export interface SocialLink {
@@ -68,4 +69,5 @@ export interface SiteSettingsDTO {
   footerNote: string;
   footer: FooterContent;
   contactPage: ContactContent;
+  themeAccent: AccentId;
 }

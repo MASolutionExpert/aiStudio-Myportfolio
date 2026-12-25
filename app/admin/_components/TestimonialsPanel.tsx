@@ -31,7 +31,7 @@ export function TestimonialsPanel({ items, inputClass, labelClass, notify }: Pro
   const [editing, setEditing] = useState<TestimonialRow | null>(null);
   const [isPending, startTransition] = useTransition();
   const button =
-    'rounded-lg border border-white/10 px-3 py-1.5 text-xs font-mono text-zinc-300 hover:border-[#B3264A]/60 cursor-pointer disabled:opacity-50';
+    'rounded-lg border border-line/10 px-3 py-1.5 text-xs font-mono text-zinc-300 hover:border-cherry/60 cursor-pointer disabled:opacity-50';
 
   const run = (action: () => Promise<ActionResult>) =>
     startTransition(async () => {
@@ -43,8 +43,8 @@ export function TestimonialsPanel({ items, inputClass, labelClass, notify }: Pro
   const set = (patch: Partial<TestimonialRow>) => setEditing((row) => row && { ...row, ...patch });
 
   return (
-    <div className="space-y-4 rounded-xl border border-white/10 bg-[#0A0A0A] p-6">
-      <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
+    <div className="space-y-4 rounded-xl border border-line/10 bg-ink-900 p-6">
+      <div className="flex items-center justify-between gap-4 border-b border-line/10 pb-4">
         <h2 className="text-base font-semibold">Testimonials</h2>
         <button
           type="button"
@@ -59,7 +59,7 @@ export function TestimonialsPanel({ items, inputClass, labelClass, notify }: Pro
 
       {editing && (
         <form
-          className="space-y-4 rounded-lg border border-[#B3264A]/40 p-4"
+          className="space-y-4 rounded-lg border border-cherry/40 p-4"
           onSubmit={(e) => {
             e.preventDefault();
             run(() => upsertTestimonialAction(editing));
@@ -95,14 +95,14 @@ export function TestimonialsPanel({ items, inputClass, labelClass, notify }: Pro
             </div>
           ))}
           <div className="flex gap-2">
-            <button type="submit" disabled={isPending} className={`${button} bg-[#B3264A]/30`}>Save</button>
+            <button type="submit" disabled={isPending} className={`${button} bg-cherry/30`}>Save</button>
             <button type="button" className={button} onClick={() => setEditing(null)}>Cancel</button>
           </div>
         </form>
       )}
 
       {items.map((item) => (
-        <div key={item.id} className="flex items-start justify-between gap-4 rounded-lg border border-white/10 p-4">
+        <div key={item.id} className="flex items-start justify-between gap-4 rounded-lg border border-line/10 p-4">
           <div className="min-w-0">
             <p className="text-sm font-semibold">{item.name}</p>
             <p className="truncate text-xs text-zinc-400">{item.quote}</p>
