@@ -13,7 +13,7 @@ import {
   updateAdminCredentials,
 } from '@/src/core/auth';
 import { resolveSessionCookieOptions } from '@/src/core/auth/cookie-options';
-import { db } from '@/src/lib/db';
+import { db } from '@/src/core/db';
 import { logAuditEvent } from '@/src/core/audit';
 import { cacheService } from '@/src/core/cache';
 import {
