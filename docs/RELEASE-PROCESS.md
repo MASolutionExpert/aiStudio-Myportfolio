@@ -52,7 +52,7 @@ stable release and does not authorize production deployment.
 portfolio/
   VERSION            # the release tag, e.g. v0.5.3-rc.37
   ARCH               # linux-x64 | linux-arm64
-  node/              # Node.js 22 runtime for the target architecture
+  node/              # Node.js 24 runtime for the target architecture
   app/               # .next/ (production build), node_modules/ (production dependencies),
                      # app/ src/ prisma/ public/ scripts/seed.ts, package.json, …
   bin/
@@ -163,7 +163,6 @@ A failing gate publishes nothing.
 ## 6. Repository maintenance
 
 * `.github/dependabot.yml` targets `main`, the only branch that exists.
-* `CODEOWNERS` requires owner review; pair it with branch protection so the rule is enforced.
 * Dependabot, code scanning and secret scanning alerts are expected to be enabled in the
   repository settings.
 * The approval file `.release-approval.json` is added once per promotion; the workflow

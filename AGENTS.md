@@ -27,7 +27,7 @@ This repository implements the **Mohammadreza Alborzi Portfolio & Lightweight CM
 2. **Database — SQLite + Prisma ORM ONLY:**
    - Schema single source of truth: `prisma/schema.prisma` (`provider = "sqlite"`).
    - Persistent path: `file:/var/lib/portfolio/data/database/portfolio.sqlite` in production (`file:./data/database/portfolio.sqlite` locally), configured exclusively via `DATABASE_URL`.
-   - Runtime PRAGMAs enforced in `src/lib/db.ts`: `journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`.
+   - Runtime PRAGMAs enforced in `src/core/db/index.ts`: `journal_mode = WAL`, `foreign_keys = ON`, `busy_timeout = 5000`, `synchronous = NORMAL`.
    - Never add PostgreSQL, MySQL, Drizzle, or secondary database engines.
    - Always create and commit migrations via Prisma Migrate (`npx prisma migrate dev` locally, `prisma migrate deploy` on the production service start). Never use `prisma db push` in production.
 
@@ -90,7 +90,7 @@ change that breaks one of them is not releasable.
      Tailwind plugins, Vitest, Playwright and `@types/*` stay in `devDependencies` and MUST
      never be imported from runtime code or from the start script.
    - Native modules (`@node-rs/argon2`, the Prisma engines) MUST stay compatible with the
-     bundled Node 22 runtime (glibc + OpenSSL) without a compiler on the server.
+     bundled Node 24 runtime (glibc + OpenSSL) without a compiler on the server.
    - Keep `"postinstall": "prisma generate"` and `"build": "prisma generate && next build"` in
      `package.json`.
 

@@ -231,7 +231,7 @@ export const DEFAULT_FAQS: FaqDTO[] = [
     id: 'faq-5',
     question: 'What is your primary technology stack for mission-critical web applications?',
     answer:
-      'My primary stack pairs Next.js 15 App Router and TypeScript on the frontend with robust Node.js services, Prisma ORM, SQLite WAL / relational storage, Redis caching, and containerized Docker deployments.',
+      'My primary stack pairs Next.js 16 App Router and TypeScript on the frontend with robust Node.js services, Prisma ORM, SQLite WAL / relational storage, Redis caching, and containerized Docker deployments.',
     answerFa:
       'پشته اصلی توسعه شامل Next.js و TypeScript در لایه فرانت‌اند، در کنار سرویس‌های ماژولار Node.js، پایگاه داده رابطه‌ای، ردیس و کانتینرهای داکر است.',
     order: 5,

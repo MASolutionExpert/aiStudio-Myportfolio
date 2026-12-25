@@ -1,0 +1,5 @@
+# Synthetic placeholders and test vectors in history; not credentials.
+1ab6dac02af51eb77b4858d19a58aaaa517696d4:docs/ARCHITECTURE.md:generic-api-key:96
+1ab6dac02af51eb77b4858d19a58aaaa517696d4:docs/INSTALL.md:generic-api-key:169
+884d3651bc257920bc8d7732ae71b9064f862413:scripts/lib/selftest.sh:generic-api-key:37
+3cea1b55dfba3b8a4c35e39f16eb6ca05bce09d9:README.md:curl-auth-header:42
