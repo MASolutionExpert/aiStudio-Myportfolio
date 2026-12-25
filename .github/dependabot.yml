@@ -1,36 +1,26 @@
 version: 2
+# Monthly and grouped: one pull request per ecosystem, never a major bump.
 updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-    target-branch: "main"
-    open-pull-requests-limit: 5
-    # Stay inside the range that is already declared in package.json, and never
-    # propose a major bump on its own: a major release of a runtime dependency
-    # (motion, lucide-react, zod, next) can break the production build.
-    versioning-strategy: increase-if-necessary
+      interval: "monthly"
+    groups:
+      npm:
+        patterns: ["*"]
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
-    labels:
-      - "dependencies"
-      - "chore"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-    target-branch: "main"
-    open-pull-requests-limit: 5
-    versioning-strategy: increase-if-necessary
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
+    open-pull-requests-limit: 1
     ignore:
       - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
-    labels:
-      - "ci"
-      - "dependencies"
+        update-types: ["version-update:semver-major"]

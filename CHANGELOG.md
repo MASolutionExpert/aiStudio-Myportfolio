@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-25
+
+### Changed
+- Smaller runtime pack: npm, Node headers and unused packages are no longer shipped.
+- One database module; monthly grouped Dependabot updates.
+
+### Removed
+- Issue and pull request templates, CODEOWNERS, the version bump script and dead exports.
+
 ## [0.8.0] — 2026-12-25
 
 ### Added

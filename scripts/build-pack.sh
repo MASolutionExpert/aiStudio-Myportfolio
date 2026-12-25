@@ -257,6 +257,10 @@ rm -rf "$APP_DIR"/node_modules/@next/swc-*
 # sharp ships a musl build that a glibc server never loads.
 rm -rf "$APP_DIR"/node_modules/@img/sharp-libvips-linuxmusl-*
 
+# Optional peers of next and prisma that npm installs although nothing runs them.
+rm -rf "$APP_DIR"/node_modules/playwright "$APP_DIR"/node_modules/playwright-core \
+  "$APP_DIR"/node_modules/@playwright "$APP_DIR"/node_modules/typescript
+
 log "Regenerating the Prisma client for the production tree"
 npx prisma generate
 
@@ -280,6 +284,11 @@ curl -fsSL --retry 3 --retry-delay 2 -o "$STAGE/SHASUMS256.txt" "${NODE_DIST}/${
 tar -xzf "$STAGE/$NODE_TARBALL" --strip-components=1 -C "$PACK_DIR/node"
 [ -x "$PACK_DIR/node/bin/node" ] || die "the bundled Node.js runtime is incomplete"
 info "$("$PACK_DIR/node/bin/node" --version)"
+# The server only runs node itself: headers, npm and docs are not shipped.
+rm -rf "$PACK_DIR"/node/include "$PACK_DIR"/node/share "$PACK_DIR"/node/lib/node_modules \
+  "$PACK_DIR"/node/bin/{npm,npx,corepack} "$PACK_DIR"/node/{CHANGELOG,README}.md
+# Drop command links that pointed into removed packages.
+find "$APP_DIR/node_modules/.bin" -xtype l -delete
 
 # ---------------------------------------------------------------------------
 # 4. The start script

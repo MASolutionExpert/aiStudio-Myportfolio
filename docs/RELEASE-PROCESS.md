@@ -163,7 +163,6 @@ A failing gate publishes nothing.
 ## 6. Repository maintenance
 
 * `.github/dependabot.yml` targets `main`, the only branch that exists.
-* `CODEOWNERS` requires owner review; pair it with branch protection so the rule is enforced.
 * Dependabot, code scanning and secret scanning alerts are expected to be enabled in the
   repository settings.
 * The approval file `.release-approval.json` is added once per promotion; the workflow

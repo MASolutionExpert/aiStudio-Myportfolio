@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { z } from 'zod';
-import { db, ensureSqlitePragmas } from '@/src/lib/db';
+import { db, ensureSqlitePragmas } from '@/src/core/db';
 import { env } from '../config';
 import { logAuditEvent } from '../audit';
 import { cacheService } from '../cache';
@@ -10,7 +10,6 @@ import { logger } from '../logging';
 
 export const ADMIN_SESSION_COOKIE = 'portfolio_admin_session';
 // Backwards-compatible alias
-export const APP_SESSION_COOKIE = ADMIN_SESSION_COOKIE;
 
 export interface AdminSessionData {
   adminId: string;
