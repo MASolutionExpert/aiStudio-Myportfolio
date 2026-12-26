@@ -52,7 +52,7 @@ export function FeaturedProjectsSection({
                   className="group cursor-pointer flex flex-col gap-6 p-6 sm:p-8"
                 >
                   {/* Image Cover with ClipReveal */}
-                  <div className="overflow-hidden relative h-64 sm:h-80 w-full rounded-2xl overflow-hidden border border-hairline bg-ink-950">
+                  <div className="theme-dark overflow-hidden relative h-64 sm:h-80 w-full rounded-2xl overflow-hidden border border-hairline bg-ink-950">
                     <Image
                       src={project.coverKey}
                       alt={project.title}
@@ -78,7 +78,7 @@ export function FeaturedProjectsSection({
                       </span>
                     </div>
 
-                    <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-bone group-hover:text-white transition-colors">
+                    <h3 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-bone group-hover:text-bone-pure transition-colors">
                       {project.title}
                     </h3>
 

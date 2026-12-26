@@ -16,7 +16,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
       {/* Ambient background glows */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[550px] w-[950px] bg-[radial-gradient(closest-side,rgba(41,9,19,0.35),transparent)] -z-20"
+        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[550px] w-[950px] bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--accent-950)_35%,transparent),transparent)] -z-20"
       />
 
       <div className="mx-auto max-w-7xl px-6 sm:px-8 w-full flex-1 flex flex-col justify-center">
@@ -83,7 +83,7 @@ export function HeroSection({ settings }: HeroSectionProps) {
 
           {/* Right Column: High-End Portrait Visual Frame */}
           <div className="lg:col-span-5 flex justify-center lg:justify-end">
-            <div className="relative w-full max-w-md sm:max-w-lg aspect-[4/5] rounded-3xl overflow-hidden border border-hairline bg-ink-950 shadow-[0_0_60px_rgba(0,0,0,0.8)]">
+            <div className="theme-dark relative w-full max-w-md sm:max-w-lg aspect-[4/5] rounded-3xl overflow-hidden border border-hairline bg-ink-950 shadow-[0_0_60px_color-mix(in_srgb,var(--c-shadow)_80%,transparent)]">
               {/* RedGrid Backdrop inside portrait card */}
               <RedGrid intensity="medium" radialCenter="50% 40%" />
 

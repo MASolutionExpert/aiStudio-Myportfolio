@@ -55,7 +55,7 @@ export function ImpactSection({
                     suffix={cnt.suffix || ''}
                   />
                 </span>
-                <span className="font-display text-sm font-semibold text-white mt-1">
+                <span className="font-display text-sm font-semibold text-bone-pure mt-1">
                   {cnt.label}
                 </span>
                 {cnt.sublabel && (
@@ -87,7 +87,7 @@ export function ImpactSection({
                   onClick={prevTestimonial}
                   data-cursor="link"
                   aria-label="Previous testimonial"
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ink-900 text-bone hover:border-crimson-500 hover:text-white transition-all"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ink-900 text-bone hover:border-crimson-500 hover:text-bone-pure transition-all"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
@@ -95,7 +95,7 @@ export function ImpactSection({
                   onClick={nextTestimonial}
                   data-cursor="link"
                   aria-label="Next testimonial"
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ink-900 text-bone hover:border-crimson-500 hover:text-white transition-all"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-ink-900 text-bone hover:border-crimson-500 hover:text-bone-pure transition-all"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -135,7 +135,7 @@ export function ImpactSection({
                   <div className="flex items-center gap-4 pt-4 border-t border-hairline">
                     <MonogramAvatar name={current.name} />
                     <div className="flex flex-col">
-                      <span className="font-display text-base font-bold text-white">
+                      <span className="font-display text-base font-bold text-bone-pure">
                         {current.name}
                       </span>
                       <span className="font-mono text-xs text-muted">

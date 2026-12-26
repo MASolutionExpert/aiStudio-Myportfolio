@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { db } from '@/src/lib/db';
+import { db } from '@/src/core/db';
 import { ADMIN_SESSION_COOKIE, requireAdmin } from '@/src/core/auth';
 import {
   storage,

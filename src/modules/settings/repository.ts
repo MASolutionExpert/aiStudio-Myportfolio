@@ -1,3 +1,4 @@
+import { getAccent } from './themes';
 import { prisma, ensureSqlitePragmas } from '@/src/core/db';
 import { cacheService } from '@/src/core/cache';
 import { logger, warnDbFallback } from '@/src/core/logging';
@@ -73,6 +74,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   footerNote: 'Crafted with Next.js, SQLite and Prisma.',
   footer: DEFAULT_FOOTER,
   contactPage: DEFAULT_CONTACT,
+  themeAccent: 'cherry',
 };
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -147,6 +149,7 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         footerNote: raw.footerNote,
         footer: parseFooter(raw.footerJson),
         contactPage: parseContact(raw.contactJson),
+        themeAccent: getAccent(raw.themeAccent).id,
       };
     } catch (error) {
       warnDbFallback('settings', error);
