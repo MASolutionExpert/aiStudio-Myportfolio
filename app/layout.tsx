@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { SkipLink } from '@/src/shared/components/shell/SkipLink';
 import { SiteNav } from '@/src/shared/components/shell/SiteNav';
+import { ScrollRibbon } from '@/src/shared/motion/ScrollRibbon';
 import { MotionEngine } from '@/src/shared/motion/MotionEngine';
 import { PublicChrome } from '@/src/shared/components/shell/PublicChrome';
 import { SiteFooter } from '@/src/shared/components/shell/SiteFooter';
@@ -65,7 +66,7 @@ export default async function RootLayout({
           }}
         />
       </head>
-      <body className="bg-ink-900 text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
+      <body className="text-bone selection:bg-cherry selection:text-white" suppressHydrationWarning>
         <SkipLink />
             <PublicChrome>
             <SiteNav
@@ -80,6 +81,7 @@ export default async function RootLayout({
               {children}
             </div>
             <PublicChrome>
+              <ScrollRibbon />
               <MotionEngine />
               <SiteFooter settings={settings} footerNav={footerNav} />
             </PublicChrome>

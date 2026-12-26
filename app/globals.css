@@ -182,7 +182,7 @@ html {
 }
 
 body {
-  background-color: var(--c-ink-900);
+  /* transparent: the page colour is on <html>, so the ribbon can sit between */
   color: var(--c-bone);
   min-height: 100vh;
   overflow-x: hidden;
