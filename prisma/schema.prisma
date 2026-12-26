@@ -63,6 +63,7 @@ model SiteSettings {
   heroCtaLabel       String   @default("Book Consultation")
   heroCtaHref        String   @default("/contact")
   heroPortraitKey    String?  @default("/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg")
+  experienceImageKey String?  @default("/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg")
   available          Boolean  @default(true)
   availabilityLabel  String   @default("Available for Select Engagements")
   email              String   @default("miladalefbusiness@gmail.com")

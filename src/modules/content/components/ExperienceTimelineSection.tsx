@@ -8,11 +8,15 @@ import { Calendar } from 'lucide-react';
 interface ExperienceTimelineSectionProps {
   experiences: ExperienceDTO[];
   faNote?: string;
+  imageSrc?: string | null;
+  imageAlt: string;
 }
 
 export function ExperienceTimelineSection({
   experiences,
   faNote,
+  imageSrc,
+  imageAlt,
 }: ExperienceTimelineSectionProps) {
   return (
     <section id="experience" className="relative scroll-mt-24 py-24 sm:py-32 border-t border-hairline">
@@ -37,8 +41,8 @@ export function ExperienceTimelineSection({
               <HairlineCard className="flex items-center gap-6 p-6">
                 <div className="relative h-20 w-20 rounded-2xl overflow-hidden border border-hairline bg-ink-950 shrink-0">
                   <Image
-                    src="/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg"
-                    alt="Mohammadreza Alborzi"
+                    src={imageSrc || '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg'}
+                    alt={imageAlt}
                     fill
                     className="object-cover"
                     sizes="80px"

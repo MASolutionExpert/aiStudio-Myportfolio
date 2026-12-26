@@ -36,6 +36,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsDTO = {
   heroCtaLabel: 'Book Consultation',
   heroCtaHref: '/contact',
   heroPortraitKey: '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg',
+  experienceImageKey: '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg',
   available: true,
   availabilityLabel: 'Available for Select Engagements',
   email: 'miladalefbusiness@gmail.com',
@@ -124,6 +125,9 @@ export async function getSiteSettings(): Promise<SiteSettingsDTO> {
         heroPortraitKey: raw.heroPortraitKey
           ? getPublicMediaUrl(raw.heroPortraitKey)
           : DEFAULT_SITE_SETTINGS.heroPortraitKey,
+        experienceImageKey: raw.experienceImageKey
+          ? getPublicMediaUrl(raw.experienceImageKey)
+          : DEFAULT_SITE_SETTINGS.experienceImageKey,
         available: raw.available,
         availabilityLabel: raw.availabilityLabel,
         email: raw.email,

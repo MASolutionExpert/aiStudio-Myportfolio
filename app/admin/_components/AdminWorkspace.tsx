@@ -263,6 +263,7 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     heroCtaLabel: props.settings.heroCtaLabel || 'Book Consultation',
     heroCtaHref: props.settings.heroCtaHref || '/contact',
     heroPortraitKey: props.settings.heroPortraitKey || '',
+    experienceImageKey: props.settings.experienceImageKey || '',
     available: props.settings.available,
     availabilityLabel: props.settings.availabilityLabel,
     email: props.settings.email,
@@ -429,6 +430,32 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
     } finally {
       setUploading(false);
       e.target.value = '';
+    }
+  }
+
+  async function handleExperienceImage(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('alt', 'Experience card image');
+      const resp = await fetch('/api/admin/media', { method: 'POST', body: fd });
+      const data = (await resp.json()) as { asset?: { url: string }; error?: string };
+      if (!resp.ok || !data.asset) {
+        setToast({ type: 'err', text: data.error || 'Upload rejected by security validator.' });
+        return;
+      }
+      const url = data.asset.url;
+      setSettingsForm((form) => ({ ...form, experienceImageKey: url }));
+      setToast({ type: 'ok', text: 'Image uploaded. Save the settings to publish it.' });
+      await refreshMedia();
+    } catch {
+      setToast({ type: 'err', text: 'Network error while uploading media.' });
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -866,6 +893,37 @@ export function AdminWorkspace(props: AdminWorkspaceProps) {
                       setSettingsForm({ ...settingsForm, heroPortraitKey: e.target.value })
                     }
                   />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="experience-image">
+                    Experience Card Image
+                  </label>
+                  <div className="flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={settingsForm.experienceImageKey || '/assets/aistudio/13d30df188c6481f35a415aa33121ba5_95fabf98.jpg'}
+                      alt=""
+                      className="h-11 w-11 shrink-0 rounded-lg border border-line/10 object-cover"
+                    />
+                    <input
+                      id="experience-image"
+                      className={inputClass}
+                      value={settingsForm.experienceImageKey}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, experienceImageKey: e.target.value })
+                      }
+                    />
+                    <label className="shrink-0 cursor-pointer rounded-lg border border-line/10 px-3 py-2 text-xs font-mono hover:border-crimson-500">
+                      {uploading ? '...' : 'Upload'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={uploading}
+                        onChange={handleExperienceImage}
+                      />
+                    </label>
+                  </div>
                 </div>
                 <div>
                   <label className={labelClass}>Resume PDF Key</label>
