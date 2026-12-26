@@ -1,6 +1,9 @@
 import { ImageResponse } from 'next/og';
+import { getSiteSettings } from '@/src/modules/settings/repository';
+import { getAccent } from '@/src/modules/settings/themes';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 export const alt = 'Mohammadreza Alborzi | Senior Full-Stack Engineer';
 export const size = {
   width: 1200,
@@ -9,6 +12,7 @@ export const size = {
 export const contentType = 'image/png';
 
 export default async function Image() {
+  const accent = getAccent((await getSiteSettings()).themeAccent);
   return new ImageResponse(
     (
       <div
@@ -34,7 +38,7 @@ export default async function Image() {
             width: '600px',
             height: '600px',
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(179,38,74,0.38) 0%, rgba(10,10,10,0) 70%)',
+            background: `radial-gradient(circle, ${accent.color}61 0%, rgba(10,10,10,0) 70%)`,
           }}
         />
 
@@ -57,7 +61,7 @@ export default async function Image() {
                 height: '64px',
                 borderRadius: '16px',
                 backgroundColor: '#141414',
-                border: '1px solid rgba(179,38,74,0.55)',
+                border: `1px solid ${accent.color}8c`,
                 color: '#EDEAE6',
                 fontSize: '24px',
                 fontWeight: 900,
@@ -71,7 +75,7 @@ export default async function Image() {
                 style={{
                   fontSize: '14px',
                   fontWeight: 700,
-                  color: '#D85A78',
+                  color: accent.light,
                   letterSpacing: '3px',
                   textTransform: 'uppercase',
                 }}
@@ -120,7 +124,7 @@ export default async function Image() {
               style={{
                 fontSize: '22px',
                 fontWeight: 700,
-                color: '#D85A78',
+                color: accent.light,
                 letterSpacing: '3px',
                 textTransform: 'uppercase',
               }}
@@ -161,7 +165,7 @@ export default async function Image() {
               </span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: '24px', fontWeight: 800, color: '#D85A78' }}>99.99%</span>
+              <span style={{ fontSize: '24px', fontWeight: 800, color: accent.light }}>99.99%</span>
               <span style={{ fontSize: '11px', color: '#9A938E', letterSpacing: '1px' }}>
                 AVAILABILITY SLA
               </span>

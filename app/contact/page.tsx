@@ -123,7 +123,7 @@ export default async function ContactPage() {
                       </div>
                       <div className="flex flex-col">
                         <span className="font-mono text-[10px] text-muted uppercase">Email</span>
-                        <span className="font-mono text-xs text-bone group-hover:text-white transition-colors">
+                        <span className="font-mono text-xs text-bone group-hover:text-bone-pure transition-colors">
                           {email}
                         </span>
                       </div>

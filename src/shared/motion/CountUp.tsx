@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import { useInViewOnce } from './useInViewOnce';
 import { formatCountUpNumber } from './countUpUtils';
 
-export { formatCountUpNumber };
 
 export interface CountUpProps {
   value: number;

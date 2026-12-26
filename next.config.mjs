@@ -62,10 +62,6 @@ function buildAllowedServerActionOrigins() {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  eslint: {
-    // Lint runs during `next build` as an extra gate (CI lint remains the primary gate).
-    ignoreDuringBuilds: false,
-  },
   typescript: {
     ignoreBuildErrors: false,
   },

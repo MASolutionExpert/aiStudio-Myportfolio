@@ -1,6 +1,5 @@
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -83,6 +82,7 @@ model SiteSettings {
   footerNote         String   @default("Crafted with Next.js, SQLite, Redis, and Motion.")
   footerJson         String   @default("{}")
   contactJson        String   @default("{}")
+  themeAccent        String   @default("cherry")
   updatedAt          DateTime @updatedAt
 
   @@map("site_settings")

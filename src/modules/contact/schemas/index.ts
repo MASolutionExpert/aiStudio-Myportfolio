@@ -10,7 +10,6 @@ export const BudgetBucketEnum = z.enum([
 
 export type BudgetBucket = z.infer<typeof BudgetBucketEnum>;
 
-export { BUDGET_LABELS, PROJECT_TYPES } from './options';
 
 export const consultationFormSchema = z.object({
   name: z

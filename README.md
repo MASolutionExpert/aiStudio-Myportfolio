@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/MASolutionExpert/aiStudio-Myportfolio?color=B3264A&label=stable)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)
 [![CI](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MASolutionExpert/aiStudio-Myportfolio/actions/workflows/ci.yml)
-![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
 ![SQLite](https://img.shields.io/badge/SQLite-Prisma-003B57?logo=sqlite)
 ![Platform](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x64%20%7C%20arm64-E95420?logo=ubuntu&logoColor=white)
 
@@ -22,9 +22,9 @@
 
 | | |
 |---|---|
-| 🎨 **ظاهر** | طراحی تیره و اختصاصی، واکنش‌گرا، دوزبانه (انگلیسی و فارسی) |
+| 🎨 **ظاهر** | تم تیره و روشن، شش رنگ قابل انتخاب از پنل، واکنش‌گرا، دوزبانه (انگلیسی و فارسی) |
 | ⚡ **سرعت** | انیمیشن اسکرول، hover و نشانگر موس بدون کتابخانه؛ کش داخلی؛ فایل‌های ثابت مستقیم از nginx با gzip و HTTP/2 |
-| 🛠 **پنل مدیریت** | صفحه‌ها، پروژه‌ها، سوابق، مهارت‌ها، منو، رسانه و درخواست‌های مشاوره |
+| 🛠 **پنل مدیریت** | صفحه‌ها، پروژه‌ها، سوابق، مهارت‌ها، نظرات، تماس، فوتر، منو، رسانه و درخواست‌های مشاوره |
 | 🔐 **امنیت** | رمز با Argon2id، محافظت CSRF، هدرهای امنیتی، ثبت رویدادها و HTTPS خودکار |
 | 🔄 **آپدیت امن** | بکاپ پیش از آپدیت و برگشت خودکار اگر نسخهٔ تازه بالا نیاید |
 
@@ -54,12 +54,12 @@ sudo portfolio update
 
 داده‌ها، فایل‌های آپلودی و تنظیمات حفظ می‌شوند. اجرای دوبارهٔ دستور نصب هم همین کار را می‌کند.
 
-> **از نسخهٔ آزمایشی (`rc`) به پایدار:** سرور `rc` خودبه‌خود در کانال آزمایشی می‌ماند. یک بار دستور نصب بالا را با نام نسخه اجرا کنید (شمارهٔ نسخه از صفحهٔ [Releases](https://github.com/MASolutionExpert/aiStudio-Myportfolio/releases/latest)):
+> **از نسخهٔ آزمایشی (`rc`) به پایدار:** سرور `rc` خودبه‌خود در کانال آزمایشی می‌ماند. یک بار دستور زیر را اجرا کنید:
 
 </div>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfolio/main/install.sh | sudo bash -s -- --release=v0.7.0
+sudo portfolio update --release=v0.10.0
 ```
 
 <div dir="rtl">
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/MASolutionExpert/aiStudio-Myportfol
 flowchart LR
     U[Visitor] -->|HTTPS| N[nginx]
     N -->|static files| F[(Release files)]
-    N --> A[Next.js 15<br/>systemd service]
+    N --> A[Next.js 16<br/>systemd service]
     A --> D[(SQLite + Prisma)]
     A --> M[(Media storage)]
 ```
