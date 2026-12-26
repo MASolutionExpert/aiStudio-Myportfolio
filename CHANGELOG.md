@@ -9,7 +9,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - Six accent colours, chosen in the admin Overview and applied across the whole site and admin panel.
 - Dark/light switch for visitors; dark stays the default.
-- Behind the Cloudflare proxy, nginx now passes the real visitor address to the app (login limits per visitor); README explains the setup.
 
 ## [0.9.0] - 2026-12-25
 

@@ -1,9 +1,7 @@
 # Project Status
 
-## Stable: v0.8.0
-
-## Candidate: 0.10.0
-Accent colours and light theme, on top of the 0.9.0 upgrade and the 0.8.1 cleanup.
+## Stable: v0.10.0
+Accent colours and light theme, Node 24 / Next 16 / Prisma 7, slimmer repository and runtime pack.
 
 ## Not verified
 - TLS issuance and a real server.
