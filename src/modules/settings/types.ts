@@ -50,6 +50,7 @@ export interface SiteSettingsDTO {
   heroCtaLabel: string;
   heroCtaHref: string;
   heroPortraitKey?: string | null;
+  experienceImageKey?: string | null;
   available: boolean;
   availabilityLabel: string;
   email: string;

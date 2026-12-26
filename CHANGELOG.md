@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-26
+
+### Added
+- A minimal line ribbon behind the public pages that moves with scrolling, on desktop and mobile.
+- The image on the Experience card can be uploaded or changed in the admin (Homepage & Settings).
+
+### Changed
+- The "Business-Driven Engineering" card has a new orbit animation.
+
+### Fixed
+- Invalid colour values left the old globe lines and the admin login grid invisible since 0.10.0.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
