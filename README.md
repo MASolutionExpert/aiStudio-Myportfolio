@@ -59,7 +59,7 @@ sudo portfolio update
 </div>
 
 ```bash
-sudo portfolio update --release=v0.10.0
+sudo portfolio update --release=v0.11.0
 ```
 
 <div dir="rtl">
