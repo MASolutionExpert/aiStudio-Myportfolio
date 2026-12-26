@@ -109,33 +109,28 @@ export function ServerRackVisual() {
 }
 
 /**
- * 4. Rotating Dotted Wireframe Globe / Network Cluster Visual
+ * 4. Orbit: idea, product and growth circling the business core (CSS only).
  */
 export function GlobeVisual() {
   return (
-    <div className="relative h-32 w-full flex items-center justify-center rounded-xl border border-hairline bg-ink-950 p-2 select-none overflow-hidden">
-      <svg
-        className="h-28 w-28 animate-[spin_24s_linear_infinite]"
-        viewBox="0 0 100 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <circle cx="50" cy="50" r="44" stroke="color-mix(in_srgb,var(--accent)_25%,transparent)" strokeWidth="1" strokeDasharray="3 3" />
-        <ellipse cx="50" cy="50" rx="44" ry="18" stroke="var(--c-hairline-bright)" strokeWidth="1" />
-        <ellipse cx="50" cy="50" rx="18" ry="44" stroke="color-mix(in_srgb,var(--accent)_40%,transparent)" strokeWidth="1" />
-        <line x1="6" y1="50" x2="94" y2="50" stroke="var(--c-hairline-bright)" strokeWidth="1" />
-        <line x1="50" y1="6" x2="50" y2="94" stroke="color-mix(in_srgb,var(--accent)_20%,transparent)" strokeWidth="1" />
-        
-        {/* Network Active Nodes */}
-        <circle cx="28" cy="36" r="2.5" fill="var(--accent)" />
-        <circle cx="72" cy="64" r="2.5" fill="var(--c-bone)" />
-        <circle cx="50" cy="50" r="3" fill="var(--accent-light)" />
-        <circle cx="68" cy="30" r="2" fill="var(--accent)" />
-        <circle cx="32" cy="68" r="2" fill="var(--c-bone)" />
-      </svg>
-
-      <div className="absolute bottom-2 left-3 font-mono text-[9px] uppercase tracking-wider text-muted">
-        GLOBAL MESH // ACTIVE
+    <div
+      className="relative h-32 w-full overflow-hidden rounded-xl border border-hairline bg-ink-950 select-none"
+      aria-hidden="true"
+    >
+      <div className="orbit">
+        <svg viewBox="0 0 240 112" fill="none">
+          <ellipse cx="120" cy="56" rx="100" ry="38" className="orbit-ring" />
+          <ellipse cx="120" cy="56" rx="58" ry="22" className="orbit-ring orbit-ring-flow" />
+        </svg>
+        <span className="orbit-halo" />
+        <span className="orbit-core">ROI</span>
+        {['IDEA', 'PRODUCT', 'GROWTH'].map((label, i) => (
+          <span key={label} className="orbit-chip" style={{ animationDelay: `${-4 * i}s` }}>
+            {label}
+          </span>
+        ))}
+        <span className="orbit-dot" />
+        <span className="orbit-dot" style={{ animationDelay: '-3s' }} />
       </div>
     </div>
   );

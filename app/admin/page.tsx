@@ -59,12 +59,13 @@ export default async function AdminDashboardPage() {
     settings.logoKey,
     settings.faviconKey,
     settings.heroPortraitKey,
+    settings.experienceImageKey,
     settings.resumeFileKey,
     settings.videoUrl,
     settings.videoPosterKey,
     settings.ogImageKey,
   ]) {
-    if (k) referencedKeys.add(k);
+    if (k) referencedKeys.add(k.replace(/^.*\/api\/media\//, ''));
   }
   for (const p of projects) {
     if (p.coverKey) referencedKeys.add(p.coverKey);

@@ -39,12 +39,13 @@ async function collectReferencedMediaKeys(): Promise<Set<string>> {
       settings.logoKey,
       settings.faviconKey,
       settings.heroPortraitKey,
+      settings.experienceImageKey,
       settings.resumeFileKey,
       settings.videoUrl,
       settings.videoPosterKey,
       settings.ogImageKey,
     ]) {
-      if (k) used.add(k);
+      if (k) used.add(k.replace(/^.*\/api\/media\//, ''));
     }
   }
 
