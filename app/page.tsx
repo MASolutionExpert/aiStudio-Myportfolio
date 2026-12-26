@@ -134,6 +134,8 @@ export default async function HomePage() {
       case 'experience':
         return (
           <ExperienceTimelineSection
+            imageSrc={settings.experienceImageKey}
+            imageAlt={settings.ownerName}
             key="experience"
             experiences={experiences}
             faNote={settings.sectionNotesFa?.experience}

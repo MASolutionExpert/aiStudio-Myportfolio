@@ -42,7 +42,7 @@ export default async function AdminLoginPage({
         className="absolute inset-0 pointer-events-none opacity-20"
         style={{
           backgroundImage:
-            'linear-gradient(to right, color-mix(in_srgb,var(--accent)_12%,transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in_srgb,var(--accent)_12%,transparent) 1px, transparent 1px)',
+            'linear-gradient(to right, color-mix(in srgb, var(--accent) 12%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--accent) 12%, transparent) 1px, transparent 1px)',
           backgroundSize: '48px 48px',
         }}
       />
